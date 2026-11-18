@@ -858,7 +858,7 @@
     "heading": "Open Your Trading Account",
     "subheading": "Select your preferred financial market to review account opening requirements and start trading with Investrade.",
     "referralLinks": {
-      "exnessIb": "https://one.exness-track.com/a/c_investrade",
+      "exnessIb": "https://one.exnessonelink.com/a/81f5kp9sdg",
       "pmexPortal": "https://portal.pmex.com.pk/",
       "psxEAccount": "https://e-services.cdcaccess.com.pk/e-account/"
     },
@@ -874,6 +874,7 @@
         { "id": "email", "key": "email", "section": "applicant", "label": "Email Address", "type": "email", "placeholder": "client@example.com", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "ibanNumber", "key": "ibanNumber", "section": "applicant", "label": "Bank IBAN Number", "type": "text", "placeholder": "PK36 MEZN 0000 0001 0203 0405", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "occupation", "key": "occupation", "section": "applicant", "label": "Occupation", "type": "select", "placeholder": "Select your occupation", "required": true, "visibleFor": ["normal"], "options": ["Employee / Salaried", "Business / Owner"] },
+        { "id": "nomineeRelation", "key": "nomineeRelation", "section": "nominee", "label": "Relationship with Nominee", "type": "select", "placeholder": "Select your relationship", "required": true, "visibleFor": ["sahulat", "normal"], "options": ["Father", "Mother", "Brother", "Sister", "Spouse", "Son", "Daughter", "Grandfather", "Grandmother", "Paternal Uncle (Chacha / Taya)", "Maternal Uncle (Mamu)", "Paternal Aunt (Phuppo)", "Maternal Aunt (Khala)", "Cousin", "Legal Guardian", "Friend", "Other"] },
         { "id": "nomineeName", "key": "nomineeName", "section": "nominee", "label": "Nominee Full Name", "type": "text", "placeholder": "Enter nominee's full name", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "nomineeCnic", "key": "nomineeCnic", "section": "nominee", "label": "Nominee CNIC", "type": "text", "placeholder": "42101-XXXXXXX-X", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "nomineeDateOfBirth", "key": "nomineeDateOfBirth", "section": "nominee", "label": "Nominee Date of Birth", "type": "date", "placeholder": "", "required": true, "visibleFor": ["sahulat", "normal"] },
@@ -907,6 +908,9 @@
         "description": "Trade 60+ currency pairs, major indices, and commodities with raw spreads, sub-millisecond execution, and 1:500 leverage.",
         "accountType": "Forex trading account",
         "registrationUrl": "",
+        "videoUrl": "https://youtu.be/YaJv943ZhjI?si=uuaNYHkksjjtVuaT",
+        "transferVideoUrl": "https://youtu.be/9K9I_WuaZso?si=7LR9pfw0nfn6JyYp",
+        "partnerCode": "random",
         "minDeposit": "$100 USD",
         "executionSpeed": "< Fast",
         "maxLeverage": "Based on Equity",

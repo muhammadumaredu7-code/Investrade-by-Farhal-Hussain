@@ -19,12 +19,92 @@ import {
 import ClientSidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
+import DateRangeCalendar from '../../common/DateRangeCalendar.jsx';
+
+const parseTradingValue = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const parsed = Number(String(value || '').replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, ''));
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const formatSignalTimestamp = (signal) => {
+  const value = signal?.createdAt || signal?.publishedAt;
+  if (!value) return signal?.time || 'Time unavailable';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return signal?.time || 'Time unavailable';
+  return `${new Intl.DateTimeFormat('en-PK', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Karachi'
+  }).format(date)} PKT`;
+};
+
+const matchesClientDateFilter = (signal, dateFilter) => {
+  if (dateFilter === 'ALL') return true;
+  if (dateFilter === 'CUSTOM') return true;
+  const value = signal?.createdAt || signal?.publishedAt;
+  if (!value) return false;
+  const createdAt = new Date(value);
+  if (Number.isNaN(createdAt.getTime())) return false;
+  const ranges = {
+    TODAY: 24 * 60 * 60 * 1000,
+    '7_DAYS': 7 * 24 * 60 * 60 * 1000,
+    '30_DAYS': 30 * 24 * 60 * 60 * 1000
+  };
+  return Date.now() - createdAt.getTime() <= ranges[dateFilter];
+};
+
+const getClientSignalDateKey = (signal) => {
+  const value = signal?.createdAt || signal?.publishedAt;
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+const matchesClientCustomDateRange = (signal, fromDate, toDate) => {
+  if (!fromDate && !toDate) return true;
+  const dateKey = getClientSignalDateKey(signal);
+  if (!dateKey) return false;
+  if (fromDate && dateKey < fromDate) return false;
+  if (toDate && dateKey > toDate) return false;
+  return true;
+};
+
+const calculateClientWinStats = (signals) => {
+  const completed = signals.filter((signal) =>
+    ['TP HIT', 'ALL TP HIT', 'SL HIT'].includes(String(signal.status || '').toUpperCase())
+  );
+  const wins = completed.filter((signal) =>
+    ['TP HIT', 'ALL TP HIT'].includes(String(signal.status || '').toUpperCase())
+  ).length;
+  const losses = completed.filter((signal) =>
+    String(signal.status || '').toUpperCase() === 'SL HIT'
+  ).length;
+  const total = wins + losses;
+  return { wins, losses, total, winRate: total > 0 ? Math.round((wins / total) * 1000) / 10 : 0 };
+};
 
 const ClientSignals = () => {
   const data = dummyData.clientDashboardSignalsPage;
   const { signals: allSignals } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState('forex');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [dateFilter, setDateFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -35,9 +115,36 @@ const ClientSignals = () => {
   // Filter Signals by Market & Status
   const filteredSignals = allSignals.filter((sig) => {
     const matchesMarket = sig.marketId === selectedMarketId;
-    const matchesStatus = statusFilter === 'ALL' || sig.status === statusFilter;
-    return matchesMarket && matchesStatus;
-  });
+    const matchesStatus = statusFilter === 'ALL'
+      || (statusFilter === 'ACTIVE' && sig.status === 'ACTIVE')
+      || (statusFilter === 'PENDING' && sig.status === 'PENDING')
+      || (statusFilter === 'TP HIT' && sig.status === 'TP HIT')
+      || (statusFilter === 'ALL TP HIT' && sig.status === 'ALL TP HIT')
+      || (statusFilter === 'SL HIT' && sig.status === 'SL HIT')
+      || (statusFilter === 'CLOSED' && (
+        sig.status === 'CLOSED'
+        || sig.status === 'TP HIT'
+        || sig.status === 'ALL TP HIT'
+        || sig.status === 'SL HIT'
+      ));
+    const matchesType = typeFilter === 'ALL'
+      || String(sig.type || '').toUpperCase().startsWith(typeFilter);
+    const matchesDate = (dateFrom || dateTo)
+      ? matchesClientCustomDateRange(sig, dateFrom, dateTo)
+      : matchesClientDateFilter(sig, dateFilter);
+    return matchesMarket && matchesStatus && matchesType && matchesDate;
+  }).sort((a, b) =>
+    new Date(b.createdAt || b.publishedAt || 0).getTime()
+    - new Date(a.createdAt || a.publishedAt || 0).getTime()
+  );
+
+  const winRateSignals = allSignals
+    .filter((sig) => sig.marketId === selectedMarketId)
+    .filter((sig) => typeFilter === 'ALL' || String(sig.type || '').toUpperCase().startsWith(typeFilter))
+    .filter((sig) => (dateFrom || dateTo)
+      ? matchesClientCustomDateRange(sig, dateFrom, dateTo)
+      : matchesClientDateFilter(sig, dateFilter));
+  const winStats = calculateClientWinStats(winRateSignals);
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-[#020602] text-white selection:bg-[#a3e635] selection:text-black">
@@ -81,7 +188,7 @@ const ClientSignals = () => {
         </div>
 
         {/* ---------------- 4. MARKET TABS (FOREX, PSX, PMEX) & STATUS FILTER ---------------- */}
-        <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-col gap-3 sm:gap-4 xl:flex-row xl:items-center xl:justify-between">
           
           {/* Market Tabs */}
           <div role="group" aria-label="Filter signals by market" className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-gradient-to-r from-[#08131a] to-[#100b18] p-1.5 shadow-xl xl:max-w-2xl sm:gap-2">
@@ -112,8 +219,8 @@ const ClientSignals = () => {
           </div>
 
           {/* Status Sub-Filters */}
-          <div role="group" aria-label="Filter signals by status" className="grid grid-cols-4 items-center gap-1 rounded-2xl border border-white/10 bg-[#080b12] p-1.5">
-            {['ALL', 'ACTIVE', 'TP HIT', 'SL HIT'].map((st) => (
+          <div role="group" aria-label="Filter signals by status" className="grid grid-cols-2 items-center gap-1 rounded-2xl border border-white/10 bg-[#080b12] p-1.5 sm:grid-cols-4 xl:grid-cols-7">
+            {['ALL', 'PENDING', 'ACTIVE', 'TP HIT', 'ALL TP HIT', 'SL HIT', 'CLOSED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -122,11 +229,9 @@ const ClientSignals = () => {
                   statusFilter === st
                     ? st === 'ACTIVE'
                       ? 'border border-amber-300/30 bg-amber-400/15 text-amber-200'
-                      : st === 'TP HIT'
+                      : st === 'CLOSED'
                         ? 'border border-emerald-300/30 bg-emerald-400/15 text-emerald-200'
-                        : st === 'SL HIT'
-                          ? 'border border-rose-300/30 bg-rose-400/15 text-rose-200'
-                          : 'border border-sky-300/30 bg-sky-400/15 text-sky-200'
+                        : 'border border-sky-300/30 bg-sky-400/15 text-sky-200'
                     : 'text-gray-400 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
@@ -135,6 +240,52 @@ const ClientSignals = () => {
             ))}
           </div>
 
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 xl:w-auto">
+            <label className="space-y-1">
+              <span className="sr-only">Filter by trade type</span>
+              <select
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#080b12] px-3 py-2.5 text-[10px] font-black uppercase text-white outline-none focus:border-violet-300/50"
+              >
+                <option value="ALL">All Types</option>
+                <option value="BUY">Buy / Long</option>
+                <option value="SELL">Sell / Short</option>
+              </select>
+            </label>
+            <div className="sm:col-span-2">
+              <DateRangeCalendar
+                fromDate={dateFrom}
+                toDate={dateTo}
+                onChange={(from, to) => {
+                  setDateFrom(from);
+                  setDateTo(to);
+                  setDateFilter(from || to ? 'CUSTOM' : 'ALL');
+                }}
+                dark
+              />
+            </div>
+          </div>
+
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-white/10 bg-[#080b12] px-4 py-3">
+            <div className="text-[9px] font-black uppercase text-gray-500">Win Ratio</div>
+            <div className="mt-1 text-lg font-black text-emerald-300">{winStats.winRate.toFixed(1)}%</div>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#080b12] px-4 py-3">
+            <div className="text-[9px] font-black uppercase text-gray-500">Wins</div>
+            <div className="mt-1 text-lg font-black text-emerald-300">{winStats.wins}</div>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#080b12] px-4 py-3">
+            <div className="text-[9px] font-black uppercase text-gray-500">Losses</div>
+            <div className="mt-1 text-lg font-black text-red-300">{winStats.losses}</div>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#080b12] px-4 py-3">
+            <div className="text-[9px] font-black uppercase text-gray-500">Closed Trades</div>
+            <div className="mt-1 text-lg font-black text-white">{winStats.total}</div>
+          </div>
         </div>
 
         {/* ---------------- 5. PREMIUM SIGNALS FEED ---------------- */}
@@ -143,14 +294,43 @@ const ClientSignals = () => {
             <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2 sm:gap-6">
               {filteredSignals.map((sig) => {
                 const isBuy = sig.type.includes('BUY');
-                const isTpHit = sig.status === 'TP HIT';
-                const isSlHit = sig.status === 'SL HIT';
                 const isActive = sig.status === 'ACTIVE';
+                const isPending = sig.status === 'PENDING';
+                const isClosed = !isActive && !isPending;
+                const isManuallyClosed = sig.status === 'CLOSED';
+                const isSlHit = sig.status === 'SL HIT';
+                const isAllTpHit = sig.status === 'ALL TP HIT';
+                const hitLevels = isAllTpHit
+                  ? ['tp1', 'tp2', 'tp3'].filter((key) => parseTradingValue(sig[key]) !== null)
+                  : ['tp1', 'tp2', 'tp3'].filter((key) => sig[`${key}Hit`] === true);
+                const hitLevel = hitLevels.at(-1)?.replace('tp', 'TP');
+                const isTpHit = isClosed && !isManuallyClosed && hitLevel !== 'SL';
+                const statusLabel = isSlHit
+                  ? 'SL Hit & Closed'
+                  : isAllTpHit
+                    ? 'All TP Hit & Closed'
+                    : hitLevels.length > 0
+                      ? `${hitLevel} Hit`
+                      : isPending
+                        ? 'PENDING'
+                        : isManuallyClosed
+                          ? 'Manually Closed'
+                          : 'ACTIVE';
 
                 return (
                   <div
                     key={sig.id}
-                    className="group min-w-0 space-y-5 rounded-3xl border border-white/10 bg-gradient-to-br from-[#08131a] via-[#090b13] to-[#100b18] p-4 shadow-2xl backdrop-blur-2xl transition-all duration-300 hover:-translate-y-1 hover:border-violet-300/25 sm:p-6"
+                    className={`group min-w-0 space-y-5 rounded-3xl border bg-gradient-to-br from-[#08131a] via-[#090b13] to-[#100b18] p-4 shadow-2xl backdrop-blur-2xl transition-all duration-300 hover:-translate-y-1 sm:p-6 ${
+                      isSlHit
+                        ? 'border-red-500/70 shadow-[0_0_28px_rgba(239,68,68,0.18)]'
+                        : isAllTpHit
+                          ? 'border-emerald-400/70 shadow-[0_0_28px_rgba(52,211,153,0.18)]'
+                          : hitLevels.length > 0
+                            ? 'border-amber-400/70'
+                            : isManuallyClosed
+                              ? 'border-gray-400/60'
+                              : 'border-white/10 hover:border-violet-300/25'
+                    }`}
                   >
                     {/* Signal Header */}
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
@@ -175,30 +355,45 @@ const ClientSignals = () => {
                       {/* Status Badge */}
                       <span
                         className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border flex items-center gap-1 shadow-md ${
-                          isActive
+                          isSlHit
+                            ? 'border-red-400/60 bg-red-500/20 text-red-200 animate-pulse'
+                            : isAllTpHit
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : hitLevels.length > 0
+                                ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
+                          : isActive
                             ? 'border-amber-300/30 bg-amber-400/10 text-amber-200'
+                            : isPending
+                              ? 'border-sky-300/30 bg-sky-400/10 text-sky-200'
+                              : isManuallyClosed
+                                ? 'border-gray-300/30 bg-gray-400/10 text-gray-200'
                             : isTpHit
                               ? 'border-emerald-300/30 bg-emerald-400/10 text-emerald-200'
                               : 'border-rose-300/30 bg-rose-400/10 text-rose-200'
                         }`}
                       >
                         {isActive && <Activity className="w-3 h-3 text-amber-300 animate-spin" />}
+                        {isPending && <Clock className="w-3 h-3 text-sky-300" />}
+                        {isManuallyClosed && <XCircle className="w-3 h-3 text-gray-300" />}
                         {isTpHit && <CheckCircle2 className="w-3 h-3 text-emerald-300" />}
                         {isSlHit && <XCircle className="w-3 h-3 text-red-400" />}
-                        <span>{sig.status}</span>
+                        <span>{statusLabel}</span>
                       </span>
                     </div>
 
                     {/* Entry, TP, SL Matrix */}
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="min-w-0 rounded-2xl border border-sky-300/15 bg-sky-400/[0.06] p-3">
                         <div className="text-[10px] text-gray-400 font-bold uppercase">Entry Price</div>
                         <div className="text-sm font-black text-white font-mono">{sig.entry}</div>
                       </div>
 
-                      <div className="min-w-0 rounded-2xl border border-rose-300/15 bg-rose-400/[0.06] p-3">
+                      <div className={`min-w-0 rounded-2xl border p-3 ${isSlHit ? 'border-red-400 bg-red-500/25 ring-2 ring-red-400/50' : 'border-rose-300/15 bg-rose-400/[0.06]'}`}>
                         <div className="text-[10px] text-gray-400 font-bold uppercase">Stop-Loss (SL)</div>
                         <div className="text-sm font-black text-red-400 font-mono">{sig.sl}</div>
+                        {isSlHit && (
+                          <div className="mt-1 text-[9px] font-black uppercase text-red-300">SL Hit & Closed</div>
+                        )}
                       </div>
                     </div>
 
@@ -209,18 +404,21 @@ const ClientSignals = () => {
                         <span className="text-violet-200">RR Ratio: {sig.rrRatio}</span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono font-extrabold">
-                        <div className="min-w-0 break-words rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-2 text-emerald-200">
+                      <div className="grid grid-cols-1 gap-2 text-center text-xs font-mono font-extrabold sm:grid-cols-3">
+                        <div className={`min-w-0 break-words rounded-xl p-2 ${hitLevels.includes('tp1') ? 'border border-emerald-400 bg-emerald-500/35 text-emerald-100 ring-2 ring-emerald-400/50' : 'border border-emerald-300/20 bg-emerald-400/[0.06] text-emerald-200'}`}>
                           <span className="text-[9px] text-gray-400 block font-sans">TP 1</span>
                           {sig.tp1}
+                          {hitLevels.includes('tp1') && <span className="mt-1 block text-[8px] font-sans text-emerald-300">TP 1 HIT</span>}
                         </div>
-                        <div className="min-w-0 break-words rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-2 text-emerald-200">
+                        <div className={`min-w-0 break-words rounded-xl p-2 ${hitLevels.includes('tp2') ? 'border border-emerald-400 bg-emerald-500/35 text-emerald-100 ring-2 ring-emerald-400/50' : 'border border-emerald-300/20 bg-emerald-400/[0.06] text-emerald-200'}`}>
                           <span className="text-[9px] text-gray-400 block font-sans">TP 2</span>
                           {sig.tp2}
+                          {hitLevels.includes('tp2') && <span className="mt-1 block text-[8px] font-sans text-emerald-300">TP 2 HIT</span>}
                         </div>
-                        <div className="min-w-0 break-words rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-2 text-emerald-200">
+                        <div className={`min-w-0 break-words rounded-xl p-2 ${hitLevels.includes('tp3') ? 'border border-emerald-400 bg-emerald-500/35 text-emerald-100 ring-2 ring-emerald-400/50' : 'border border-emerald-300/20 bg-emerald-400/[0.06] text-emerald-200'}`}>
                           <span className="text-[9px] text-gray-400 block font-sans">TP 3</span>
                           {sig.tp3}
+                          {hitLevels.includes('tp3') && <span className="mt-1 block text-[8px] font-sans text-emerald-300">TP 3 HIT</span>}
                         </div>
                       </div>
                     </div>
@@ -229,7 +427,7 @@ const ClientSignals = () => {
                     <div className="flex flex-col gap-2 pt-2 text-[11px] font-medium text-gray-400 sm:flex-row sm:items-center sm:justify-between">
                       <span className="break-words italic">"{sig.notes}"</span>
                       <span className="flex shrink-0 items-center gap-1 text-[10px] font-mono">
-                        <Clock className="h-3 w-3 text-sky-300" /> {sig.time}
+                        <Clock className="h-3 w-3 text-sky-300" /> Posted: {formatSignalTimestamp(sig)}
                       </span>
                     </div>
 

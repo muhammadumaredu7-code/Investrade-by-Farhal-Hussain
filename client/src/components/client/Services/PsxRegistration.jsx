@@ -14,11 +14,51 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 
+const NOMINEE_RELATION_OPTIONS = [
+  'Father',
+  'Mother',
+  'Brother',
+  'Sister',
+  'Spouse',
+  'Son',
+  'Daughter',
+  'Grandfather',
+  'Grandmother',
+  'Paternal Uncle (Chacha / Taya)',
+  'Maternal Uncle (Mamu)',
+  'Paternal Aunt (Phuppo)',
+  'Maternal Aunt (Khala)',
+  'Cousin',
+  'Legal Guardian',
+  'Friend',
+  'Other'
+];
+const DEFAULT_NOMINEE_RELATION_FIELD = {
+  id: 'nomineeRelation',
+  key: 'nomineeRelation',
+  section: 'nominee',
+  label: 'Relationship with Nominee',
+  type: 'select',
+  placeholder: 'Select your relationship',
+  required: true,
+  visibleFor: ['sahulat', 'normal'],
+  options: NOMINEE_RELATION_OPTIONS
+};
+
 const PsxRegistration = () => {
   const { addAccountRequest, siteContent } = useAppContext();
   const registrationConfig = siteContent.accountOpeningPage.psxRegistration;
   const documentUploadGuidelines = registrationConfig.documentUploadGuidelines;
-  const registrationFields = registrationConfig.formFields || [];
+  const configuredRegistrationFields = registrationConfig.formFields || [];
+  const hasNomineeRelationField = configuredRegistrationFields.some((field) => field.key === 'nomineeRelation');
+  const nomineeNameFieldIndex = configuredRegistrationFields.findIndex((field) => field.key === 'nomineeName');
+  const registrationFields = hasNomineeRelationField
+    ? configuredRegistrationFields
+    : [
+      ...configuredRegistrationFields.slice(0, nomineeNameFieldIndex === -1 ? undefined : nomineeNameFieldIndex),
+      DEFAULT_NOMINEE_RELATION_FIELD,
+      ...configuredRegistrationFields.slice(nomineeNameFieldIndex === -1 ? configuredRegistrationFields.length : nomineeNameFieldIndex)
+    ];
   const documentUploads = registrationConfig.documentUploads || [];
   const [searchParams] = useSearchParams();
   const accountType = searchParams.get('type') === 'normal' ? 'normal' : 'sahulat';
@@ -59,6 +99,11 @@ const PsxRegistration = () => {
 
     setTimeout(() => {
       try {
+        const getSectionDetails = (section) => Object.fromEntries(
+          registrationFields
+            .filter((field) => field.section === section && formData[field.key]?.trim())
+            .map((field) => [field.label, formData[field.key].trim()])
+        );
         addAccountRequest({
           market: 'Pakistan Stock Exchange (PSX)',
           marketId: 'psx',
@@ -67,7 +112,12 @@ const PsxRegistration = () => {
           email: getRegistrationValue('email').trim(),
           phone: getRegistrationValue('mobileNumber').trim(),
           occupation: getRegistrationValue('occupation') || 'Not provided',
-          source: 'PSX registration form'
+          source: 'PSX registration form',
+          formResponses: { ...formData },
+          details: {
+            applicant: getSectionDetails('applicant'),
+            nominee: getSectionDetails('nominee')
+          }
         });
         setIsSubmitted(true);
         toast.success('Application received. Our team will contact you.');

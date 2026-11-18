@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   FaFacebookF,
@@ -18,13 +18,50 @@ import {
 import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
 
+const EMPTY_LEGAL_LINKS = [];
+
 const Footer = () => {
-  const { siteContent } = useAppContext();
+  const { siteContent, getLegalLinkFile } = useAppContext();
   const footerData = siteContent.footerData;
   const headerData = siteContent.headerData || {};
   const logoSource = headerData.logoUrl || logo;
   const [failedLogoSource, setFailedLogoSource] = useState('');
+  const [legalDocumentUrls, setLegalDocumentUrls] = useState({});
   const logoError = failedLogoSource === logoSource;
+  const legalLinks = footerData?.legalLinks || EMPTY_LEGAL_LINKS;
+
+  useEffect(() => {
+    let isActive = true;
+    const objectUrls = [];
+
+    const loadLegalDocuments = async () => {
+      const entries = await Promise.all(legalLinks.map(async (link, index) => {
+        if (!link.fileId) return [`${link.id || link.label}-${index}`, ''];
+        try {
+          const file = await getLegalLinkFile(link.fileId);
+          if (!file) return [`${link.id || link.label}-${index}`, ''];
+          const url = URL.createObjectURL(file);
+          objectUrls.push(url);
+          return [`${link.id || link.label}-${index}`, url];
+        } catch (error) {
+          console.error(`Unable to load footer legal document "${link.label}".`, error);
+          return [`${link.id || link.label}-${index}`, ''];
+        }
+      }));
+
+      if (isActive) {
+        setLegalDocumentUrls(Object.fromEntries(entries));
+      } else {
+        objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      }
+    };
+
+    loadLegalDocuments();
+    return () => {
+      isActive = false;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [getLegalLinkFile, legalLinks]);
 
   if (!footerData) return null;
 
@@ -272,14 +309,27 @@ const Footer = () => {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-gray-400 sm:gap-4">
-            {(footerData.legalLinks || []).map((link, index) => (
+            {legalLinks.map((link, index) => {
+              const documentUrl = legalDocumentUrls[`${link.id || link.label}-${index}`];
+              const href = documentUrl || link.href;
+              return (
               <span key={`${link.label}-${index}`} className="inline-flex items-center gap-3">
                 {index > 0 && <span>•</span>}
-                <a href={link.href || '#'} className="transition-colors hover:text-emerald-400">
-                  {link.label}
-                </a>
+                {href ? (
+                  <a
+                    href={href}
+                    target={documentUrl ? '_blank' : undefined}
+                    rel={documentUrl ? 'noopener noreferrer' : undefined}
+                    className="transition-colors hover:text-emerald-400"
+                  >
+                    {link.label}
+                  </a>
+                ) : (
+                  <span aria-disabled="true" className="cursor-not-allowed text-gray-500">{link.label}</span>
+                )}
               </span>
-            ))}
+              );
+            })}
           </div>
         </div>
 

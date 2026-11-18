@@ -1,0 +1,56 @@
+import express from "express";
+import multer from "multer";
+import {
+    createCommunityContent,
+    createCommunityPost,
+    deleteCommunityContent,
+    deleteCommunityPost,
+    getCommunityContent,
+    getCommunityPost,
+    listCommunityPosts,
+    replaceCommunityContent,
+    updateCommunityContent,
+    updateCommunityPost
+} from "../../controller/systemAnalytics/communityController.js";
+import { adminAuth, protect } from "../../middleware/Auth.js";
+
+const router = express.Router();
+const communityImageUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, callback) => {
+        const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+        if (!allowedTypes.has(file.mimetype)) {
+            return callback(new Error("Community post image must be a JPEG, PNG, WebP, or GIF image."));
+        }
+        return callback(null, true);
+    }
+});
+
+const uploadCommunityImage = (req, res, next) => communityImageUpload.single("image")(req, res, (error) => {
+    if (error) {
+        const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+        return res.status(status).json({ success: false, message: error.message });
+    }
+    return next();
+});
+
+router.get("/", getCommunityContent);
+router.get("/posts", listCommunityPosts);
+router.get("/posts/:postId", getCommunityPost);
+router.get("/collections/initialPosts", listCommunityPosts);
+
+router.use(protect);
+router.use(adminAuth);
+
+router.post("/", createCommunityContent);
+router.put("/", replaceCommunityContent);
+router.patch("/", updateCommunityContent);
+router.delete("/", deleteCommunityContent);
+
+router.post("/collections/initialPosts", uploadCommunityImage, createCommunityPost);
+router.patch("/collections/initialPosts/:postId", uploadCommunityImage, updateCommunityPost);
+router.put("/collections/initialPosts/:postId", uploadCommunityImage, updateCommunityPost);
+router.delete("/collections/initialPosts/:postId", deleteCommunityPost);
+
+export default router;

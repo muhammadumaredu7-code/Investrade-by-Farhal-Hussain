@@ -1,0 +1,105 @@
+import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
+
+const MAX_IMAGE_DATA_LENGTH = 600_000;
+const MAX_COMMENTS_PER_BLOG = 1000;
+const IMAGE_DATA_URI_PATTERN = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/i;
+
+const safeImageSource = (value) => {
+    if (!value) return true;
+    if (value.length > MAX_IMAGE_DATA_LENGTH) return false;
+    if (IMAGE_DATA_URI_PATTERN.test(value)) return true;
+    try {
+        return new URL(value).protocol === "https:";
+    } catch {
+        return false;
+    }
+};
+
+const authorSchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
+    role: { type: String, trim: true, default: "", maxlength: 160 },
+    avatar: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_IMAGE_DATA_LENGTH,
+        validate: { validator: safeImageSource, message: "Author avatar must be a secure image URL or supported image data URI." }
+    }
+}, { _id: false, strict: "throw" });
+
+const commentSchema = new mongoose.Schema({
+    id: { type: String, trim: true, default: () => randomUUID(), maxlength: 100 },
+    userName: { type: String, required: true, trim: true, maxlength: 120 },
+    userAvatar: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_IMAGE_DATA_LENGTH,
+        validate: { validator: safeImageSource, message: "Comment avatar must be a secure image URL or supported image data URI." }
+    },
+    date: { type: String, trim: true, default: "", maxlength: 100 },
+    comment: { type: String, required: true, trim: true, minlength: 1, maxlength: 5000 }
+}, { _id: false, strict: "throw" });
+
+const blogSchema = new mongoose.Schema({
+    id: { type: String, required: true, trim: true, default: () => randomUUID(), maxlength: 100 },
+    slug: {
+        type: String,
+        required: true,
+        trim: true,
+        lowercase: true,
+        maxlength: 180,
+        match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+    },
+    title: { type: String, required: true, trim: true, minlength: 1, maxlength: 240 },
+    category: { type: String, required: true, trim: true, maxlength: 100 },
+    badge: { type: String, trim: true, default: "", maxlength: 80 },
+    publishDate: { type: String, required: true, trim: true, maxlength: 80 },
+    readTime: { type: String, required: true, trim: true, maxlength: 80 },
+    author: { type: authorSchema, required: true },
+    mediaType: { type: String, required: true, enum: ["image", "video"] },
+    mediaUrl: { type: String, required: true, trim: true, maxlength: MAX_IMAGE_DATA_LENGTH },
+    shortDesc: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 },
+    content: { type: String, required: true, trim: true, minlength: 1, maxlength: 100000 },
+    likesCount: { type: Number, min: 0, max: 1000000000, default: 0 },
+    comments: {
+        type: [commentSchema],
+        default: [],
+        validate: {
+            validator: (comments) => comments.length <= MAX_COMMENTS_PER_BLOG,
+            message: `A blog supports at most ${MAX_COMMENTS_PER_BLOG} comments.`
+        }
+    }
+}, {
+    timestamps: true,
+    optimisticConcurrency: true,
+    strict: "throw"
+});
+
+blogSchema.path("mediaUrl").validate(function validateMediaUrl(value) {
+    if (this.mediaType === "image") return safeImageSource(value);
+    if (this.mediaType !== "video") return false;
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "https:") return false;
+        if (url.hostname === "www.youtube.com" || url.hostname === "youtube.com") {
+            return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
+        }
+        if (url.hostname === "www.youtube-nocookie.com" || url.hostname === "youtube-nocookie.com") {
+            return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
+        }
+        return url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname);
+    } catch {
+        return false;
+    }
+}, "Image media must be a secure image source; video media must be an approved YouTube or Vimeo embed URL.");
+
+blogSchema.index({ id: 1 }, { unique: true });
+blogSchema.index({ slug: 1 }, { unique: true });
+blogSchema.index({ category: 1, createdAt: -1 });
+blogSchema.index({ mediaType: 1, createdAt: -1 });
+
+const Blog = mongoose.models.Blog || mongoose.model("Blog", blogSchema);
+
+export default Blog;

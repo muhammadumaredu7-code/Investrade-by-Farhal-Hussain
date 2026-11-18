@@ -12,6 +12,47 @@ import {
 import { useAppContext } from '../../context/AppContext.jsx';
 import { getContentIcon } from './ContentIcons.jsx';
 
+const getContactHref = ({ icon, value, contactUrl }) => {
+  if (contactUrl?.trim()) {
+    try {
+      const url = new URL(contactUrl.trim());
+      const validGmailUrl = icon === 'Mail'
+        && url.protocol === 'https:'
+        && url.hostname === 'mail.google.com'
+        && url.pathname === '/mail/'
+        && url.searchParams.get('view') === 'cm'
+        && Boolean(url.searchParams.get('to'));
+      const validWhatsAppUrl = icon === 'Phone'
+        && url.protocol === 'https:'
+        && (
+          (url.hostname === 'wa.me' && /^[1-9]\d{7,14}$/.test(url.pathname.slice(1)))
+          || (
+            url.hostname === 'api.whatsapp.com'
+            && url.pathname === '/send'
+            && /^[1-9]\d{7,14}$/.test(url.searchParams.get('phone') || '')
+          )
+        );
+      if (validGmailUrl || validWhatsAppUrl) return url.href;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  if (icon === 'Mail' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+    return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(value.trim())}`;
+  }
+
+  if (icon === 'Phone') {
+    const phoneNumber = value.replace(/\D/g, '');
+    if (phoneNumber.length >= 8 && phoneNumber.length <= 15) {
+      return `https://wa.me/${phoneNumber}`;
+    }
+  }
+
+  return null;
+};
+
 const Contact = () => {
   const { siteContent } = useAppContext();
   const data = siteContent.contactPage;
@@ -98,6 +139,7 @@ const Contact = () => {
               <div className="space-y-4">
                 {data.contactInfo.map((info) => {
                   const IconComp = getContentIcon(info.icon);
+                  const contactHref = getContactHref(info);
                   const accent = {
                     Mail: 'text-rose-300 bg-rose-400/10 border-rose-300/25',
                     Phone: 'text-sky-300 bg-sky-400/10 border-sky-300/25',
@@ -118,7 +160,16 @@ const Contact = () => {
                         </h4>
                         <p className="text-xs text-gray-400">{info.desc}</p>
                         <p className={`text-sm font-extrabold pt-1 ${accent.split(' ')[0]}`}>
-                          {info.value}
+                          {contactHref ? (
+                            <a
+                              href={contactHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                            >
+                              {info.value}
+                            </a>
+                          ) : info.value}
                         </p>
                       </div>
                     </div>

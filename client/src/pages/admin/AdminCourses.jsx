@@ -92,6 +92,28 @@ const AdminCourses = () => {
     }));
   };
 
+  const handleThumbnailChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      notify('Please select a valid image file', true);
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      notify('Thumbnail image must be 5 MB or smaller', true);
+      event.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCourseForm((current) => ({ ...current, thumbnail: String(reader.result || '') }));
+    };
+    reader.onerror = () => notify('Unable to read the selected thumbnail', true);
+    reader.readAsDataURL(file);
+  };
+
   const handleSaveCourse = (event) => {
     event.preventDefault();
     const existingCourse = academyCourses.find((course) => course.id === editingCourseId);
@@ -453,7 +475,29 @@ const AdminCourses = () => {
                 <label className={labelClass}>Instructor name<input required value={courseForm.instructorName} onChange={(event) => setCourseForm((current) => ({ ...current, instructorName: event.target.value }))} className={inputClass} /></label>
                 <label className={labelClass}>Instructor role<input value={courseForm.instructorRole} onChange={(event) => setCourseForm((current) => ({ ...current, instructorRole: event.target.value }))} className={inputClass} /></label>
                 <label className={labelClass}>Instructor avatar URL<input type="url" value={courseForm.instructorAvatar} onChange={(event) => setCourseForm((current) => ({ ...current, instructorAvatar: event.target.value }))} className={inputClass} /></label>
-                <label className={labelClass}>Thumbnail URL<input type="url" value={courseForm.thumbnail} onChange={(event) => setCourseForm((current) => ({ ...current, thumbnail: event.target.value }))} className={inputClass} /></label>
+                <div className={labelClass}>
+                  <span>Course thumbnail</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleThumbnailChange}
+                    className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2 text-sm text-gray-300 file:mr-3 file:rounded-md file:border-0 file:bg-amber-300 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-black hover:file:bg-amber-200"
+                  />
+                  {courseForm.thumbnail && (
+                    <div className="relative mt-2 overflow-hidden rounded-lg border border-white/[0.1] bg-black/30">
+                      <img src={courseForm.thumbnail} alt="Course thumbnail preview" className="h-32 w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setCourseForm((current) => ({ ...current, thumbnail: '' }))}
+                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/80 text-gray-300 transition-colors hover:text-white"
+                        aria-label="Remove thumbnail"
+                        title="Remove thumbnail"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <label className={labelClass}>Course description<textarea required rows={3} value={courseForm.shortDesc} onChange={(event) => setCourseForm((current) => ({ ...current, shortDesc: event.target.value }))} className={`${inputClass} resize-y leading-relaxed`} /></label>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@clerk/react';
 import {
   ArrowUpRight,
   Building2,
@@ -23,6 +24,8 @@ import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import { useAppContext } from '../../context/AppContext';
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 const statusOptions = [
   { value: 'PENDING', label: 'Pending', classes: 'border-amber-300/20 bg-amber-300/10 text-amber-200' },
@@ -56,6 +59,7 @@ const formatSubmittedAt = (value) => {
 };
 
 const AdminAccountRequests = () => {
+  const { getToken, isLoaded } = useAuth();
   const {
     accountRequests,
     addAccountRequest,
@@ -70,18 +74,85 @@ const AdminAccountRequests = () => {
   const [editingRequest, setEditingRequest] = useState(null);
   const [requestForm, setRequestForm] = useState(emptyRequestForm);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [serverForexRequests, setServerForexRequests] = useState([]);
+  const [requestLoadError, setRequestLoadError] = useState('');
+
+  const allAccountRequests = useMemo(() => {
+    const serverIds = new Set(serverForexRequests.map((request) => request.id));
+    return [
+      ...serverForexRequests,
+      ...accountRequests.filter((request) => !serverIds.has(request.id))
+    ];
+  }, [accountRequests, serverForexRequests]);
+
+  const accountApiRequest = async (path, options = {}) => {
+    const token = await getToken();
+    if (!token) throw new Error('Sign in as an administrator to manage account requests.');
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers: {
+        ...options.headers,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || 'The account request could not be saved.');
+    }
+    return result;
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  const pendingCount = accountRequests.filter((request) => request.status === 'PENDING').length;
-  const reviewingCount = accountRequests.filter((request) => request.status === 'REVIEWING').length;
-  const connectedSources = new Set(accountRequests.map((request) => request.source).filter(Boolean)).size;
+  useEffect(() => {
+    if (!isLoaded) return undefined;
+    const controller = new AbortController();
+    const loadForexRequests = async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error('Sign in as an administrator to load Forex requests.');
+        const fetchPage = async (page) => {
+          const response = await fetch(`${API_BASE_URL}/api/accounts?marketId=forex&limit=100&page=${page}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Forex account requests could not be loaded.');
+          }
+          return result;
+        };
+        const firstPage = await fetchPage(1);
+        const remainingPages = await Promise.all(
+          Array.from({ length: Math.max(0, (Number(firstPage.pages) || 1) - 1) }, (_value, index) => fetchPage(index + 2))
+        );
+        const accounts = [...firstPage.accounts, ...remainingPages.flatMap((page) => page.accounts)];
+        setServerForexRequests(accounts.map((account) => ({
+          ...account,
+          isServerRecord: true,
+          requestedAt: account.createdAt || account.requestedAt
+        })));
+        setRequestLoadError('');
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        console.error('Unable to load server Forex account requests.', error);
+        setRequestLoadError(error.message || 'Forex account requests could not be loaded.');
+      }
+    };
+
+    void loadForexRequests();
+    return () => controller.abort();
+  }, [getToken, isLoaded]);
+
+  const pendingCount = allAccountRequests.filter((request) => request.status === 'PENDING').length;
+  const reviewingCount = allAccountRequests.filter((request) => request.status === 'REVIEWING').length;
+  const connectedSources = new Set(allAccountRequests.map((request) => request.source).filter(Boolean)).size;
 
   const filteredRequests = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
-    return accountRequests.filter((request) => {
+    return allAccountRequests.filter((request) => {
       const matchesStatus = statusFilter === 'ALL' || request.status === statusFilter;
       const matchesMarket = marketFilter === 'ALL' || request.marketId === marketFilter;
       const searchableContent = [
@@ -91,11 +162,13 @@ const AdminAccountRequests = () => {
         request.market,
         request.accountType,
         request.occupation,
+        request.userId,
+        request.mt5LoginId,
         request.source
       ].filter(Boolean).join(' ').toLowerCase();
       return matchesStatus && matchesMarket && (!normalizedSearch || searchableContent.includes(normalizedSearch));
     }).sort((first, second) => new Date(second.requestedAt) - new Date(first.requestedAt));
-  }, [accountRequests, marketFilter, searchTerm, statusFilter]);
+  }, [allAccountRequests, marketFilter, searchTerm, statusFilter]);
 
   const openCreateModal = () => {
     setEditingRequest(null);
@@ -127,7 +200,7 @@ const AdminAccountRequests = () => {
     }));
   };
 
-  const handleRequestSave = (event) => {
+  const handleRequestSave = async (event) => {
     event.preventDefault();
     const market = marketOptions.find((option) => option.id === requestForm.marketId);
     if (!market) {
@@ -172,7 +245,20 @@ const AdminAccountRequests = () => {
 
     try {
       if (editingRequest) {
-        updateAccountRequest(editingRequest.id, { ...requestData, status: requestForm.status });
+        if (editingRequest.isServerRecord) {
+          const result = await accountApiRequest(`/api/accounts/${encodeURIComponent(editingRequest.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...requestData, status: requestForm.status })
+          });
+          setServerForexRequests((current) => current.map((request) => (
+            request.id === editingRequest.id
+              ? { ...result.account, isServerRecord: true, requestedAt: result.account.createdAt }
+              : request
+          )));
+        } else {
+          updateAccountRequest(editingRequest.id, { ...requestData, status: requestForm.status });
+        }
         toast.success('Account request updated.');
       } else {
         addAccountRequest({ ...requestData, status: requestForm.status });
@@ -186,9 +272,22 @@ const AdminAccountRequests = () => {
     }
   };
 
-  const handleStatusChange = (requestId, status) => {
+  const handleStatusChange = async (request, status) => {
     try {
-      updateAccountRequestStatus(requestId, status);
+      if (request.isServerRecord) {
+        const result = await accountApiRequest(`/api/accounts/${encodeURIComponent(request.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        setServerForexRequests((current) => current.map((item) => (
+          item.id === request.id
+            ? { ...result.account, isServerRecord: true, requestedAt: result.account.createdAt }
+            : item
+        )));
+      } else {
+        updateAccountRequestStatus(request.id, status);
+      }
       toast.success('Request status updated.');
     } catch (error) {
       console.error('Unable to update account request status.', error);
@@ -196,10 +295,15 @@ const AdminAccountRequests = () => {
     }
   };
 
-  const handleDeleteRequest = () => {
+  const handleDeleteRequest = async () => {
     if (!deleteTarget) return;
     try {
-      deleteAccountRequest(deleteTarget.id);
+      if (deleteTarget.isServerRecord) {
+        await accountApiRequest(`/api/accounts/${encodeURIComponent(deleteTarget.id)}`, { method: 'DELETE' });
+        setServerForexRequests((current) => current.filter((request) => request.id !== deleteTarget.id));
+      } else {
+        deleteAccountRequest(deleteTarget.id);
+      }
       toast.success('Account request deleted.');
       setDeleteTarget(null);
     } catch (error) {
@@ -209,7 +313,7 @@ const AdminAccountRequests = () => {
   };
 
   const overview = [
-    { label: 'Requests received', value: accountRequests.length, icon: ClipboardList, color: 'text-cyan-200 bg-cyan-300/10 border-cyan-300/15' },
+    { label: 'Requests received', value: allAccountRequests.length, icon: ClipboardList, color: 'text-cyan-200 bg-cyan-300/10 border-cyan-300/15' },
     { label: 'Pending review', value: pendingCount, icon: Building2, color: 'text-amber-200 bg-amber-300/10 border-amber-300/15' },
     { label: 'In review', value: reviewingCount, icon: CheckCircle2, color: 'text-sky-200 bg-sky-300/10 border-sky-300/15' },
     { label: 'Connected sources', value: connectedSources, icon: ExternalLink, color: 'text-violet-200 bg-violet-300/10 border-violet-300/15' }
@@ -275,7 +379,7 @@ const AdminAccountRequests = () => {
             <div>
               <h2 className="text-lg font-bold text-white">Applications</h2>
               <p className="mt-1 text-xs text-gray-400">
-                {filteredRequests.length} of {accountRequests.length} request{accountRequests.length === 1 ? '' : 's'}
+                {filteredRequests.length} of {allAccountRequests.length} request{allAccountRequests.length === 1 ? '' : 's'}
               </p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_160px_160px]">
@@ -319,14 +423,26 @@ const AdminAccountRequests = () => {
           <div className="flex items-start gap-3 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3.5">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
             <p className="text-xs leading-relaxed text-gray-300">
-              Requests are stored only in this browser tab session for the demo. Sensitive identity, bank, nominee, and uploaded document data are not stored in this list.
+              Forex applications and screenshots are stored in the account database with the submitting user ID. Legacy PSX/PMEX demo requests remain browser-session data. Identity, bank, and nominee documents are not collected here.
             </p>
           </div>
+          {requestLoadError && (
+            <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-300/[0.06] px-4 py-3 text-xs text-rose-200">
+              Could not load saved Forex requests: {requestLoadError}
+            </p>
+          )}
 
           {filteredRequests.length > 0 ? (
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {filteredRequests.map((request) => {
                 const currentStatus = statusOptions.find(({ value }) => value === request.status) || statusOptions[0];
+                const nomineeRelation = request.details?.nominee?.['Relationship with nominee']
+                  || request.details?.nominee?.['Relationship with Nominee']
+                  || request.formResponses?.nomineeRelation
+                  || request.nomineeRelation;
+                const screenshot = request.screenshotDataUrl
+                  ? { url: request.screenshotDataUrl, originalName: request.screenshotFileName }
+                  : request.documents?.find((document) => document.key === 'exnessScreenshot');
                 return (
                   <article key={request.id} className="min-w-0 space-y-4 rounded-2xl border border-white/[0.08] bg-[#090f0b] p-4 sm:p-5">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -373,7 +489,41 @@ const AdminAccountRequests = () => {
                           <span className="text-gray-500">Occupation:</span> {request.occupation}
                         </p>
                       )}
+                      {typeof nomineeRelation === 'string' && nomineeRelation.trim() && (
+                        <p className="text-gray-300 sm:col-span-2">
+                          <span className="text-gray-500">Relationship with nominee:</span> {nomineeRelation}
+                        </p>
+                      )}
+                      {request.userId && (
+                        <p className="break-all text-gray-300 sm:col-span-2">
+                          <span className="text-gray-500">Submitted by (User ID):</span> {request.userId}
+                        </p>
+                      )}
+                      {(request.mt5LoginId || request.mt5Id) && (
+                        <p className="text-gray-300 sm:col-span-2">
+                          <span className="text-gray-500">MT5 Login ID:</span> {request.mt5LoginId || request.mt5Id}
+                        </p>
+                      )}
                     </div>
+
+                    {screenshot?.url && (
+                      <a
+                        href={screenshot.url}
+                        download={screenshot.originalName || 'forex-account-screenshot'}
+                        target={request.isServerRecord ? '_blank' : undefined}
+                        rel={request.isServerRecord ? 'noopener noreferrer' : undefined}
+                        className="group block overflow-hidden rounded-xl border border-white/[0.08] bg-black/20"
+                      >
+                        <img
+                          src={screenshot.url}
+                          alt={`Forex account screenshot from ${request.fullName || 'client'}`}
+                          className="max-h-64 w-full object-contain transition group-hover:opacity-90"
+                        />
+                        <span className="block border-t border-white/[0.06] px-3 py-2 text-[10px] text-gray-400">
+                          {screenshot.originalName || 'Forex account screenshot'} · Click to view or download
+                        </span>
+                      </a>
+                    )}
 
                     {request.message && (
                       <p className="rounded-xl border border-white/[0.06] px-3 py-2.5 text-xs leading-relaxed text-gray-300">
@@ -437,7 +587,7 @@ const AdminAccountRequests = () => {
                           Status
                           <select
                             value={request.status || 'PENDING'}
-                            onChange={(event) => handleStatusChange(request.id, event.target.value)}
+                            onChange={(event) => void handleStatusChange(request, event.target.value)}
                             aria-label={`Update status for ${request.fullName || 'account request'}`}
                             className="rounded-lg border border-white/10 bg-[#101713] px-2.5 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
                           >
@@ -475,14 +625,14 @@ const AdminAccountRequests = () => {
                 <ClipboardList className="h-7 w-7" />
               </span>
               <h3 className="mt-5 text-lg font-bold text-white">
-                {accountRequests.length ? 'No matching requests' : 'No account requests yet'}
+                {allAccountRequests.length ? 'No matching requests' : 'No account requests yet'}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-gray-400">
-                {accountRequests.length
+                {allAccountRequests.length
                   ? 'Try changing your search or status filter.'
                   : 'New Forex, PMEX, and PSX applications will appear here after submission.'}
               </p>
-              {!accountRequests.length && (
+              {!allAccountRequests.length && (
                 <Link
                   to="/account-opening"
                   className="mt-6 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-gray-200 transition hover:border-cyan-300/25 hover:bg-cyan-300/[0.07] hover:text-cyan-100"

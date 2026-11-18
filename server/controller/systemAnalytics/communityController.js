@@ -1,0 +1,351 @@
+import { randomUUID } from "node:crypto";
+import cloudinary from "../../config/cloudinary.js";
+import CommunityContent from "../../model/systemAnalytics/communityModal.js";
+import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
+
+const SINGLETON_ID = "site-community";
+const COMMUNITY_IMAGE_FOLDER = "investrade/community";
+const PAGE_FIELDS = new Set(["badge", "heading", "subheading"]);
+const POST_FIELDS = new Set([
+    "id",
+    "author",
+    "category",
+    "time",
+    "content",
+    "image",
+    "likesCount",
+    "isLiked",
+    "comments"
+]);
+const AUTHOR_FIELDS = new Set(["name", "role", "avatar", "isVerified"]);
+const COMMENT_FIELDS = new Set(["id", "userName", "userAvatar", "time", "text"]);
+const MAX_PAGE_SIZE = 100;
+
+const isPlainObject = (value) => value !== null
+    && typeof value === "object"
+    && !Array.isArray(value)
+    && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parseMultipartJson = (value, fieldName) => {
+    if (typeof value !== "string") return { value };
+    try {
+        return { value: JSON.parse(value) };
+    } catch {
+        return { error: `${fieldName} must contain valid JSON.` };
+    }
+};
+
+const matchesImageSignature = ({ buffer, mimetype }) => {
+    if (mimetype === "image/jpeg") {
+        return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    }
+    if (mimetype === "image/png") {
+        return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    }
+    if (mimetype === "image/gif") {
+        const signature = buffer.subarray(0, 6).toString();
+        return signature === "GIF87a" || signature === "GIF89a";
+    }
+    if (mimetype === "image/webp") {
+        return buffer.subarray(0, 4).toString() === "RIFF"
+            && buffer.subarray(8, 12).toString() === "WEBP";
+    }
+    return false;
+};
+
+const uploadCommunityImage = (buffer) => new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({
+        folder: COMMUNITY_IMAGE_FOLDER,
+        resource_type: "image"
+    }, (error, result) => {
+        if (error) return reject(error);
+        if (!result?.secure_url) return reject(new Error("Image upload did not return a secure URL."));
+        return resolve(result);
+    });
+    stream.end(buffer);
+});
+
+const sendError = (res, error, operation) => {
+    if (["ValidationError", "StrictModeError", "CastError"].includes(error.name)) {
+        return res.status(400).json({ success: false, message: error.message });
+    }
+    if (error.code === 11000) {
+        return res.status(409).json({ success: false, message: "A community item with that ID already exists." });
+    }
+    if (error.name === "VersionError") {
+        return res.status(409).json({ success: false, message: "Community content changed in another request. Reload it and retry." });
+    }
+
+    console.error(`${operation}:`, error);
+    return res.status(500).json({ success: false, message: "The community request could not be completed." });
+};
+
+const readPagePayload = (req) => {
+    const payload = req.body?.communityPage ?? req.body;
+    if (!isPlainObject(payload)) return { error: "Request body must be a JSON object." };
+
+    const unknownFields = Object.keys(payload).filter((field) => !PAGE_FIELDS.has(field));
+    if (unknownFields.length > 0) {
+        return { error: `Unsupported community page field: ${unknownFields.join(", ")}.` };
+    }
+    if (Object.keys(payload).length === 0) return { error: "At least one community page field is required." };
+    return { payload };
+};
+
+const readPostPayload = (req) => {
+    let payload = req.body?.post ?? req.body;
+    if (typeof payload === "string") {
+        const parsed = parseMultipartJson(payload, "post");
+        if (parsed.error) return parsed;
+        payload = parsed.value;
+    }
+    if (!isPlainObject(payload)) return { error: "Request body must be a JSON object." };
+    payload = { ...payload };
+    if (payload.image !== undefined) {
+        return { error: "Upload the post image as a file using the multipart form-data field named \"image\"." };
+    }
+    for (const field of ["author", "comments"]) {
+        if (payload[field] !== undefined && typeof payload[field] === "string") {
+            const parsed = parseMultipartJson(payload[field], field);
+            if (parsed.error) return parsed;
+            payload[field] = parsed.value;
+        }
+    }
+
+    const unknownFields = Object.keys(payload).filter((field) => !POST_FIELDS.has(field));
+    if (unknownFields.length > 0) {
+        return { error: `Unsupported community post field: ${unknownFields.join(", ")}.` };
+    }
+    if (payload.author !== undefined) {
+        if (!isPlainObject(payload.author)) return { error: "author must be a JSON object." };
+        const unknownAuthorFields = Object.keys(payload.author).filter((field) => !AUTHOR_FIELDS.has(field));
+        if (unknownAuthorFields.length > 0) {
+            return { error: `Unsupported author field: ${unknownAuthorFields.join(", ")}.` };
+        }
+    }
+    if (payload.comments !== undefined) {
+        if (!Array.isArray(payload.comments)) return { error: "comments must be an array." };
+        for (const [index, comment] of payload.comments.entries()) {
+            if (!isPlainObject(comment)) return { error: `comments[${index}] must be a JSON object.` };
+            const unknownCommentFields = Object.keys(comment).filter((field) => !COMMENT_FIELDS.has(field));
+            if (unknownCommentFields.length > 0) {
+                return { error: `Unsupported comments[${index}] field: ${unknownCommentFields.join(", ")}.` };
+            }
+        }
+    }
+    return { payload: { ...payload } };
+};
+
+const getPagination = (query) => {
+    const pageValue = query.page === undefined ? "1" : String(query.page);
+    const limitValue = query.limit === undefined ? "20" : String(query.limit);
+    if (!/^[1-9]\d*$/.test(pageValue) || !/^[1-9]\d*$/.test(limitValue)) return null;
+
+    const page = Number(pageValue);
+    const limit = Number(limitValue);
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit) || limit > MAX_PAGE_SIZE) return null;
+    return { page, limit };
+};
+
+const getPageDocument = () => CommunityContent.findById(SINGLETON_ID);
+const findPost = (postId) => CommunityPost.findOne({ id: postId });
+
+export const getCommunityContent = async (_req, res) => {
+    try {
+        const [communityPage, initialPosts] = await Promise.all([
+            getPageDocument().lean(),
+            CommunityPost.find().sort({ createdAt: -1, _id: -1 }).lean()
+        ]);
+        if (!communityPage) {
+            return res.status(404).json({ success: false, message: "Community page content has not been created yet." });
+        }
+        return res.status(200).json({
+            success: true,
+            communityPage: { ...communityPage, initialPosts }
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to load community content");
+    }
+};
+
+export const createCommunityContent = async (req, res) => {
+    const { payload, error } = readPagePayload(req);
+    if (error) return res.status(400).json({ success: false, message: error });
+
+    try {
+        const existing = await getPageDocument();
+        if (existing) return res.status(409).json({ success: false, message: "Community page content already exists; use PATCH to edit it." });
+        const communityPage = await CommunityContent.create({ _id: SINGLETON_ID, ...payload });
+        return res.status(201).json({ success: true, message: "Community page content created successfully.", communityPage });
+    } catch (error) {
+        return sendError(res, error, "Unable to create community content");
+    }
+};
+
+export const replaceCommunityContent = async (req, res) => {
+    const { payload, error } = readPagePayload(req);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const missingFields = [...PAGE_FIELDS].filter((field) => payload[field] === undefined);
+    if (missingFields.length > 0) {
+        return res.status(400).json({ success: false, message: `PUT requires all page fields: ${missingFields.join(", ")}.` });
+    }
+
+    try {
+        const communityPage = await getPageDocument();
+        if (!communityPage) return res.status(404).json({ success: false, message: "Community page content has not been created yet." });
+        communityPage.set(payload);
+        await communityPage.save();
+        return res.status(200).json({ success: true, message: "Community page content replaced successfully.", communityPage });
+    } catch (error) {
+        return sendError(res, error, "Unable to replace community content");
+    }
+};
+
+export const updateCommunityContent = async (req, res) => {
+    const { payload, error } = readPagePayload(req);
+    if (error) return res.status(400).json({ success: false, message: error });
+
+    try {
+        const communityPage = await getPageDocument();
+        if (!communityPage) return res.status(404).json({ success: false, message: "Community page content has not been created yet." });
+        communityPage.set(payload);
+        await communityPage.save();
+        return res.status(200).json({ success: true, message: "Community page content updated successfully.", communityPage });
+    } catch (error) {
+        return sendError(res, error, "Unable to update community content");
+    }
+};
+
+export const deleteCommunityContent = async (_req, res) => {
+    try {
+        const communityPage = await CommunityContent.findByIdAndDelete(SINGLETON_ID);
+        if (!communityPage) return res.status(404).json({ success: false, message: "Community page content has not been created yet." });
+        return res.status(200).json({ success: true, message: "Community page content deleted successfully.", communityPage });
+    } catch (error) {
+        return sendError(res, error, "Unable to delete community content");
+    }
+};
+
+export const listCommunityPosts = async (req, res) => {
+    const pagination = getPagination(req.query);
+    if (!pagination) {
+        return res.status(400).json({
+            success: false,
+            message: `page must be a positive integer and limit must be between 1 and ${MAX_PAGE_SIZE}.`
+        });
+    }
+
+    const filter = {};
+    if (req.query.category !== undefined) {
+        if (typeof req.query.category !== "string" || !req.query.category.trim()) {
+            return res.status(400).json({ success: false, message: "category must be a non-empty string." });
+        }
+        filter.category = new RegExp(`^${escapeRegex(req.query.category.trim())}$`, "i");
+    }
+    if (req.query.q !== undefined) {
+        if (typeof req.query.q !== "string" || !req.query.q.trim() || req.query.q.trim().length > 100) {
+            return res.status(400).json({ success: false, message: "q must be a non-empty search string of 100 characters or fewer." });
+        }
+        filter.content = new RegExp(escapeRegex(req.query.q.trim()), "i");
+    }
+
+    try {
+        const skip = (pagination.page - 1) * pagination.limit;
+        const [initialPosts, total] = await Promise.all([
+            CommunityPost.find(filter)
+                .sort({ createdAt: -1, _id: -1 })
+                .skip(skip)
+                .limit(pagination.limit)
+                .lean(),
+            CommunityPost.countDocuments(filter)
+        ]);
+        return res.status(200).json({
+            success: true,
+            initialPosts,
+            pagination: { page: pagination.page, limit: pagination.limit, total, pages: Math.ceil(total / pagination.limit) }
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to list community posts");
+    }
+};
+
+export const getCommunityPost = async (req, res) => {
+    try {
+        const post = await findPost(req.params.postId).lean();
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        return res.status(200).json({ success: true, post });
+    } catch (error) {
+        return sendError(res, error, "Unable to load community post");
+    }
+};
+
+export const createCommunityPost = async (req, res) => {
+    const { payload, error } = readPostPayload(req);
+    if (error) return res.status(400).json({ success: false, message: error });
+    if (!req.file) {
+        return res.status(400).json({ success: false, message: "A post image is required. Upload an image file in the multipart form-data field named \"image\"." });
+    }
+    if (!matchesImageSignature(req.file)) {
+        return res.status(400).json({ success: false, message: "Uploaded post image is not a valid image file." });
+    }
+    if (payload.id !== undefined && typeof payload.id !== "string") {
+        return res.status(400).json({ success: false, message: "Post id must be a string." });
+    }
+
+    try {
+        const uploadedImage = await uploadCommunityImage(req.file.buffer);
+        const post = await CommunityPost.create({
+            ...payload,
+            image: uploadedImage.secure_url,
+            id: payload.id?.trim() || randomUUID()
+        });
+        return res.status(201).json({ success: true, message: "Community post created successfully.", post });
+    } catch (error) {
+        return sendError(res, error, "Unable to create community post");
+    }
+};
+
+export const updateCommunityPost = async (req, res) => {
+    const { payload, error } = readPostPayload(req);
+    if (error) return res.status(400).json({ success: false, message: error });
+    if (req.file && !matchesImageSignature(req.file)) {
+        return res.status(400).json({ success: false, message: "Uploaded post image is not a valid image file." });
+    }
+    if (Object.keys(payload).length === 0 && !req.file) {
+        return res.status(400).json({ success: false, message: "Provide at least one post field to update." });
+    }
+    if (payload.id !== undefined) {
+        return res.status(400).json({ success: false, message: "Post IDs cannot be changed." });
+    }
+
+    try {
+        const post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        const nextPayload = { ...payload };
+        if (payload.author !== undefined) {
+            nextPayload.author = { ...post.author.toObject(), ...payload.author };
+        }
+        if (req.file) {
+            const uploadedImage = await uploadCommunityImage(req.file.buffer);
+            nextPayload.image = uploadedImage.secure_url;
+        }
+        post.set(nextPayload);
+        await post.save();
+        return res.status(200).json({ success: true, message: "Community post updated successfully.", post });
+    } catch (error) {
+        return sendError(res, error, "Unable to update community post");
+    }
+};
+
+export const deleteCommunityPost = async (req, res) => {
+    try {
+        const post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        await post.deleteOne();
+        return res.status(200).json({ success: true, message: "Community post deleted successfully.", post });
+    } catch (error) {
+        return sendError(res, error, "Unable to delete community post");
+    }
+};

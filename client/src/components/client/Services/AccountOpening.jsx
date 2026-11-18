@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { useAuth } from '@clerk/react';
 import {
   Sparkles,
   CheckCircle2,
@@ -9,7 +10,6 @@ import {
   Building2,
   Coins,
   ArrowRight,
-  FileText,
   Zap,
   Wallet,
   Lock,
@@ -20,9 +20,13 @@ import {
   GraduationCap,
   House,
   UserRound,
-  Check
+  Check,
+  Copy,
+  Upload,
+  BadgeCheck
 } from 'lucide-react';
 
+import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext';
 
 const occupationIconMap = {
@@ -32,16 +36,56 @@ const occupationIconMap = {
   UserRound
 };
 
+const MAX_TRANSFER_SCREENSHOT_SIZE = 1024 * 1024;
+const ACCEPTED_TRANSFER_SCREENSHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const PENDING_FOREX_REGISTRATION_KEY = 'investrade-pending-forex-registration';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+const getAccountVideoEmbedUrl = (videoUrl) => {
+  if (!videoUrl?.trim()) return '';
+
+  try {
+    const url = new URL(videoUrl.trim());
+    const hostname = url.hostname.toLowerCase();
+
+    if (hostname === 'youtu.be' || hostname.endsWith('.youtube.com') || hostname === 'youtube.com') {
+      const videoId = hostname === 'youtu.be'
+        ? url.pathname.split('/').filter(Boolean)[0]
+        : url.searchParams.get('v') || url.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1];
+      return videoId ? `https://www.youtube.com/embed/${videoId}` : '';
+    }
+
+    if (hostname === 'drive.google.com') {
+      const fileId = url.pathname.match(/\/file\/d\/([^/]+)/)?.[1] || url.searchParams.get('id');
+      return fileId ? `https://drive.google.com/file/d/${fileId}/preview` : '';
+    }
+  } catch {
+    return '';
+  }
+
+  return '';
+};
+
 const AccountOpening = () => {
   const navigate = useNavigate();
+  const { getToken } = useAuth();
   const { addAccountRequest, siteContent } = useAppContext();
   const pageData = siteContent.accountOpeningPage;
   const occupationOptions = pageData.occupationOptions || [];
   const [selectedMarketId, setSelectedMarketId] = useState('forex');
+  const [isTransferAccountView, setIsTransferAccountView] = useState(false);
 
   // PSX Selection Modal State
   const [isPsxModalOpen, setIsPsxModalOpen] = useState(false);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [isForexFollowupOpen, setIsForexFollowupOpen] = useState(false);
+  const [isRequestSubmittedOpen, setIsRequestSubmittedOpen] = useState(false);
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const [pendingForexRequest, setPendingForexRequest] = useState(null);
+  const pendingRequestRestoreRef = useRef(false);
+  const [transferScreenshot, setTransferScreenshot] = useState(null);
+  const [mt5Id, setMt5Id] = useState('');
+  const [submittedMt5Id, setSubmittedMt5Id] = useState('');
   const [selectedOccupations, setSelectedOccupations] = useState([]);
   const [requestForm, setRequestForm] = useState(() => Object.fromEntries(
     (pageData?.requestFields || []).map((field) => [field.key, ''])
@@ -53,14 +97,112 @@ const AccountOpening = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  useEffect(() => {
+    const restorePendingForexRequest = async () => {
+      if (pendingRequestRestoreRef.current) return;
+      let storedRequest;
+      try {
+        const pendingRequest = window.sessionStorage.getItem(PENDING_FOREX_REGISTRATION_KEY);
+        if (!pendingRequest) return;
+        storedRequest = JSON.parse(pendingRequest);
+      } catch (error) {
+        console.error('Unable to restore the pending Forex registration.', error);
+        toast.error('Your pending account form could not be restored. Please contact our team.');
+        return;
+      }
+
+      if (!storedRequest?.accountId || !storedRequest?.completionToken) {
+        console.error('The pending Forex registration is missing its account ID or completion token.');
+        toast.error('Your secure account-completion link could not be identified. Please restart the request.');
+        return;
+      }
+
+      pendingRequestRestoreRef.current = true;
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/accounts/forex/complete/${encodeURIComponent(storedRequest.accountId)}`, {
+          headers: { 'X-Forex-Completion-Token': storedRequest.completionToken }
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'Your Forex account request could not be loaded.');
+        }
+
+        if (result.account.mt5LoginId && result.account.status !== 'PENDING') {
+          window.sessionStorage.removeItem(PENDING_FOREX_REGISTRATION_KEY);
+          setSubmittedMt5Id(result.account.mt5LoginId);
+          setIsRequestSubmittedOpen(true);
+          return;
+        }
+
+        setPendingForexRequest(result.account);
+        setSelectedMarketId('forex');
+        setIsRequestModalOpen(false);
+        setIsForexFollowupOpen(true);
+      } catch (error) {
+        pendingRequestRestoreRef.current = false;
+        console.error('Unable to load the pending Forex registration.', error);
+        toast.error(error.message || 'Your pending account form could not be loaded.');
+      }
+    };
+
+    void restorePendingForexRequest();
+    window.addEventListener('pageshow', restorePendingForexRequest);
+    return () => window.removeEventListener('pageshow', restorePendingForexRequest);
+  }, []);
+
   if (!pageData?.markets?.length) return null;
 
   const currentMarket =
     pageData.markets.find((m) => m.id === selectedMarketId) || pageData.markets[0];
+  const defaultForexMarket = dummyData.accountOpeningPage.markets.find((market) => market.id === 'forex');
+  const defaultForexVideoUrl = defaultForexMarket?.videoUrl;
+  const defaultTransferVideoUrl = dummyData.accountOpeningPage.markets.find((market) => market.id === 'forex')?.transferVideoUrl;
+  const accountVideoUrl = selectedMarketId === 'forex'
+    ? (isTransferAccountView
+      ? currentMarket.transferVideoUrl?.trim() || defaultTransferVideoUrl?.trim()
+      : currentMarket.videoUrl?.trim() || defaultForexVideoUrl?.trim())
+    : currentMarket.videoUrl?.trim();
+  const accountVideoEmbedUrl = getAccountVideoEmbedUrl(accountVideoUrl);
+  const partnerLink = pageData.referralLinks.exnessIb || dummyData.accountOpeningPage.referralLinks.exnessIb;
+  const partnerCode = currentMarket.partnerCode?.trim() || (selectedMarketId === 'forex' ? defaultForexMarket?.partnerCode : '');
+
+  const handleCopyPartnerDetail = async (label, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied.`);
+    } catch (error) {
+      console.error(`Unable to copy ${label.toLowerCase()}.`, error);
+      toast.error(`Could not copy ${label.toLowerCase()}. Please select and copy it manually.`);
+    }
+  };
 
   const getRequestFieldValue = (fieldId) => {
     const field = pageData.requestFields?.find((item) => item.id === fieldId);
     return field ? requestForm[field.key] || '' : '';
+  };
+
+  const handleTransferScreenshotChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      setTransferScreenshot(null);
+      return;
+    }
+
+    if (!ACCEPTED_TRANSFER_SCREENSHOT_TYPES.includes(file.type)) {
+      setTransferScreenshot(null);
+      event.target.value = '';
+      toast.error('Upload a PNG, JPG, or WebP screenshot.');
+      return;
+    }
+
+    if (file.size > MAX_TRANSFER_SCREENSHOT_SIZE) {
+      setTransferScreenshot(null);
+      event.target.value = '';
+      toast.error('Choose a screenshot smaller than 1 MB.');
+      return;
+    }
+
+    setTransferScreenshot(file);
   };
 
   // Primary Button Click Handler
@@ -69,8 +211,10 @@ const AccountOpening = () => {
     else setIsRequestModalOpen(true);
   };
 
-  const handleExternalRequestSubmit = (event) => {
+  const handleExternalRequestSubmit = async (event) => {
     event.preventDefault();
+    const isForexRequest = selectedMarketId === 'forex';
+
     const referralUrl = currentMarket.registrationUrl?.trim()
       || (selectedMarketId === 'forex'
         ? pageData.referralLinks.exnessIb
@@ -81,7 +225,8 @@ const AccountOpening = () => {
     }
 
     try {
-      addAccountRequest({
+      setIsSubmittingRequest(true);
+      const requestDetails = {
         market: currentMarket.name,
         marketId: selectedMarketId,
         accountType: currentMarket.accountType || `${currentMarket.name} account`,
@@ -91,14 +236,98 @@ const AccountOpening = () => {
         message: getRequestFieldValue('message').trim(),
         formResponses: requestForm,
         source: 'Account opening page'
-      });
+      };
+
+      if (isForexRequest) {
+        const token = await getToken();
+        if (!token) throw new Error('Please sign in before starting a Forex account request.');
+        const response = await fetch(`${API_BASE_URL}/api/accounts/forex`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(requestDetails)
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.account?.id) {
+          throw new Error(result.message || 'Your Forex request could not be saved.');
+        }
+
+        if (!result.completionToken) {
+          throw new Error('A secure completion token was not returned. Please try again.');
+        }
+        window.sessionStorage.setItem(PENDING_FOREX_REGISTRATION_KEY, JSON.stringify({
+          accountId: result.account.id,
+          completionToken: result.completionToken
+        }));
+        window.location.assign(referralUrl);
+        return;
+      }
+
+      addAccountRequest(requestDetails);
       window.open(referralUrl, '_blank', 'noopener,noreferrer');
       setIsRequestModalOpen(false);
       setRequestForm(Object.fromEntries((pageData.requestFields || []).map((field) => [field.key, ''])));
       toast.success('Request received. Your broker registration page is opening.');
     } catch (error) {
       console.error('Unable to submit account request.', error);
-      toast.error('Your request could not be saved. Please try again.');
+      toast.error(isForexRequest
+        ? error.message || 'Your account details could not be saved before redirecting. Please try again.'
+        : 'Your request could not be saved. Please try again.');
+    } finally {
+      setIsSubmittingRequest(false);
+    }
+  };
+
+  const handleForexFollowupSubmit = async (event) => {
+    event.preventDefault();
+    if (!pendingForexRequest) {
+      toast.error('Your pending account request was not found. Please start again.');
+      setIsForexFollowupOpen(false);
+      return;
+    }
+    if (!transferScreenshot) {
+      toast.error('Please upload your Exness account screenshot to continue.');
+      return;
+    }
+
+    try {
+      setIsSubmittingRequest(true);
+      const pendingRegistration = JSON.parse(
+        window.sessionStorage.getItem(PENDING_FOREX_REGISTRATION_KEY) || '{}'
+      );
+      if (!pendingRegistration.completionToken) {
+        throw new Error('The secure completion link is missing. Please restart the Forex request.');
+      }
+      const formData = new FormData();
+      formData.append('mt5LoginId', mt5Id.trim());
+      formData.append('screenshot', transferScreenshot);
+      const response = await fetch(
+        `${API_BASE_URL}/api/accounts/forex/${encodeURIComponent(pendingForexRequest.id)}/complete`,
+        {
+          method: 'PATCH',
+          headers: { 'X-Forex-Completion-Token': pendingRegistration.completionToken },
+          body: formData
+        }
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Your Forex details could not be submitted for review.');
+      }
+
+      window.sessionStorage.removeItem(PENDING_FOREX_REGISTRATION_KEY);
+      setPendingForexRequest(null);
+      setIsForexFollowupOpen(false);
+      setSubmittedMt5Id(result.account.mt5LoginId || mt5Id.trim());
+      setMt5Id('');
+      setTransferScreenshot(null);
+      setIsRequestSubmittedOpen(true);
+    } catch (error) {
+      console.error('Unable to submit Forex account details for review.', error);
+      toast.error(error.message || 'Your account details could not be submitted. Please try again.');
+    } finally {
+      setIsSubmittingRequest(false);
     }
   };
 
@@ -157,7 +386,10 @@ const AccountOpening = () => {
               return (
                 <button
                   key={market.id}
-                  onClick={() => setSelectedMarketId(market.id)}
+                  onClick={() => {
+                    setSelectedMarketId(market.id);
+                    setIsTransferAccountView(false);
+                  }}
                   className={`p-5 rounded-2xl border transition-all duration-300 flex items-center justify-between group cursor-pointer ${
                     isSelected
                       ? 'bg-gradient-to-r from-[#a3e635]/20 via-[#0a2008] to-[#040e04] border-[#a3e635] shadow-[0_0_30px_rgba(163,230,53,0.35)] scale-[1.02]'
@@ -253,40 +485,103 @@ const AccountOpening = () => {
                 </div>
               </div>
 
-              {/* Requirements & Benefits Split */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Requirements Checklist */}
-                <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
-                  <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-[#a3e635]" />
-                    Document Requirements
+              {selectedMarketId === 'forex' ? (
+                <section id="account-opening-instructions" className="space-y-5">
+                  <h3 className="text-xl sm:text-2xl font-black text-white">
+                    {isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open an Account'}
                   </h3>
-                  <div className="space-y-3">
-                    {currentMarket.requirements.map((req, idx) => (
-                      <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
-                        <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
-                        <span>{req}</span>
+                  {accountVideoEmbedUrl ? (
+                    <div className="aspect-video w-full overflow-hidden rounded-2xl border border-[#a3e635]/20 bg-black">
+                      <iframe
+                        src={accountVideoEmbedUrl}
+                        title={isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open a Forex Account'}
+                        className="h-full w-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        loading="lazy"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-[#a3e635]/20 bg-[#020802] p-6 text-center text-sm text-gray-400">
+                      {accountVideoUrl
+                        ? 'Enter a valid YouTube or Google Drive video URL in Account Opening Manage.'
+                        : `Add a ${isTransferAccountView ? 'transfer account' : 'account opening'} YouTube or Google Drive video URL in Account Opening Manage.`}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsTransferAccountView((current) => !current)}
+                    aria-pressed={isTransferAccountView}
+                    className="text-sm font-semibold text-[#a3e635] transition-colors hover:text-[#bef264]"
+                  >
+                    {isTransferAccountView ? 'How to open a new account?' : 'Already have an account?'}
+                  </button>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {[
+                      { label: 'Partner Link', value: partnerLink },
+                      { label: 'Partner Code', value: partnerCode }
+                    ].map(({ label, value }) => (
+                      <div key={label} className="space-y-2 rounded-2xl border border-[#a3e635]/20 bg-[#020802] p-4">
+                        <label className="block text-xs font-bold text-gray-300">{label}</label>
+                        <div className="flex min-w-0 gap-2">
+                          <input
+                            type="text"
+                            value={value || ''}
+                            readOnly
+                            aria-label={label}
+                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#081806] px-3 py-2 text-xs text-white outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPartnerDetail(label, value)}
+                            disabled={!value}
+                            aria-label={`Copy ${label}`}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#a3e635]/10 px-3 py-2 text-xs font-bold text-[#a3e635] transition hover:bg-[#a3e635]/20 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
+              ) : (
+                /* Requirements & Benefits Split */
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* Requirements Checklist */}
+                  <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
+                    <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-[#a3e635]" />
+                      Document Requirements
+                    </h3>
+                    <div className="space-y-3">
+                      {currentMarket.requirements.map((req, idx) => (
+                        <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
+                          <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
+                          <span>{req}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
 
-                {/* Account Benefits */}
-                <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
-                  <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-[#a3e635]" />
-                    Account Features & Benefits
-                  </h3>
-                  <div className="space-y-3">
-                    {currentMarket.benefits.map((ben, idx) => (
-                      <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
-                        <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
-                        <span>{ben}</span>
-                      </div>
-                    ))}
+                  {/* Account Benefits */}
+                  <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
+                    <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-[#a3e635]" />
+                      Account Features & Benefits
+                    </h3>
+                    <div className="space-y-3">
+                      {currentMarket.benefits.map((ben, idx) => (
+                        <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
+                          <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
+                          <span>{ben}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -457,17 +752,149 @@ const AccountOpening = () => {
 
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3 text-[11px] leading-relaxed text-gray-300">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-              We only save these contact and account-request details in this browser session. Do not enter identity or bank details here.
+              {selectedMarketId === 'forex'
+                ? 'Your contact details will be kept in this browser session while you register with Exness. We will ask for your MT5 ID and account screenshot when you return.'
+                : 'We only save these contact and account-request details in this browser session. Do not enter identity or bank details here.'}
             </div>
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
+              disabled={isSubmittingRequest}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-70"
             >
-              Submit request and continue
-              <ExternalLink className="h-4 w-4" />
+              {isSubmittingRequest ? 'Redirecting...' : selectedMarketId === 'forex' ? 'Continue to Exness' : 'Submit request and continue'}
+              {!isSubmittingRequest && <ExternalLink className="h-4 w-4" />}
             </button>
           </form>
+        </div>
+      )}
+
+      {isForexFollowupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
+          <form
+            onSubmit={handleForexFollowupSubmit}
+            className="relative my-auto w-full max-w-xl space-y-5 rounded-3xl border border-[#a3e635]/35 bg-[#040e04] p-5 shadow-[0_0_60px_rgba(163,230,53,0.15)] sm:p-8"
+          >
+            <div className="flex items-start gap-4 border-b border-[#a3e635]/15 pb-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/20 bg-[#a3e635]/10 text-[#a3e635]">
+                <ShieldCheck className="h-5 w-5" />
+              </span>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#a3e635]">Registration follow-up</span>
+                <h3 className="mt-1 text-xl font-black text-white sm:text-2xl">Complete your Forex application</h3>
+                <p className="mt-2 text-xs leading-relaxed text-gray-400">
+                  Welcome back{pendingForexRequest?.fullName ? `, ${pendingForexRequest.fullName}` : ''}. Enter your MT5 Login ID and upload a screenshot of your Exness account.
+                </p>
+              </div>
+            </div>
+
+            <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
+              MT5 Login ID *
+              <input
+                type="text"
+                required
+                minLength={4}
+                maxLength={24}
+                autoComplete="off"
+                placeholder="Enter your MT5 Login ID"
+                value={mt5Id}
+                onChange={(event) => setMt5Id(event.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#081806] px-4 py-3 text-sm text-white outline-none transition focus:border-[#a3e635]/60"
+              />
+            </label>
+
+            <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
+              Exness Account Screenshot *
+              <span className="flex min-h-[52px] cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#a3e635]/30 bg-[#081806] px-4 py-3 text-sm text-gray-300 transition hover:border-[#a3e635]/60">
+                <Upload className="h-4 w-4 shrink-0 text-[#a3e635]" />
+                <span className="truncate">{transferScreenshot?.name || 'Choose your Exness screenshot'}</span>
+                <input
+                  type="file"
+                  required
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleTransferScreenshotChange}
+                  className="sr-only"
+                />
+              </span>
+              <span className="block text-[10px] font-normal text-gray-500">PNG, JPG, or WebP · maximum 1 MB</span>
+            </label>
+
+            <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3 text-[11px] leading-relaxed text-gray-300">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
+              Your details and screenshot are stored only in this browser session for admin review. Do not upload passwords or identity documents.
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmittingRequest}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-70"
+            >
+              {isSubmittingRequest ? 'Submitting for review...' : 'Submit for review'}
+              {!isSubmittingRequest && <ArrowRight className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.sessionStorage.removeItem(PENDING_FOREX_REGISTRATION_KEY);
+                setPendingForexRequest(null);
+                setIsForexFollowupOpen(false);
+                setIsTransferAccountView(false);
+                window.requestAnimationFrame(() => {
+                  document.getElementById('account-opening-instructions')?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center'
+                  });
+                });
+              }}
+              className="w-full text-center text-xs font-semibold text-gray-400 underline decoration-gray-600 underline-offset-4 transition hover:text-[#a3e635] hover:decoration-[#a3e635]"
+            >
+              I can&apos;t create account
+            </button>
+          </form>
+        </div>
+      )}
+
+      {isRequestSubmittedOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="request-submitted-title"
+            className="relative w-full max-w-md space-y-5 rounded-3xl border border-[#a3e635]/30 bg-[#040e04] p-6 text-center shadow-[0_0_60px_rgba(163,230,53,0.15)] sm:p-8"
+          >
+            <button
+              type="button"
+              onClick={() => setIsRequestSubmittedOpen(false)}
+              aria-label="Close confirmation"
+              className="absolute right-4 top-4 rounded-xl border border-white/10 p-2 text-gray-400 transition hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-[#a3e635]">
+              <BadgeCheck className="h-9 w-9" />
+            </span>
+            <div className="space-y-2">
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#a3e635]">Application received</p>
+              <h3 id="request-submitted-title" className="text-2xl font-black text-white">Your form is in review</h3>
+              <p className="text-sm leading-relaxed text-gray-400">
+                Your Forex application has been submitted successfully and is now under review by our team.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-[#081806] p-4 text-left">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">MT5 Login ID</p>
+              <p className="mt-1 break-all text-sm font-bold text-white">{submittedMt5Id}</p>
+            </div>
+            <p className="text-xs leading-relaxed text-gray-500">
+              Our team will review your details and contact you using the information you provided.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsRequestSubmittedOpen(false)}
+              className="w-full rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
+            >
+              Done
+            </button>
+          </section>
         </div>
       )}
 
