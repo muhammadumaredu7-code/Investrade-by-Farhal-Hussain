@@ -5,6 +5,40 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: true,
     },
+    googleId: {
+        type: String,
+        unique: true,
+        sparse: true
+    },
+    passwordHash: {
+        type: String,
+        select: false
+    },
+    passwordChangeCodeHash: {
+        type: String,
+        select: false
+    },
+    passwordChangeCodeAttempts: {
+        type: Number,
+        default: 0,
+        select: false
+    },
+    passwordChangeCodeLastSentAt: {
+        type: Date,
+        select: false
+    },
+    passwordChangeCodeExpiresAt: {
+        type: Date,
+        select: false
+    },
+    passwordChangeVerifiedTokenHash: {
+        type: String,
+        select: false
+    },
+    passwordChangeVerifiedExpiresAt: {
+        type: Date,
+        select: false
+    },
     name: {
         type: String,
         trim: true,
@@ -16,10 +50,32 @@ const userSchema = new mongoose.Schema({
         lowercase: true,
         default: ''
     },
-     image: {type: String, required: true},
+    image: { type: String, default: '' },
+    imagePublicId: {
+        type: String,
+        select: false
+    },
     contact: {
         type: String,
         trim: true,
+        default: ''
+    },
+    username: {
+        type: String,
+        trim: true,
+        maxlength: 50,
+        default: ''
+    },
+    psxAccountNumber: {
+        type: String,
+        trim: true,
+        maxlength: 80,
+        default: ''
+    },
+    mt5Id: {
+        type: String,
+        trim: true,
+        maxlength: 80,
         default: ''
     },
     country: {
@@ -30,7 +86,7 @@ const userSchema = new mongoose.Schema({
     role: {
         type: String,
         enum: ['admin', 'vip_client', 'client', 'user'],
-        default: 'user'
+        default: 'client'
     },
     status: {
         type: String,
@@ -40,6 +96,14 @@ const userSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
+
+userSchema.index(
+    { email: 1 },
+    {
+        unique: true,
+        partialFilterExpression: { email: { $type: 'string', $gt: '' } }
+    }
+);
 
 const User = mongoose.models.User || mongoose.model('User', userSchema);
 

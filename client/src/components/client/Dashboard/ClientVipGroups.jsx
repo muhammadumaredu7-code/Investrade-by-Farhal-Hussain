@@ -18,36 +18,84 @@ import ClientSidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
 
+const marketVisuals = {
+  forex: {
+    icon: Globe2,
+    selectedStyle: 'bg-gradient-to-r from-cyan-400/20 via-[#0a2008] to-[#040e04] border-cyan-300 shadow-[0_0_30px_rgba(34,211,238,0.2)]',
+    iconStyle: 'bg-cyan-300 text-[#041014] border-cyan-200',
+    idleIconStyle: 'bg-cyan-300/10 text-cyan-300 border-cyan-300/20'
+  },
+  psx: {
+    icon: Building2,
+    selectedStyle: 'bg-gradient-to-r from-emerald-400/20 via-[#0a2008] to-[#040e04] border-emerald-300 shadow-[0_0_30px_rgba(52,211,153,0.2)]',
+    iconStyle: 'bg-emerald-300 text-[#04120d] border-emerald-200',
+    idleIconStyle: 'bg-emerald-300/10 text-emerald-300 border-emerald-300/20'
+  },
+  pmex: {
+    icon: Coins,
+    selectedStyle: 'bg-gradient-to-r from-violet-400/20 via-[#0a2008] to-[#040e04] border-violet-300 shadow-[0_0_30px_rgba(167,139,250,0.2)]',
+    iconStyle: 'bg-violet-300 text-[#100a1c] border-violet-200',
+    idleIconStyle: 'bg-violet-300/10 text-violet-300 border-violet-300/20'
+  }
+};
+
+const formatDateTime = (value) => {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Not available';
+  return `${new Intl.DateTimeFormat('en-PK', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Karachi'
+  }).format(date)} PKT`;
+};
+
 const ClientVipGroups = () => {
   const navigate = useNavigate();
   const data = dummyData.clientDashboardVipPage;
-  const { vipSubscriptions: subscriptions } = useAppContext();
+  const {
+    vipMarkets: markets,
+    vipMarketsLoading,
+    vipMarketsError,
+    refreshVipMarkets,
+    vipSubscriptions: subscriptions
+  } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState('forex'); // 'forex', 'psx', 'pmex'
   const [now, setNow] = useState(() => Date.now());
+  const currentMarket = markets.find((market) => market.id === selectedMarketId)
+    || markets.find((market) => market.id === 'forex')
+    || markets[0];
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
   // Find Active Subscription for Selected Market
-  const currentSub = subscriptions.find(
-    (sub) => sub.marketId === selectedMarketId
-  );
-
-  useEffect(() => {
-    if (!currentSub || !currentSub.expiryDate || currentSub.status !== 'Active') {
-      return;
-    }
-
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-
-    return () => clearInterval(interval);
-  }, [currentSub]);
-
-  const expiryTimestamp = currentSub?.expiryDate ? new Date(currentSub.expiryDate).getTime() : 0;
-  const remainingMilliseconds = Number.isFinite(expiryTimestamp)
+  const marketSubscriptions = currentMarket
+    ? subscriptions.filter((sub) => sub.marketId === currentMarket.id)
+    : [];
+  const currentSub = marketSubscriptions.find((sub) => sub.status === 'Active') || marketSubscriptions[0] || null;
+  const isSubscriptionActive = currentSub?.status === 'Active';
+  const expiryTimestamp = currentSub?.expiryDate ? new Date(currentSub.expiryDate).getTime() : NaN;
+  const isExpired = isSubscriptionActive
+    && Number.isFinite(expiryTimestamp)
+    && expiryTimestamp <= now;
+  const effectiveStatus = isExpired ? 'Expired' : currentSub?.status;
+  const remainingMilliseconds = isSubscriptionActive && Number.isFinite(expiryTimestamp)
     ? Math.max(0, expiryTimestamp - now)
     : 0;
+
+  useEffect(() => {
+    if (!isSubscriptionActive || !Number.isFinite(expiryTimestamp) || isExpired) return undefined;
+    const interval = window.setInterval(() => {
+      const currentTime = Date.now();
+      setNow(currentTime);
+      if (currentTime >= expiryTimestamp) window.clearInterval(interval);
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [isSubscriptionActive, expiryTimestamp, isExpired]);
+
   const timeLeft = {
     days: Math.floor(remainingMilliseconds / (1000 * 60 * 60 * 24)),
     hours: Math.floor((remainingMilliseconds / (1000 * 60 * 60)) % 24),
@@ -95,41 +143,36 @@ const ClientVipGroups = () => {
           </Link>
         </div>
 
-        {/* ---------------- 4. MARKET TABS (FOREX, PSX, PMEX) ---------------- */}
+        {vipMarketsLoading && (
+          <p role="status" className="text-sm text-gray-400">Loading VIP group details…</p>
+        )}
+        {vipMarketsError && (
+          <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.06] px-4 py-3 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+            <p>{vipMarketsError}</p>
+            <button type="button" onClick={() => void refreshVipMarkets()} className="rounded-lg border border-rose-200/20 px-3 py-2 text-xs font-semibold hover:bg-rose-400/10">
+              Retry loading groups
+            </button>
+          </div>
+        )}
+
+        {/* ---------------- 4. MARKET TABS ---------------- */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[
-            {
-              id: 'forex',
-              name: 'FOREX & GOLD VIP',
-              badge: 'Global FX',
-              icon: Globe2,
-              selectedStyle: 'bg-gradient-to-r from-cyan-400/20 via-[#0a2008] to-[#040e04] border-cyan-300 shadow-[0_0_30px_rgba(34,211,238,0.2)]',
-              iconStyle: 'bg-cyan-300 text-[#041014] border-cyan-200',
-              idleIconStyle: 'bg-cyan-300/10 text-cyan-300 border-cyan-300/20'
-            },
-            {
-              id: 'psx',
-              name: 'PSX EQUITY VIP',
-              badge: 'KSE-100 Stocks',
-              icon: Building2,
-              selectedStyle: 'bg-gradient-to-r from-emerald-400/20 via-[#0a2008] to-[#040e04] border-emerald-300 shadow-[0_0_30px_rgba(52,211,153,0.2)]',
-              iconStyle: 'bg-emerald-300 text-[#04120d] border-emerald-200',
-              idleIconStyle: 'bg-emerald-300/10 text-emerald-300 border-emerald-300/20'
-            },
-            {
-              id: 'pmex',
-              name: 'PMEX COMMODITIES VIP',
-              badge: 'Futures',
-              icon: Coins,
-              selectedStyle: 'bg-gradient-to-r from-violet-400/20 via-[#0a2008] to-[#040e04] border-violet-300 shadow-[0_0_30px_rgba(167,139,250,0.2)]',
-              iconStyle: 'bg-violet-300 text-[#100a1c] border-violet-200',
-              idleIconStyle: 'bg-violet-300/10 text-violet-300 border-violet-300/20'
-            }
-          ].map((market) => {
-            const isSelected = selectedMarketId === market.id;
-            const MarketIcon = market.icon;
-            const sub = subscriptions.find((s) => s.marketId === market.id);
-            const isActive = sub && sub.status === 'Active';
+          {markets.map((market) => {
+            const isSelected = currentMarket?.id === market.id;
+            const visual = marketVisuals[market.id] || {
+              icon: Crown,
+              selectedStyle: 'bg-gradient-to-r from-amber-400/20 via-[#0a2008] to-[#040e04] border-amber-300 shadow-[0_0_30px_rgba(251,191,36,0.2)]',
+              iconStyle: 'bg-amber-300 text-[#181306] border-amber-200',
+              idleIconStyle: 'bg-amber-300/10 text-amber-300 border-amber-300/20'
+            };
+            const MarketIcon = visual.icon;
+            const marketSubs = subscriptions.filter((s) => s.marketId === market.id);
+            const sub = marketSubs.find((item) => item.status === 'Active') || marketSubs[0];
+            const subExpiryTimestamp = sub?.expiryDate ? new Date(sub.expiryDate).getTime() : NaN;
+            const subExpired = sub?.status === 'Active'
+              && Number.isFinite(subExpiryTimestamp)
+              && subExpiryTimestamp <= now;
+            const isActive = sub && sub.status === 'Active' && !subExpired;
 
             return (
               <button
@@ -137,14 +180,14 @@ const ClientVipGroups = () => {
                 onClick={() => setSelectedMarketId(market.id)}
                 className={`p-5 rounded-2xl border transition-all duration-300 flex items-center justify-between cursor-pointer group ${
                   isSelected
-                    ? `${market.selectedStyle} scale-[1.02]`
+                    ? `${visual.selectedStyle} scale-[1.02]`
                     : 'bg-[#040e04]/80 border-[#a3e635]/20 hover:border-[#a3e635]/50 hover:bg-[#081806]'
                 }`}
               >
                 <div className="flex items-center gap-3 text-left">
                   <div
                     className={`p-3 rounded-xl border ${
-                      isSelected ? market.iconStyle : market.idleIconStyle
+                      isSelected ? visual.iconStyle : visual.idleIconStyle
                     }`}
                   >
                     <MarketIcon className="w-6 h-6" />
@@ -164,7 +207,7 @@ const ClientVipGroups = () => {
                       : 'bg-red-500/10 text-red-400 border-red-500/30'
                   }`}
                 >
-                  {isActive ? 'Active' : 'Not Subscribed'}
+                  {subExpired ? 'Expired' : isActive ? 'Active' : sub?.status || 'Not Subscribed'}
                 </span>
               </button>
             );
@@ -172,7 +215,29 @@ const ClientVipGroups = () => {
         </div>
 
         {/* ---------------- 5. SUBSCRIPTION STATUS CONTENT ---------------- */}
-        {currentSub && currentSub.status === 'Active' ? (
+        {currentSub && effectiveStatus !== 'Active' && effectiveStatus !== 'Expired' ? (
+          <div className="mx-auto max-w-3xl space-y-4 rounded-3xl border border-amber-300/30 bg-[#040e04] p-8 text-center shadow-[0_0_30px_rgba(251,191,36,0.12)] sm:p-12">
+            <Clock className="mx-auto h-10 w-10 text-amber-300" />
+            <span className="inline-flex rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-[10px] font-black uppercase text-amber-200">
+              {currentSub.status === 'Pending' ? 'Payment under review' : currentSub.status}
+            </span>
+            <h2 className="text-2xl font-black text-white sm:text-3xl">
+              {currentSub.status === 'Pending' ? 'Your request is being reviewed' : 'This subscription is not active'}
+            </h2>
+            <p className="mx-auto max-w-xl text-sm leading-relaxed text-gray-300">
+              {currentSub.status === 'Pending'
+                ? 'We will email your payment receipt and activate your VIP access after payment confirmation.'
+                : 'You can choose a VIP plan to submit a new request.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/vip-groups')}
+              className="rounded-xl bg-[#a3e635] px-6 py-3 text-xs font-black text-black transition-colors hover:bg-[#84cc16]"
+            >
+              View VIP plans
+            </button>
+          </div>
+        ) : currentSub?.status === 'Active' ? (
           <div className="space-y-8 animate-in fade-in duration-300">
             
             {/* Countdown Clock Banner */}
@@ -187,44 +252,64 @@ const ClientVipGroups = () => {
                   </h2>
                 </div>
 
-                <a
-                  href={currentSub.accessLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-6 py-3 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:bg-[#84cc16] transition-all shadow-[0_0_20px_rgba(163,230,53,0.4)] cursor-pointer shrink-0"
-                >
-                  <span>Open Telegram VIP Channel</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                {!isExpired && currentSub.accessLink && (
+                  <a
+                    href={currentSub.accessLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-6 py-3 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:bg-[#84cc16] transition-all shadow-[0_0_20px_rgba(163,230,53,0.4)] cursor-pointer shrink-0"
+                  >
+                    <span>Open Telegram VIP Channel</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                )}
               </div>
 
               {/* Countdown Grid */}
               <div className="space-y-2">
                 <div className="text-xs font-extrabold text-gray-300 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-[#a3e635] animate-pulse" />
-                  <span>Subscription Validity Remaining Time:</span>
+                  <span>{isExpired ? 'Subscription validity:' : 'Subscription validity remaining time:'}</span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
-                  {[
-                    { label: 'Days', val: timeLeft.days },
-                    { label: 'Hours', val: timeLeft.hours },
-                    { label: 'Minutes', val: timeLeft.minutes },
-                    { label: 'Seconds', val: timeLeft.seconds }
-                  ].map((unit, i) => (
-                    <div
-                      key={i}
-                      className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/25 text-center"
+                {isExpired ? (
+                  <div className="rounded-2xl border border-rose-300/25 bg-rose-400/[0.06] p-5">
+                    <p className="text-xl font-black uppercase tracking-wide text-rose-200">Expired</p>
+                    <p className="mt-2 text-sm text-gray-300">Expired on {formatDateTime(currentSub.expiryDate)}</p>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/vip-groups')}
+                      className="mt-4 rounded-xl bg-[#a3e635] px-5 py-3 text-xs font-black text-black transition-colors hover:bg-[#84cc16]"
                     >
-                      <div className="text-2xl sm:text-4xl font-black text-[#a3e635] font-mono">
-                        {String(unit.val).padStart(2, '0')}
-                      </div>
-                      <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mt-1">
-                        {unit.label}
-                      </div>
+                      Browse renewal plans
+                    </button>
+                  </div>
+                ) : Number.isFinite(expiryTimestamp) ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-4 pt-2 sm:grid-cols-4">
+                      {[
+                        { label: 'Days', val: timeLeft.days },
+                        { label: 'Hours', val: timeLeft.hours },
+                        { label: 'Minutes', val: timeLeft.minutes },
+                        { label: 'Seconds', val: timeLeft.seconds }
+                      ].map((unit) => (
+                        <div key={unit.label} className="rounded-2xl border border-[#a3e635]/25 bg-[#081806] p-4 text-center">
+                          <div className="font-mono text-2xl font-black text-[#a3e635] sm:text-4xl">
+                            {String(unit.val).padStart(2, '0')}
+                          </div>
+                          <div className="mt-1 text-[10px] font-black uppercase tracking-widest text-gray-400">{unit.label}</div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                    <p className="text-sm text-gray-300">
+                      Expires on <span className="font-semibold text-[#bef264]">{formatDateTime(currentSub.expiryDate)}</span>
+                    </p>
+                  </div>
+                ) : (
+                  <p role="status" className="rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-4 text-sm text-amber-100">
+                    Expiry date has not been set. Please contact support.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -252,13 +337,13 @@ const ClientVipGroups = () => {
                       <td className="py-4 px-4 font-extrabold text-white">{currentSub.marketName}</td>
                       <td className="py-4 px-4 font-bold text-[#a3e635]">{currentSub.plan}</td>
                       <td className="py-4 px-4 font-mono font-bold text-gray-200">{currentSub.price}</td>
-                      <td className="py-4 px-4 font-mono text-gray-400">{currentSub.startDate}</td>
+                      <td className="py-4 px-4 font-mono text-gray-400">{formatDateTime(currentSub.startDate)}</td>
                       <td className="py-4 px-4 font-mono text-gray-400">
-                        {new Date(currentSub.expiryDate).toLocaleDateString()}
+                        {formatDateTime(currentSub.expiryDate)}
                       </td>
                       <td className="py-4 px-4 text-right">
-                        <span className="px-3 py-1 rounded-full bg-[#a3e635]/20 text-[#a3e635] border border-[#a3e635]/40 text-[10px] font-black uppercase">
-                          {currentSub.status}
+                        <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase ${isExpired ? 'border-rose-300/30 bg-rose-400/10 text-rose-200' : 'border-[#a3e635]/40 bg-[#a3e635]/20 text-[#a3e635]'}`}>
+                          {effectiveStatus}
                         </span>
                       </td>
                     </tr>
@@ -298,7 +383,7 @@ const ClientVipGroups = () => {
                 No Active Subscription Found
               </span>
               <h2 className="text-2xl sm:text-4xl font-black text-white">
-                You Have Not Subscribed To {selectedMarketId.toUpperCase()} VIP Group Yet!
+                You Have Not Subscribed To {currentMarket?.name || 'a VIP'} Group Yet!
               </h2>
               <p className="text-xs sm:text-sm text-gray-300 max-w-xl mx-auto leading-relaxed">
                 Unlock daily institutional signals, buying ranges, target profit levels, and direct master analyst guidance.

@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import yazl from "yazl";
 import cloudinary from "../config/cloudinary.js";
 import Account from "../model/Account.js";
 
@@ -13,7 +15,8 @@ const accountTypes = {
     pmex: ["PMEX trading account"],
     forex: ["Forex trading account"]
 };
-const statuses = ["PENDING", "REVIEWING", "APPROVED", "REJECTED"];
+const statuses = ["PENDING", "REVIEWING", "VERIFICATION_CDC", "VERIFICATION_NCCPL", "APPROVED", "REJECTED"];
+const verificationStatuses = new Set(["VERIFICATION_CDC", "VERIFICATION_NCCPL"]);
 const occupationOptions = {
     student: "Student",
     unemployed: "Unemployed",
@@ -182,6 +185,29 @@ const getApplicationData = (body, existing = null) => {
 
 const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
+const isAllowedVerificationVideoUrl = (value) => {
+    if (!value) return true;
+    try {
+        const url = new URL(value);
+        const host = url.hostname.toLowerCase();
+        return url.protocol === "https:"
+            && (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com") || host === "drive.google.com");
+    } catch {
+        return false;
+    }
+};
+
+const validateReviewUpdate = (status, clientMessage, verificationVideoUrl) => {
+    if (!statuses.includes(status)) throw new Error("Invalid account request status");
+    if (clientMessage.length > 5000) throw new Error("Client message must be 5000 characters or fewer");
+    if (verificationVideoUrl.length > 2048 || !isAllowedVerificationVideoUrl(verificationVideoUrl)) {
+        throw new Error("Use a valid HTTPS YouTube or Google Drive video URL");
+    }
+    if (verificationStatuses.has(status) && !verificationVideoUrl) {
+        throw new Error("A CDC/NCCPL verification video URL is required for this status");
+    }
+};
+
 const validateApplication = ({ marketId, accountType, fullName, email, phone, formResponses, files }) => {
     if (!marketNames[marketId]) throw new Error("marketId must be psx, pmex, or forex");
     if (!accountTypes[marketId].includes(accountType)) {
@@ -279,13 +305,104 @@ const formatAccount = (account) => {
             type: "authenticated",
             secure: true,
             sign_url: true,
-            format: document.format || undefined
+            format: document.format || undefined,
+            urlAnalytics: false
         }),
+        downloadUrl: cloudinary.utils.private_download_url(document.publicId, document.format || undefined, {
+            resource_type: document.resourceType,
+            type: "authenticated",
+            attachment: getDocumentDownloadFilename(document),
+            expires_at: Math.floor(Date.now() / 1000) + 24 * 60 * 60
+        }),
+        resourceType: document.resourceType,
+        downloadFilename: getDocumentDownloadFilename(document),
         format: document.format,
         originalName: document.originalName,
         bytes: document.bytes
     }));
     return result;
+};
+
+const getDocumentDownloadFilename = (document) => {
+    const extension = String(document.format || document.originalName.split(".").pop() || "bin")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "") || "bin";
+    const name = String(document.label || document.key)
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "") || "account-document";
+    return `${name}.${extension}`;
+};
+
+const getSafeDownloadStem = (value) => String(value || "account-application")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 100) || "account-application";
+
+export const downloadAllAccountDocuments = async (req, res) => {
+    const remoteDocuments = [];
+    try {
+        const account = await Account.findById(req.params.accountId).select(accountSelection);
+        if (!account) return res.status(404).json({ success: false, message: "Account request not found" });
+        if (!account.documents.length) {
+            return res.status(404).json({ success: false, message: "This account request has no uploaded documents" });
+        }
+
+        for (const document of account.documents) {
+            if (!document.publicId || !document.resourceType) {
+                throw new Error(`Cloudinary details are missing for ${document.label || document.key}`);
+            }
+            const downloadUrl = cloudinary.utils.private_download_url(
+                document.publicId,
+                document.format || undefined,
+                {
+                    resource_type: document.resourceType,
+                    type: "authenticated",
+                    attachment: getDocumentDownloadFilename(document),
+                    expires_at: Math.floor(Date.now() / 1000) + 60 * 60
+                }
+            );
+            const response = await fetch(downloadUrl);
+            if (!response.ok || !response.body) {
+                throw new Error(`Cloudinary download failed for ${document.label || document.key} (HTTP ${response.status})`);
+            }
+            remoteDocuments.push({ document, body: response.body });
+        }
+
+        const archive = new yazl.ZipFile();
+        archive.on("error", (error) => {
+            console.error("Account document archive failed:", error);
+            if (res.headersSent) res.destroy(error);
+            else res.status(502).json({ success: false, message: "The account documents could not be bundled." });
+        });
+        res.status(200);
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${getSafeDownloadStem(`${account.marketId}-${account.fullName}`)}-documents.zip"`
+        );
+        archive.outputStream.pipe(res);
+        for (const { document, body } of remoteDocuments) {
+            archive.addReadStream(Readable.fromWeb(body), getDocumentDownloadFilename(document));
+        }
+        archive.end();
+    } catch (error) {
+        const cleanupResults = await Promise.allSettled(
+            remoteDocuments.map(({ body }) => body.cancel())
+        );
+        cleanupResults
+            .filter((result) => result.status === "rejected")
+            .forEach((result) => console.error("Unable to cancel a Cloudinary download stream:", result.reason));
+        if (error.name === "CastError") {
+            return res.status(404).json({ success: false, message: "Account request not found" });
+        }
+        console.error("Unable to create account document archive:", error);
+        if (res.headersSent) return res.destroy(error);
+        return res.status(502).json({ success: false, message: "The account documents could not be downloaded." });
+    }
 };
 
 const hashForexCompletionToken = (token) => createHash("sha256").update(token).digest("hex");
@@ -380,6 +497,10 @@ const isBadRequest = (error) => (
     || error.message.startsWith("details ")
     || error.message.startsWith("applicant ")
     || error.message.startsWith("nominee ")
+    || error.message.startsWith("Invalid account request status")
+    || error.message.startsWith("Client message ")
+    || error.message.startsWith("Use a valid HTTPS")
+    || error.message.startsWith("A CDC/NCCPL")
 );
 
 export const listAccounts = async (req, res) => {
@@ -434,6 +555,21 @@ export const listAccounts = async (req, res) => {
     }
 };
 
+export const listMyAccounts = async (req, res) => {
+    try {
+        const accounts = await Account.find({ userId: String(req.user._id) })
+            .select(accountSelection)
+            .sort({ createdAt: -1 });
+        return res.status(200).json({
+            success: true,
+            count: accounts.length,
+            accounts: accounts.map(formatAccount)
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 export const getAccountById = async (req, res) => {
     try {
         const account = await Account.findById(req.params.accountId).select(accountSelection);
@@ -461,6 +597,7 @@ export const createAccount = async (req, res) => {
         validateApplication({ ...payload, files });
         uploadedDocuments = await uploadDocuments(files, payload.marketId);
         payload.documents = uploadedDocuments;
+        payload.userId = String(req.user._id);
         payload.details.documents = uploadedDocuments.map((document) => ({
             label: document.label,
             status: "Uploaded"
@@ -485,6 +622,50 @@ export const createAccount = async (req, res) => {
         return res.status(isBadRequest(error) ? 400 : 500).json({
             success: false,
             message: error.message
+        });
+    }
+};
+
+export const createAdminAccount = async (req, res) => {
+    try {
+        const payload = getRequestFields(req.body);
+        if (!marketNames[payload.marketId]) {
+            return res.status(400).json({ success: false, message: "Select a valid account market." });
+        }
+        if (!accountTypes[payload.marketId].includes(payload.accountType)) {
+            return res.status(400).json({ success: false, message: "Select a valid account type for this market." });
+        }
+        if (!payload.fullName || payload.fullName.length < 2) {
+            return res.status(400).json({ success: false, message: "A valid full name is required." });
+        }
+        if (!validateEmail(payload.email)) {
+            return res.status(400).json({ success: false, message: "A valid email is required." });
+        }
+        if (!payload.phone || payload.phone.length < 7) {
+            return res.status(400).json({ success: false, message: "A valid phone number is required." });
+        }
+        if (!statuses.includes(payload.status)) {
+            return res.status(400).json({ success: false, message: "Select a valid account request status." });
+        }
+        const clientMessage = String(req.body.clientMessage || "").trim();
+        const verificationVideoUrl = String(req.body.verificationVideoUrl || "").trim();
+        validateReviewUpdate(payload.status, clientMessage, verificationVideoUrl);
+
+        payload.userId = "";
+        payload.documents = [];
+        payload.details.documents = [];
+        payload.clientMessage = clientMessage;
+        payload.verificationVideoUrl = verificationVideoUrl;
+        const account = await Account.create(payload);
+        return res.status(201).json({
+            success: true,
+            message: "Account request created successfully.",
+            account: formatAccount(account)
+        });
+    } catch (error) {
+        return res.status(isBadRequest(error) ? 400 : 500).json({
+            success: false,
+            message: error.message || "Account request could not be created."
         });
     }
 };
@@ -567,6 +748,122 @@ export const getMyForexAccountById = async (req, res) => {
     } catch (error) {
         if (error.name === "CastError") {
             return res.status(404).json({ success: false, message: "Forex account request not found" });
+        }
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+export const updateMyAccount = async (req, res) => {
+    let uploadedDocuments = [];
+    try {
+        if (req.body.status !== undefined || req.body.userId !== undefined || req.body.clientMessage !== undefined || req.body.verificationVideoUrl !== undefined) {
+            return res.status(400).json({ success: false, message: "Only application details and documents can be edited by the applicant." });
+        }
+
+        const account = await Account.findOne({
+            _id: req.params.accountId,
+            userId: String(req.user._id)
+        }).select(accountSelection);
+        if (!account) return res.status(404).json({ success: false, message: "Account application not found" });
+
+        const submittedResponses = req.body.formResponses === undefined
+            ? account.formResponses
+            : {
+                ...account.formResponses,
+                ...parseObject(req.body.formResponses, "formResponses")
+            };
+        const editableBody = {
+            marketId: account.marketId,
+            accountType: account.accountType,
+            fullName: req.body.fullName,
+            email: req.body.email,
+            phone: req.body.phone,
+            occupation: req.body.occupation,
+            message: req.body.message,
+            formResponses: submittedResponses,
+            details: account.marketId === "psx"
+                ? {
+                    applicant: makeSection(submittedResponses, Object.keys(applicantFieldLabels)),
+                    nominee: makeSection(submittedResponses, Object.keys(nomineeFieldLabels))
+                }
+                : account.details
+        };
+        const payload = getRequestFields(editableBody, account);
+        const files = getFiles(req);
+        const hasApplicationEdits = Object.keys(req.body).some((key) => (
+            ["fullName", "email", "phone", "occupation", "message", "formResponses", "details"].includes(key)
+        )) || Object.keys(files).length > 0;
+        if (!hasApplicationEdits) {
+            return res.status(400).json({ success: false, message: "Provide application details or a document to update." });
+        }
+
+        validateApplication({
+            ...payload,
+            files: { ...files, ...Object.fromEntries(account.documents.map((document) => [document.key, [{}]])) }
+        });
+        uploadedDocuments = await uploadDocuments(files, account.marketId);
+        const replacedKeys = new Set(uploadedDocuments.map((document) => document.key));
+        const previousDocuments = account.documents.filter((document) => replacedKeys.has(document.key));
+        payload.documents = [
+            ...account.documents.filter((document) => !replacedKeys.has(document.key)),
+            ...uploadedDocuments
+        ];
+        payload.details.documents = payload.documents.map((document) => ({
+            label: document.label,
+            status: "Uploaded"
+        }));
+        Object.assign(account, payload);
+        if (["APPROVED", "REJECTED"].includes(account.status)) {
+            account.status = "PENDING";
+            account.clientMessage = "";
+            account.verificationVideoUrl = "";
+        }
+        await account.save();
+
+        const cleanupFailures = await cleanupCloudinaryAssets(previousDocuments);
+        if (cleanupFailures.length) {
+            return res.status(502).json({
+                success: false,
+                message: "Application was updated, but one or more replaced documents could not be removed from storage"
+            });
+        }
+        return res.status(200).json({
+            success: true,
+            message: "Account application updated successfully",
+            account: formatAccount(account)
+        });
+    } catch (error) {
+        if (uploadedDocuments.length) await cleanupCloudinaryAssets(uploadedDocuments);
+        if (error.name === "CastError") {
+            return res.status(404).json({ success: false, message: "Account application not found" });
+        }
+        return res.status(isBadRequest(error) ? 400 : 500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+export const deleteMyAccount = async (req, res) => {
+    try {
+        const account = await Account.findOne({
+            _id: req.params.accountId,
+            userId: String(req.user._id)
+        }).select(accountSelection);
+        if (!account) return res.status(404).json({ success: false, message: "Account application not found" });
+        await account.deleteOne();
+
+        const cleanupFailures = await cleanupCloudinaryAssets(account.documents);
+        if (cleanupFailures.length) {
+            return res.status(502).json({
+                success: false,
+                message: "Application was deleted, but one or more uploaded documents could not be removed from storage"
+            });
+        }
+        return res.status(200).json({ success: true, message: "Account application deleted successfully" });
+    } catch (error) {
+        if (error.name === "CastError") {
+            return res.status(404).json({ success: false, message: "Account application not found" });
         }
         return res.status(500).json({ success: false, message: error.message });
     }
@@ -710,6 +1007,10 @@ export const updateAccount = async (req, res) => {
         if (req.body.status !== undefined && !statuses.includes(payload.status)) {
             return res.status(400).json({ success: false, message: "Invalid account request status" });
         }
+        const clientMessage = String(req.body.clientMessage ?? account.clientMessage ?? "").trim();
+        const verificationVideoUrl = String(req.body.verificationVideoUrl ?? account.verificationVideoUrl ?? "").trim();
+        const nextStatus = req.body.status === undefined ? account.status : payload.status;
+        validateReviewUpdate(nextStatus, clientMessage, verificationVideoUrl);
 
         const hasApplicationEdits = Object.keys(req.body).some((key) => (
             ["marketId", "accountType", "fullName", "email", "phone", "occupation", "selectedOccupations", "message", "source", "details", "formResponses"].includes(key)
@@ -727,7 +1028,10 @@ export const updateAccount = async (req, res) => {
             label: document.label,
             status: "Uploaded"
         }));
-        Object.assign(account, payload);
+        Object.assign(account, payload, {
+            clientMessage,
+            verificationVideoUrl
+        });
         await account.save();
 
         const cleanupFailures = await cleanupCloudinaryAssets(oldDocuments);
@@ -753,7 +1057,13 @@ export const updateAccount = async (req, res) => {
 export const deleteAccount = async (req, res) => {
     try {
         const account = await Account.findById(req.params.accountId).select(accountSelection);
-        if (!account) return res.status(404).json({ success: false, message: "Account request not found" });
+        if (!account) {
+            return res.status(200).json({
+                success: true,
+                alreadyDeleted: true,
+                message: "Account request was already deleted"
+            });
+        }
         await account.deleteOne();
 
         const cleanupFailures = await cleanupCloudinaryAssets(account.documents);

@@ -1,45 +1,124 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useUser } from '@clerk/react';
 import toast from 'react-hot-toast';
 import {
   Sparkles,
   User,
   Mail,
-  Phone,
-  Calendar,
-  Camera,
-  KeyRound,
   ArrowLeft,
-  ArrowRight,
   Save,
   ShieldCheck,
+  KeyRound,
   ToggleLeft,
-  ToggleRight
+  ToggleRight,
+  Camera,
+  Upload,
+  Trash2,
+  AtSign,
+  Hash,
+  AlertTriangle,
+  X,
+  MailCheck
 } from 'lucide-react';
+import PhoneInput, {
+  isSupportedCountry,
+  isValidPhoneNumber,
+  parsePhoneNumber
+} from 'react-phone-number-input';
+import phoneCountryLabels from 'react-phone-number-input/locale/en.json';
 
 import dummyData from '../assets/dummyData.json';
+import { API_BASE_URL } from '../config/api.js';
+import { useAuth } from '../context/authContext.js';
+
+const getCountryCode = (country) => {
+  const value = typeof country === 'string' ? country.trim() : '';
+  if (!value) return undefined;
+  const code = value.toUpperCase();
+  if (isSupportedCountry(code)) return code;
+  const match = Object.entries(phoneCountryLabels).find(
+    ([key, label]) => key.length === 2 && label?.toLowerCase() === value.toLowerCase()
+  );
+  return match?.[0];
+};
+
+const getPhoneCountryCode = (country, phone) => {
+  if (phone) {
+    try {
+      const parsed = parsePhoneNumber(phone);
+      if (parsed?.country && isSupportedCountry(parsed.country)) return parsed.country;
+    } catch {
+      // Fall back to the saved country for legacy phone values.
+    }
+  }
+  return getCountryCode(country);
+};
+
+const normalizePhoneNumber = (phone, country) => {
+  if (!phone) return '';
+  try {
+    return parsePhoneNumber(phone, country)?.number || '';
+  } catch {
+    return '';
+  }
+};
 
 const EditProfile = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useUser();
-  const activeRole = user?.publicMetadata?.role === 'admin' ? 'admin' : 'client';
-  const fallbackPath = activeRole === 'admin' ? '/admin/dashboard' : '/dashboard';
+  const { user, refreshUser, clearLocalUser } = useAuth();
+  const activeRole = location.pathname.startsWith('/admin') ? 'admin' : 'client';
+  const userId = user?._id || user?.id;
+  const fallbackPath = activeRole === 'admin'
+    ? '/admin/dashboard'
+    : userId
+      ? `/dashboard/${encodeURIComponent(userId)}`
+      : '/dashboard';
 
   const [profile, setProfile] = useState(() => (
-    dummyData.unifiedProfilePage?.roles?.[activeRole] || {}
+    {
+      ...(dummyData.unifiedProfilePage?.roles?.[activeRole] || {}),
+      avatar: '',
+      phone: '',
+      country: '',
+      username: '',
+      psxAccountNumber: '',
+      mt5Id: ''
+    }
   ));
+  const [selectedAvatar, setSelectedAvatar] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
+  const [isImageSubmitting, setIsImageSubmitting] = useState(false);
+  const avatarInputRef = useRef(null);
+  const avatarPreviewUrlRef = useRef('');
 
   // Admin Specific Security Options
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [ipWhitelisting, setIpWhitelisting] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [passwordForm, setPasswordForm] = useState({ newPassword: '', confirmPassword: '' });
-  const [isPasswordVerified, setIsPasswordVerified] = useState(() => Boolean(location.state?.passwordVerified));
+  const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
+  const [isPasswordSubmitting, setIsPasswordSubmitting] = useState(false);
+  const [isPasswordCodeSubmitting, setIsPasswordCodeSubmitting] = useState(false);
+  const [isPasswordCodeRequested, setIsPasswordCodeRequested] = useState(false);
+  const [passwordStep, setPasswordStep] = useState('code');
+  const [passwordVerificationToken, setPasswordVerificationToken] = useState('');
+  const [passwordResendTimer, setPasswordResendTimer] = useState(0);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordFields, setPasswordFields] = useState({
+    newPassword: '',
+    confirmPassword: '',
+    verificationCode: ''
+  });
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleteCodeRequested, setIsDeleteCodeRequested] = useState(false);
+  const [isDeleteSubmitting, setIsDeleteSubmitting] = useState(false);
+  const [deleteCode, setDeleteCode] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteResendTimer, setDeleteResendTimer] = useState(0);
   const inputClassName = 'w-full rounded-xl border border-white/10 bg-[#080d13] px-4 py-3 text-sm text-white outline-none transition placeholder:text-gray-600 hover:border-white/20 focus:border-cyan-300/50 focus:ring-2 focus:ring-cyan-300/10';
   const iconInputClassName = `${inputClassName} pl-11`;
+  const phoneCountry = getPhoneCountryCode(profile.country, profile.phone) || 'PK';
 
   const triggerToast = (msg) => {
     toast.success(msg, {
@@ -87,50 +166,367 @@ const EditProfile = () => {
     }
   }, [location.state?.toast]);
 
+  useEffect(() => () => {
+    if (avatarPreviewUrlRef.current) URL.revokeObjectURL(avatarPreviewUrlRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (deleteResendTimer <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setDeleteResendTimer((remaining) => Math.max(remaining - 1, 0));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [deleteResendTimer]);
+
+  useEffect(() => {
+    if (passwordResendTimer <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setPasswordResendTimer((remaining) => Math.max(remaining - 1, 0));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [passwordResendTimer]);
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  // Avatar Image Upload Preview Handler
-  const handleAvatarChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const previewUrl = URL.createObjectURL(file);
-      setProfile((prev) => ({ ...prev, avatar: previewUrl }));
-      triggerToast('🎉 Profile image preview updated!');
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    void refreshUser()
+      .then((user) => {
+        if (!active || !user) return;
+        const countryCode = getPhoneCountryCode(user.country, user.contact) || 'PK';
+        setProfile((current) => ({
+          ...current,
+          name: user.name || '',
+          fullName: user.name || '',
+          email: user.email || '',
+          phone: normalizePhoneNumber(user.contact || '', countryCode),
+          country: phoneCountryLabels[countryCode] || user.country || '',
+          username: user.username || '',
+          psxAccountNumber: user.psxAccountNumber || '',
+          mt5Id: user.mt5Id || '',
+          avatar: user.image || ''
+        }));
+      })
+      .catch((error) => console.error('Unable to load the saved profile.', error));
+    return () => {
+      active = false;
+    };
+  }, [refreshUser]);
 
   // Form Submit Handler
-  const handleProfileSubmit = (e) => {
+  const handleProfileSubmit = async (e) => {
     e.preventDefault();
-
-    if (isPasswordVerified && passwordForm.newPassword) {
-      if (passwordForm.newPassword.length < 8) {
-        triggerErrorToast('Password must be at least 8 characters long.');
-        return;
-      }
-
-      if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-        triggerErrorToast('New password and confirm password do not match.');
-        return;
-      }
+    if (!profile.phone || !isValidPhoneNumber(profile.phone)) {
+      triggerErrorToast('Enter a valid phone number with its country calling code.');
+      return;
+    }
+    if (!profile.country) {
+      triggerErrorToast('Select a country for your phone number.');
+      return;
     }
 
     setIsSubmitting(true);
-
-    setTimeout(() => {
-      setIsSubmitting(false);
-
-      if (isPasswordVerified) {
-        setPasswordForm({ newPassword: '', confirmPassword: '' });
-        setIsPasswordVerified(false);
-        triggerToast('✅ Password updated successfully.');
-        return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: profile.fullName,
+          contact: profile.phone,
+          country: profile.country,
+          username: profile.username,
+          psxAccountNumber: profile.psxAccountNumber,
+          mt5Id: profile.mt5Id
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Your profile could not be saved.');
       }
+      await refreshUser();
+      triggerToast('Profile updated successfully.');
+    } catch (error) {
+      triggerErrorToast(error.message || 'Your profile could not be saved.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-      triggerToast('✅ Profile & security settings saved!');
-    }, 1800);
+  const handleRequestPasswordCode = async () => {
+    setPasswordError('');
+    setIsPasswordCodeSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me/password-code`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        if (result.retryAfterSeconds) setPasswordResendTimer(result.retryAfterSeconds);
+        else if (response.status !== 429) setIsPasswordCodeRequested(false);
+        throw new Error(result.message || 'A verification code could not be sent.');
+      }
+      setPasswordFields((fields) => ({ ...fields, verificationCode: '' }));
+      setIsPasswordCodeRequested(true);
+      setPasswordVerificationToken('');
+      setPasswordStep('code');
+      setPasswordResendTimer(result.retryAfterSeconds || 60);
+      triggerToast(result.message || 'A verification code has been sent to your email.');
+    } catch (error) {
+      setPasswordError(error.message || 'A verification code could not be sent.');
+    } finally {
+      setIsPasswordCodeSubmitting(false);
+    }
+  };
+
+  const handleVerifyPasswordCode = async (event) => {
+    event.preventDefault();
+    setPasswordError('');
+    setIsPasswordCodeSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me/password-code/verify`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: passwordFields.verificationCode })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.verificationToken) {
+        if ([404, 410, 429].includes(response.status)) setIsPasswordCodeRequested(false);
+        throw new Error(result.message || 'The verification code could not be confirmed.');
+      }
+      setPasswordVerificationToken(result.verificationToken);
+      setPasswordFields((fields) => ({ ...fields, verificationCode: '' }));
+      setPasswordStep('password');
+      setPasswordResendTimer(0);
+      triggerToast(result.message || 'Email code verified.');
+    } catch (error) {
+      setPasswordError(error.message || 'The verification code could not be confirmed.');
+    } finally {
+      setIsPasswordCodeSubmitting(false);
+    }
+  };
+
+  const handlePasswordChange = async (event) => {
+    event.preventDefault();
+    setPasswordError('');
+    if (!passwordVerificationToken) {
+      setPasswordError('Verify the email code before setting a new password.');
+      return;
+    }
+    if (passwordFields.newPassword !== passwordFields.confirmPassword) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+
+    setIsPasswordSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me/password`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verificationToken: passwordVerificationToken,
+          newPassword: passwordFields.newPassword
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        if (response.status === 410) {
+          setPasswordVerificationToken('');
+          setPasswordStep('code');
+          setIsPasswordCodeRequested(false);
+          setPasswordResendTimer(0);
+        }
+        throw new Error(result.message || 'Your password could not be changed.');
+      }
+      setPasswordFields({
+        newPassword: '',
+        confirmPassword: '',
+        verificationCode: ''
+      });
+      setIsPasswordCodeRequested(false);
+      setPasswordVerificationToken('');
+      setPasswordStep('code');
+      setPasswordResendTimer(0);
+      setIsPasswordDialogOpen(false);
+      triggerToast(result.message || 'Password changed successfully.');
+    } catch (error) {
+      setPasswordError(error.message || 'Your password could not be changed.');
+    } finally {
+      setIsPasswordSubmitting(false);
+    }
+  };
+
+  const openPasswordDialog = () => {
+    setPasswordError('');
+    setIsPasswordDialogOpen(true);
+    setPasswordFields((fields) => ({
+      ...fields,
+      newPassword: '',
+      confirmPassword: '',
+      verificationCode: ''
+    }));
+    if (passwordVerificationToken || isPasswordCodeRequested || passwordResendTimer > 0) return;
+    setPasswordStep('code');
+    void handleRequestPasswordCode();
+  };
+
+  const closePasswordDialog = () => {
+    if (isPasswordSubmitting || isPasswordCodeSubmitting) return;
+    setIsPasswordDialogOpen(false);
+    setPasswordFields({
+      newPassword: '',
+      confirmPassword: '',
+      verificationCode: ''
+    });
+    setPasswordError('');
+  };
+
+  const handleAvatarSelection = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!acceptedTypes.includes(file.type)) {
+      triggerErrorToast('Choose a PNG, JPG, or WebP image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      triggerErrorToast('Profile images must be 5 MB or smaller.');
+      return;
+    }
+    if (avatarPreviewUrlRef.current) URL.revokeObjectURL(avatarPreviewUrlRef.current);
+    avatarPreviewUrlRef.current = URL.createObjectURL(file);
+    setAvatarPreview(avatarPreviewUrlRef.current);
+    setSelectedAvatar(file);
+  };
+
+  const clearAvatarSelection = () => {
+    if (avatarPreviewUrlRef.current) URL.revokeObjectURL(avatarPreviewUrlRef.current);
+    avatarPreviewUrlRef.current = '';
+    setAvatarPreview('');
+    setSelectedAvatar(null);
+  };
+
+  const handleAvatarUpload = async () => {
+    if (!selectedAvatar) return;
+    setIsImageSubmitting(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', selectedAvatar);
+      const response = await fetch(`${API_BASE_URL}/api/users/me/image`, {
+        method: 'POST',
+        credentials: 'include',
+        body: formData
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Profile photo could not be uploaded.');
+      }
+      setProfile((current) => ({ ...current, avatar: result.user.image || '' }));
+      clearAvatarSelection();
+      await refreshUser();
+      triggerToast('Profile photo updated successfully.');
+      if (result.warning) triggerErrorToast(result.warning);
+    } catch (error) {
+      triggerErrorToast(error.message || 'Profile photo could not be uploaded.');
+    } finally {
+      setIsImageSubmitting(false);
+    }
+  };
+
+  const handleAvatarDelete = async () => {
+    if (selectedAvatar) {
+      clearAvatarSelection();
+      return;
+    }
+    if (!profile.avatar) return;
+    setIsImageSubmitting(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me/image`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Profile photo could not be removed.');
+      }
+      setProfile((current) => ({ ...current, avatar: '' }));
+      await refreshUser();
+      triggerToast('Profile photo removed.');
+      if (result.warning) triggerErrorToast(result.warning);
+    } catch (error) {
+      triggerErrorToast(error.message || 'Profile photo could not be removed.');
+    } finally {
+      setIsImageSubmitting(false);
+    }
+  };
+
+  const handleRequestAccountDeletionCode = async () => {
+    setIsDeleteSubmitting(true);
+    setDeleteError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me/delete-code`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        if (result.retryAfterSeconds) setDeleteResendTimer(result.retryAfterSeconds);
+        throw new Error(result.message || 'Confirmation code could not be sent.');
+      }
+      setIsDeleteCodeRequested(true);
+      setDeleteCode('');
+      setDeleteResendTimer(result.retryAfterSeconds || 60);
+    } catch (error) {
+      setDeleteError(error.message || 'Confirmation code could not be sent.');
+    } finally {
+      setIsDeleteSubmitting(false);
+    }
+  };
+
+  const handleAccountDeletion = async (event) => {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(deleteCode)) {
+      setDeleteError('Enter the complete 6-digit confirmation code.');
+      return;
+    }
+
+    setIsDeleteSubmitting(true);
+    setDeleteError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/me`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: deleteCode })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Account could not be deleted.');
+      }
+      clearLocalUser();
+      triggerToast(result.message || 'Your account has been permanently deleted.');
+      if (result.warning) triggerErrorToast(result.warning);
+      navigate('/home', { replace: true });
+    } catch (error) {
+      setDeleteError(error.message || 'Account could not be deleted.');
+    } finally {
+      setIsDeleteSubmitting(false);
+    }
+  };
+
+  const closeDeleteDialog = () => {
+    if (isDeleteSubmitting) return;
+    setIsDeleteDialogOpen(false);
+    setIsDeleteCodeRequested(false);
+    setDeleteCode('');
+    setDeleteError('');
+    setDeleteResendTimer(0);
   };
 
   return (
@@ -139,7 +535,7 @@ const EditProfile = () => {
 
       {/* ---------------- TOASTER NOTIFICATION ---------------- */}
       {/* ---------------- 2. MAIN CONTENT AREA ---------------- */}
-      <main className="relative z-10 w-full min-w-0 space-y-6 px-4 pb-10 pt-20 sm:space-y-8 sm:px-6 lg:px-8 lg:pt-8 2xl:px-12">
+      <main className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 px-3 pb-10 pt-20 sm:space-y-8 sm:px-6 lg:px-8 lg:pt-8 2xl:px-12">
         
         {/* Background Ambient Glows */}
         <div className="pointer-events-none absolute left-1/3 top-1/4 h-[400px] w-[min(800px,100vw)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-cyan-500/10 via-violet-500/10 to-emerald-500/10 blur-[150px]"></div>
@@ -197,33 +593,24 @@ const EditProfile = () => {
               </span>
             </div>
 
-            {/* Avatar Upload Container */}
+            {/* Profile image */}
             <div className="flex flex-col sm:flex-row items-center gap-6">
-              <div className="relative group">
-                <img
-                  src={profile.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200'}
-                  alt={profile.fullName}
-                  className={`h-24 w-24 rounded-3xl border-2 object-cover shadow-lg transition-transform group-hover:scale-105 sm:h-28 sm:w-28 ${
-                    activeRole === 'admin' ? 'border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.3)]' : 'border-[#a3e635] shadow-[0_0_25px_rgba(163,230,53,0.3)]'
-                  }`}
-                />
-
-                <label
-                  htmlFor="profile-avatar"
-                  aria-label="Change profile image"
-                  className={`absolute -bottom-2 -right-2 p-3 rounded-2xl text-black cursor-pointer shadow-lg transition-transform hover:scale-110 ${
-                    activeRole === 'admin' ? 'bg-amber-400 hover:bg-amber-300' : 'bg-[#a3e635] hover:bg-[#84cc16]'
-                  }`}
-                >
-                  <Camera className="w-4 h-4 stroke-[2.5]" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleAvatarChange}
-                    id="profile-avatar"
-                    className="sr-only"
+              <div className="relative">
+                {avatarPreview || profile.avatar ? (
+                  <img
+                    src={avatarPreview || profile.avatar}
+                    alt={`${profile.fullName || 'Profile'} avatar`}
+                    className={`h-24 w-24 rounded-3xl border-2 object-cover shadow-lg sm:h-28 sm:w-28 ${
+                      activeRole === 'admin' ? 'border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.3)]' : 'border-[#a3e635] shadow-[0_0_25px_rgba(163,230,53,0.3)]'
+                    }`}
                   />
-                </label>
+                ) : (
+                  <div className={`flex h-24 w-24 items-center justify-center rounded-3xl border-2 bg-white/[0.05] text-3xl font-black text-white sm:h-28 sm:w-28 ${
+                    activeRole === 'admin' ? 'border-amber-400' : 'border-[#a3e635]'
+                  }`}>
+                    {profile.fullName?.trim()?.[0]?.toUpperCase() || <User className="h-9 w-9 text-gray-500" />}
+                  </div>
+                )}
               </div>
 
               <div className="min-w-0 space-y-1 text-center sm:text-left">
@@ -231,7 +618,58 @@ const EditProfile = () => {
                 <p className={`text-xs font-bold ${activeRole === 'admin' ? 'text-amber-300' : 'text-[#a3e635]'}`}>
                   {profile.occupation}
                 </p>
-                <p className="text-[11px] text-gray-400">Click camera icon to change profile image.</p>
+                <p className="text-[11px] text-gray-400">PNG, JPG, or WebP · maximum 5 MB</p>
+                <div className="flex flex-wrap justify-center gap-2 pt-2 sm:justify-start">
+                  <label
+                    htmlFor="profile-avatar-file"
+                    className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#a3e635]/30 bg-[#a3e635]/10 px-3 py-2 text-xs font-bold text-[#bef264] transition hover:bg-[#a3e635]/20 ${
+                      isImageSubmitting ? 'pointer-events-none opacity-50' : ''
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    Choose photo
+                  </label>
+                  <input
+                    ref={avatarInputRef}
+                    id="profile-avatar-file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={handleAvatarSelection}
+                  />
+                  {selectedAvatar && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleAvatarUpload()}
+                        disabled={isImageSubmitting}
+                        className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3 py-2 text-xs font-black text-black transition disabled:cursor-wait disabled:opacity-50"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        {isImageSubmitting ? 'Uploading…' : 'Upload photo'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAvatarSelection}
+                        disabled={isImageSubmitting}
+                        className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-gray-300 transition hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                  {!selectedAvatar && profile.avatar && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAvatarDelete()}
+                      disabled={isImageSubmitting}
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-gray-300 transition hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {isImageSubmitting ? 'Removing…' : 'Remove photo'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -254,148 +692,177 @@ const EditProfile = () => {
                 </div>
               </div>
 
-              {/* Date of Birth (D.O.B) */}
-              <div className="space-y-1">
-                <label htmlFor="profile-dob" className="text-xs font-bold text-gray-300">Date of Birth (D.O.B) *</label>
-                <div className="relative">
-                  <Calendar className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-violet-300" />
-                  <input
-                    type="date"
-                    id="profile-dob"
-                    required
-                    value={profile.dob}
-                    onChange={(e) => setProfile({ ...profile, dob: e.target.value })}
-                    className={iconInputClassName}
-                  />
-                </div>
-              </div>
-
               {/* Email Address */}
-              <div className="space-y-1">
-                <label htmlFor="profile-email" className="text-xs font-bold text-gray-300">Email Address *</label>
+              <div className="min-w-0 space-y-1">
+                <label htmlFor="profile-email" className="text-xs font-bold text-gray-300">Email Address</label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300" aria-hidden="true" />
                   <input
-                    type="email"
                     id="profile-email"
-                    required
-                    value={profile.email}
-                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                    className={iconInputClassName}
+                    type="email"
+                    value={profile.email || ''}
+                    readOnly
+                    aria-describedby="profile-email-provider-note"
+                    className={`${inputClassName} cursor-text pl-11 pr-10 text-gray-200`}
                   />
+                  <ShieldCheck className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-300" aria-label="Verified email" />
                 </div>
+                <p id="profile-email-provider-note" className="text-[10px] text-gray-500">Verified and read-only. This email cannot be changed here.</p>
               </div>
 
               {/* Phone Number */}
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1 md:col-span-2">
                 <label htmlFor="profile-phone" className="text-xs font-bold text-gray-300">Phone Number *</label>
+                <PhoneInput
+                  id="profile-phone"
+                  defaultCountry={phoneCountry}
+                  international
+                  countryCallingCodeEditable={false}
+                  addInternationalOption={false}
+                  countrySelectProps={{ 'aria-label': 'Country and calling code' }}
+                  autoComplete="tel"
+                  required
+                  placeholder="Enter your phone number"
+                  value={profile.phone || undefined}
+                  onCountryChange={(countryCode) => {
+                    setProfile((current) => ({
+                      ...current,
+                      country: countryCode ? phoneCountryLabels[countryCode] || countryCode : ''
+                    }));
+                  }}
+                  onChange={(phone) => {
+                    setProfile((current) => {
+                      let country = current.country;
+                      if (phone) {
+                        try {
+                          const parsed = parsePhoneNumber(phone);
+                          if (parsed?.country) country = phoneCountryLabels[parsed.country] || country;
+                        } catch {
+                          country = current.country;
+                        }
+                      }
+                      return { ...current, phone: phone || '', country };
+                    });
+                  }}
+                  aria-describedby="profile-phone-help"
+                />
+                <p id="profile-phone-help" className="text-[10px] leading-relaxed text-gray-500">
+                  Choose your country to set the calling code. The number is saved in international format.
+                </p>
+              </div>
+
+              {/* Username */}
+              <div className="space-y-1">
+                <label htmlFor="profile-username" className="text-xs font-bold text-gray-300">Username</label>
                 <div className="relative">
-                  <Phone className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-300" />
+                  <AtSign className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-cyan-300" />
                   <input
-                    type="tel"
-                    id="profile-phone"
-                    required
-                    value={profile.phone}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+                    type="text"
+                    id="profile-username"
+                    autoComplete="username"
+                    maxLength={50}
+                    placeholder="Choose a username"
+                    value={profile.username || ''}
+                    onChange={(e) => setProfile({ ...profile, username: e.target.value })}
                     className={iconInputClassName}
                   />
                 </div>
-              </div>
-
-              {/* Telegram Handle */}
-              <div className="space-y-1">
-                <label htmlFor="profile-telegram" className="text-xs font-bold text-gray-300">Telegram Username</label>
-                <input
-                  type="text"
-                  id="profile-telegram"
-                  placeholder="@username"
-                  value={profile.telegramHandle}
-                  onChange={(e) => setProfile({ ...profile, telegramHandle: e.target.value })}
-                  className={inputClassName}
-                />
-              </div>
-
-              {/* TradingView Username */}
-              <div className="space-y-1">
-                <label htmlFor="profile-tradingview" className="text-xs font-bold text-gray-300">TradingView Username</label>
-                <input
-                  type="text"
-                  id="profile-tradingview"
-                  placeholder="TradingView_Handle"
-                  value={profile.tradingViewHandle}
-                  onChange={(e) => setProfile({ ...profile, tradingViewHandle: e.target.value })}
-                  className={inputClassName}
-                />
               </div>
 
             </div>
           </div>
 
-          {/* SECTION B: PASSWORD CHANGE VERIFICATION */}
-          {!isPasswordVerified ? (
-            <section className="flex flex-col gap-5 rounded-3xl border border-violet-300/15 bg-gradient-to-br from-[#0d0b18]/95 via-[#090b12]/95 to-[#08131a]/95 p-5 shadow-2xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:p-8">
-              <div className="flex min-w-0 items-start gap-4">
-                <span className="shrink-0 rounded-2xl border border-violet-300/20 bg-violet-400/10 p-3">
-                  <KeyRound className="h-5 w-5 text-violet-300" />
+          <section className="space-y-5 rounded-3xl border border-[#a3e635]/15 bg-gradient-to-br from-[#08130d]/95 via-[#080b12]/95 to-[#0d0a16]/95 p-5 shadow-2xl backdrop-blur-xl sm:p-8">
+            <div className="border-b border-white/10 pb-4">
+              <h3 className="flex items-center gap-2 text-base font-black text-white">
+                <span className="rounded-xl border border-[#a3e635]/20 bg-[#a3e635]/10 p-2">
+                  <Hash className="h-4 w-4 text-[#a3e635]" />
                 </span>
-                <div className="space-y-1">
-                  <h3 className="text-base font-black text-white">Change your password</h3>
-                  <p className="text-xs leading-relaxed text-gray-400">
-                    Verify your email or phone first, then choose a new password.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate('/dashboard/verify-code', { state: { type: 'email', flow: 'change-password', email: profile.email || 'your registered email' } })}
-                className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-300 to-cyan-300 px-5 py-3 text-xs font-extrabold text-[#0b0b14] shadow-[0_0_24px_rgba(139,92,246,0.18)] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-violet-200/50 sm:w-auto sm:text-sm"
-              >
-                <KeyRound className="h-4 w-4" />
-                <span>Change Password</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </section>
-          ) : (
-            <section className="flex flex-col gap-5 rounded-3xl border border-violet-300/15 bg-gradient-to-br from-[#0d0b18]/95 via-[#090b12]/95 to-[#08131a]/95 p-5 shadow-2xl backdrop-blur-xl sm:p-8">
-              <div className="flex min-w-0 items-start gap-4 border-b border-white/10 pb-4">
-                <span className="shrink-0 rounded-2xl border border-violet-300/20 bg-violet-400/10 p-3">
-                  <KeyRound className="h-5 w-5 text-violet-300" />
-                </span>
-                <div className="space-y-1">
-                  <h3 className="text-base font-black text-white">Set your new password</h3>
-                  <p className="text-xs leading-relaxed text-gray-400">
-                    Verified for {profile.email || 'your email'}.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-1">
-                  <label htmlFor="new-password" className="text-xs font-bold text-gray-300">New Password</label>
+                Trading Account Details
+              </h3>
+              <p className="mt-2 text-xs text-gray-400">Add your PSX and MT5 account identifiers to your profile.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="profile-psx-account" className="text-xs font-bold text-gray-300">PSX Account Number</label>
+                <div className="relative">
+                  <Hash className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-300" />
                   <input
-                    id="new-password"
-                    type="password"
-                    placeholder="Enter new password"
-                    value={passwordForm.newPassword}
-                    onChange={(e) => setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))}
-                    className={inputClassName}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="confirm-password" className="text-xs font-bold text-gray-300">Confirm Password</label>
-                  <input
-                    id="confirm-password"
-                    type="password"
-                    placeholder="Re-enter new password"
-                    value={passwordForm.confirmPassword}
-                    onChange={(e) => setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))}
-                    className={inputClassName}
+                    type="text"
+                    id="profile-psx-account"
+                    autoComplete="off"
+                    maxLength={80}
+                    placeholder="Enter your PSX account number"
+                    value={profile.psxAccountNumber || ''}
+                    onChange={(e) => setProfile({ ...profile, psxAccountNumber: e.target.value })}
+                    className={iconInputClassName}
                   />
                 </div>
               </div>
-            </section>
-          )}
+              <div className="space-y-1">
+                <label htmlFor="profile-mt5-id" className="text-xs font-bold text-gray-300">MT5 ID</label>
+                <div className="relative">
+                  <Hash className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300" />
+                  <input
+                    type="text"
+                    id="profile-mt5-id"
+                    autoComplete="off"
+                    maxLength={80}
+                    placeholder="Enter your MT5 ID"
+                    value={profile.mt5Id || ''}
+                    onChange={(e) => setProfile({ ...profile, mt5Id: e.target.value })}
+                    className={iconInputClassName}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-5 rounded-3xl border border-emerald-300/15 bg-emerald-400/[0.05] p-5 shadow-xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <span className="shrink-0 rounded-2xl border border-emerald-300/20 bg-emerald-400/10 p-3">
+              <ShieldCheck className="h-5 w-5 text-emerald-300" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h3 className="text-base font-black text-white">Account security</h3>
+              <p className="text-xs leading-relaxed text-gray-400">
+                Use your chosen sign-in method to keep your Investrade account secure. Your verified email cannot be edited here.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openPasswordDialog}
+              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-300/30 bg-emerald-400/10 px-5 py-3 text-sm font-black text-emerald-100 transition hover:border-emerald-200/60 hover:bg-emerald-400/20 focus:outline-none focus:ring-2 focus:ring-emerald-300/40 sm:w-auto"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              Change password
+            </button>
+          </section>
+
+          <section className="flex flex-col gap-5 rounded-3xl border border-rose-400/20 bg-gradient-to-br from-rose-950/30 via-[#100b10]/90 to-[#0d0a16]/95 p-5 shadow-xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div className="flex items-start gap-4">
+              <span className="shrink-0 rounded-2xl border border-rose-400/25 bg-rose-400/10 p-3">
+                <AlertTriangle className="h-5 w-5 text-rose-300" />
+              </span>
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-white">Delete account permanently</h3>
+                <p className="max-w-2xl text-xs leading-relaxed text-gray-400">
+                  Your Investrade user profile and profile photo will be permanently deleted. This cannot be undone.
+                  We&apos;ll email a confirmation code to {profile.email || 'your registered email'} before deleting anything.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsDeleteDialogOpen(true);
+                setDeleteError('');
+              }}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-5 py-3 text-sm font-black text-rose-200 transition hover:border-rose-300/60 hover:bg-rose-500/20 focus:outline-none focus:ring-2 focus:ring-rose-300/40"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete account
+            </button>
+          </section>
 
           {/* SECTION C: ADMIN SECURITY OVERRIDES */}
           {activeRole === 'admin' && (
@@ -464,6 +931,324 @@ const EditProfile = () => {
           </div>
 
         </form>
+
+        {isDeleteDialogOpen && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) closeDeleteDialog();
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-account-title"
+              className="my-auto w-full max-w-lg rounded-3xl border border-rose-400/25 bg-[#0b0d0c] p-6 shadow-[0_24px_90px_rgba(0,0,0,0.8)] sm:p-8"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <span className="rounded-xl border border-rose-400/25 bg-rose-500/10 p-2.5">
+                    <AlertTriangle className="h-5 w-5 text-rose-300" />
+                  </span>
+                  <div>
+                    <h2 id="delete-account-title" className="text-lg font-black text-white">
+                      Confirm account deletion
+                    </h2>
+                    <p className="mt-1 text-xs text-gray-400">This action is permanent and cannot be undone.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeDeleteDialog}
+                  disabled={isDeleteSubmitting}
+                  aria-label="Close account deletion dialog"
+                  className="rounded-lg p-2 text-gray-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-6 rounded-2xl border border-rose-400/15 bg-rose-500/[0.06] p-4">
+                <p className="text-xs leading-relaxed text-gray-300">
+                  To protect your account, we&apos;ll send a one-time code to
+                  <span className="ml-1 font-bold text-white">{profile.email || 'your registered email'}</span>.
+                  Your profile will only be deleted after that code is confirmed.
+                </p>
+              </div>
+
+              {deleteError && (
+                <p role="alert" className="mt-4 rounded-xl border border-rose-400/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                  {deleteError}
+                </p>
+              )}
+
+              {!isDeleteCodeRequested ? (
+                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={closeDeleteDialog}
+                    disabled={isDeleteSubmitting}
+                    className="rounded-xl border border-white/10 px-5 py-3 text-sm font-bold text-gray-300 transition hover:bg-white/[0.06]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestAccountDeletionCode()}
+                    disabled={isDeleteSubmitting}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-3 text-sm font-black text-white transition hover:bg-rose-400 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <MailCheck className="h-4 w-4" />
+                    {isDeleteSubmitting ? 'Sending code…' : 'Email me a code'}
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleAccountDeletion} className="mt-6 space-y-4">
+                  <div className="space-y-2">
+                    <label htmlFor="delete-account-code" className="block text-xs font-bold text-gray-200">
+                      6-digit email confirmation code
+                    </label>
+                    <input
+                      id="delete-account-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      autoFocus
+                      value={deleteCode}
+                      onChange={(event) => {
+                        setDeleteCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                        setDeleteError('');
+                      }}
+                      placeholder="000000"
+                      className="w-full rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-center text-xl font-black tracking-[0.4em] text-white outline-none transition placeholder:text-gray-600 focus:border-rose-300/50 focus:ring-2 focus:ring-rose-300/10"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestAccountDeletionCode()}
+                      disabled={isDeleteSubmitting || deleteResendTimer > 0}
+                      className="text-left text-xs font-bold text-gray-400 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {deleteResendTimer > 0 ? `Resend code in ${deleteResendTimer}s` : 'Resend confirmation code'}
+                    </button>
+                    <div className="flex flex-col-reverse gap-3 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={closeDeleteDialog}
+                        disabled={isDeleteSubmitting}
+                        className="rounded-xl border border-white/10 px-5 py-3 text-sm font-bold text-gray-300 transition hover:bg-white/[0.06]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isDeleteSubmitting || deleteCode.length !== 6}
+                        className="rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 px-5 py-3 text-sm font-black text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isDeleteSubmitting ? 'Deleting account…' : 'Verify & delete'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </section>
+          </div>
+        )}
+
+        {isPasswordDialogOpen && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm sm:p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) closePasswordDialog();
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="change-password-title"
+              className="my-auto w-full max-w-lg rounded-3xl border border-emerald-300/25 bg-[#0b0d0c] p-5 shadow-[0_24px_90px_rgba(0,0,0,0.8)] sm:p-8"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="shrink-0 rounded-xl border border-emerald-300/25 bg-emerald-400/10 p-2.5">
+                    <KeyRound className="h-5 w-5 text-emerald-300" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 id="change-password-title" className="text-lg font-black text-white">
+                      Change password
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                      {passwordStep === 'code'
+                        ? `Enter the 6-digit code sent to ${profile.email || 'your registered email'}.`
+                        : 'Email verified. You can now set a new password.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePasswordDialog}
+                  disabled={isPasswordSubmitting || isPasswordCodeSubmitting}
+                  aria-label="Close change password dialog"
+                  className="shrink-0 rounded-lg p-2 text-gray-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {passwordError && (
+                <p role="alert" className="mt-4 rounded-xl border border-rose-400/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                  {passwordError}
+                </p>
+              )}
+
+              <form
+                onSubmit={passwordStep === 'code' ? handleVerifyPasswordCode : handlePasswordChange}
+                className="mt-6 space-y-4"
+              >
+                {passwordStep === 'code' ? (
+                  isPasswordCodeRequested ? (
+                    <>
+                      <div className="space-y-2">
+                        <label htmlFor="password-verification-code" className="block text-xs font-bold text-gray-200">
+                          6-digit email verification code
+                        </label>
+                        <input
+                          id="password-verification-code"
+                          name="verificationCode"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          pattern="[0-9]{6}"
+                          maxLength={6}
+                          required
+                          autoFocus
+                          value={passwordFields.verificationCode}
+                          onChange={(event) => {
+                            setPasswordFields((fields) => ({
+                              ...fields,
+                              verificationCode: event.target.value.replace(/\D/g, '').slice(0, 6)
+                            }));
+                            setPasswordError('');
+                          }}
+                          placeholder="000000"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-center text-xl font-black tracking-[0.4em] text-white outline-none transition placeholder:text-gray-600 focus:border-cyan-300/50 focus:ring-2 focus:ring-cyan-300/10"
+                        />
+                        <p className="text-[11px] leading-relaxed text-gray-500">
+                          Check your inbox and spam folder. For your security, never share this code.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestPasswordCode()}
+                        disabled={isPasswordCodeSubmitting || passwordResendTimer > 0}
+                        className="w-full rounded-xl border border-cyan-300/30 bg-cyan-400/10 px-4 py-3 text-sm font-bold text-cyan-100 transition hover:border-cyan-200/60 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isPasswordCodeSubmitting
+                          ? 'Sending code…'
+                          : passwordResendTimer > 0
+                            ? `Resend code in ${passwordResendTimer}s`
+                            : 'Resend verification code'}
+                      </button>
+                    </>
+                  ) : (
+                    <div className="space-y-3 rounded-xl border border-cyan-300/15 bg-cyan-400/[0.05] p-4">
+                      <p className="text-sm text-gray-300">
+                        {isPasswordCodeSubmitting
+                          ? 'Sending a verification code to your registered email…'
+                          : 'A verification code could not be sent yet. Try again.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestPasswordCode()}
+                        disabled={isPasswordCodeSubmitting || passwordResendTimer > 0}
+                        className="w-full rounded-xl border border-cyan-300/30 bg-cyan-400/10 px-4 py-3 text-sm font-bold text-cyan-100 transition hover:border-cyan-200/60 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isPasswordCodeSubmitting
+                          ? 'Sending code…'
+                          : passwordResendTimer > 0
+                            ? `Try again in ${passwordResendTimer}s`
+                            : 'Send verification code'}
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <>
+                    <div role="status" className="rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] px-4 py-3 text-xs font-semibold text-emerald-100">
+                      Email code verified. Set a new password within 5 minutes.
+                    </div>
+                    <div className="space-y-2">
+                      <label htmlFor="new-password" className="block text-xs font-bold text-gray-200">New password</label>
+                      <input
+                        id="new-password"
+                        name="newPassword"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={72}
+                        required
+                        autoFocus
+                        value={passwordFields.newPassword}
+                        onChange={(event) => {
+                          setPasswordFields((fields) => ({ ...fields, newPassword: event.target.value }));
+                          setPasswordError('');
+                        }}
+                        className={inputClassName}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label htmlFor="confirm-password" className="block text-xs font-bold text-gray-200">Confirm new password</label>
+                      <input
+                        id="confirm-password"
+                        name="confirmPassword"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={72}
+                        required
+                        value={passwordFields.confirmPassword}
+                        onChange={(event) => {
+                          setPasswordFields((fields) => ({ ...fields, confirmPassword: event.target.value }));
+                          setPasswordError('');
+                        }}
+                        className={inputClassName}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={closePasswordDialog}
+                    disabled={isPasswordSubmitting || isPasswordCodeSubmitting}
+                    className="rounded-xl border border-white/10 px-5 py-3 text-sm font-bold text-gray-300 transition hover:bg-white/[0.06] disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={passwordStep === 'code'
+                      ? !isPasswordCodeRequested || isPasswordCodeSubmitting || isPasswordSubmitting
+                      : !passwordVerificationToken || isPasswordCodeSubmitting || isPasswordSubmitting}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-400 px-5 py-3 text-sm font-black text-[#07120b] transition hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    {isPasswordCodeSubmitting
+                      ? 'Verifying code…'
+                      : isPasswordSubmitting
+                        ? 'Updating password…'
+                        : passwordStep === 'code'
+                          ? 'Verify email code'
+                          : 'Set new password'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
 
       </main>
     </div>

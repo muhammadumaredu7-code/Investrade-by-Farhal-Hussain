@@ -14,12 +14,31 @@ import {
   Crown,
   ArrowRight,
   Activity,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react';
 
 import ClientSidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import DateRangeCalendar from '../../common/DateRangeCalendar.jsx';
+
+const signalMarkets = [
+  { id: 'forex', label: 'FOREX & GOLD', icon: Globe2, active: 'bg-cyan-300 text-[#061116] shadow-cyan-400/20' },
+  { id: 'psx', label: 'PSX STOCKS', icon: Building2, active: 'bg-emerald-300 text-[#06130c] shadow-emerald-400/20' },
+  { id: 'pmex', label: 'PMEX COMMODITIES', icon: Coins, active: 'bg-violet-300 text-[#10091b] shadow-violet-400/20' }
+];
+
+const getSignalMarketId = (...values) => {
+  const keys = values
+    .filter(Boolean)
+    .map((value) => String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+  if (keys.some((key) => key.includes('psx') || key.includes('pakistanstockexchange'))) return 'psx';
+  if (keys.some((key) => key.includes('pmex') || key.includes('pakistanmercantile'))) return 'pmex';
+  if (keys.some((key) => key.includes('forex') || key.includes('foreignexchange'))) return 'forex';
+  return null;
+};
 
 const parseTradingValue = (value) => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -98,8 +117,17 @@ const calculateClientWinStats = (signals) => {
 
 const ClientSignals = () => {
   const data = dummyData.clientDashboardSignalsPage;
-  const { signals: allSignals } = useAppContext();
+  const {
+    signals: allSignals,
+    vipMarkets,
+    vipSubscriptions,
+    vipSubscriptionsLoading,
+    vipSubscriptionsError,
+    signalsLoading,
+    signalsError
+  } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState('forex');
+  const [now, setNow] = useState(() => Date.now());
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL');
@@ -110,11 +138,34 @@ const ClientSignals = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
   if (!data) return null;
+
+  const unlockedMarkets = signalMarkets.filter((market) => vipSubscriptions.some((subscription) => {
+    const subscriptionMarketId = String(subscription.marketId || '').trim().toLowerCase();
+    const group = vipMarkets.find((item) => String(item.id || '').trim().toLowerCase() === subscriptionMarketId);
+    const canonicalMarketId = getSignalMarketId(
+      subscription.marketId,
+      subscription.marketName,
+      group?.name,
+      group?.badge
+    );
+    const expiryTimestamp = new Date(subscription.expiryDate || '').getTime();
+    return canonicalMarketId === market.id
+      && String(subscription.status || '').trim().toLowerCase() === 'active'
+      && (!Number.isFinite(expiryTimestamp) || expiryTimestamp > now);
+  }));
+  const activeMarketId = unlockedMarkets.some((market) => market.id === selectedMarketId)
+    ? selectedMarketId
+    : unlockedMarkets[0]?.id || '';
 
   // Filter Signals by Market & Status
   const filteredSignals = allSignals.filter((sig) => {
-    const matchesMarket = sig.marketId === selectedMarketId;
+    const matchesMarket = sig.marketId === activeMarketId;
     const matchesStatus = statusFilter === 'ALL'
       || (statusFilter === 'ACTIVE' && sig.status === 'ACTIVE')
       || (statusFilter === 'PENDING' && sig.status === 'PENDING')
@@ -139,7 +190,7 @@ const ClientSignals = () => {
   );
 
   const winRateSignals = allSignals
-    .filter((sig) => sig.marketId === selectedMarketId)
+    .filter((sig) => sig.marketId === activeMarketId)
     .filter((sig) => typeFilter === 'ALL' || String(sig.type || '').toUpperCase().startsWith(typeFilter))
     .filter((sig) => (dateFrom || dateTo)
       ? matchesClientCustomDateRange(sig, dateFrom, dateTo)
@@ -159,6 +210,17 @@ const ClientSignals = () => {
 
         {/* Cyber Mesh Grid */}
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,#000_70%,transparent_100%)] opacity-35 pointer-events-none"></div>
+
+        {signalsLoading && (
+          <div className="rounded-xl border border-violet-300/20 bg-violet-300/5 px-4 py-3 text-xs text-violet-100">
+            Loading live signals...
+          </div>
+        )}
+        {signalsError && (
+          <div role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200">
+            Live signals could not be refreshed: {signalsError}
+          </div>
+        )}
 
         {/* ---------------- 3. PAGE HEADER ---------------- */}
         <div className="relative flex flex-col justify-between gap-5 overflow-hidden rounded-3xl border border-violet-300/20 bg-gradient-to-br from-[#09121d] via-[#0b0b18] to-[#120b19] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:p-8 md:flex-row md:items-center">
@@ -187,32 +249,82 @@ const ClientSignals = () => {
           </Link>
         </div>
 
+        {vipSubscriptionsLoading ? (
+          <section role="status" className="rounded-3xl border border-white/10 bg-gradient-to-br from-[#09121d] to-[#100b18] p-8 text-center shadow-xl">
+            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-violet-300/20 border-t-violet-300" />
+            <h2 className="text-lg font-black text-white">Verifying VIP access</h2>
+            <p className="mt-2 text-sm text-gray-400">Your signal sections will appear after your subscription is confirmed.</p>
+          </section>
+        ) : vipSubscriptionsError ? (
+          <section role="alert" className="mx-auto max-w-3xl rounded-3xl border border-amber-300/20 bg-gradient-to-br from-[#171308] to-[#100b18] p-8 text-center shadow-xl sm:p-10">
+            <Lock className="mx-auto h-10 w-10 text-amber-300" />
+            <h2 className="mt-4 text-xl font-black text-white">VIP access could not be verified</h2>
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-gray-300">
+              Signals stay locked until we can confirm your active subscription. Please try loading your account again.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-6 rounded-xl border border-amber-200/30 bg-amber-300/10 px-5 py-3 text-xs font-black text-amber-100 transition-colors hover:bg-amber-300/20"
+            >
+              Retry verification
+            </button>
+          </section>
+        ) : unlockedMarkets.length === 0 ? (
+          <section className="relative mx-auto max-w-3xl overflow-hidden rounded-3xl border border-violet-300/20 bg-gradient-to-br from-[#09121d] via-[#0b0b18] to-[#120b19] p-8 text-center shadow-[0_0_50px_rgba(167,139,250,0.12)] sm:p-12">
+            <div className="pointer-events-none absolute -right-10 -top-14 h-48 w-48 rounded-full bg-violet-400/10 blur-3xl" />
+            <div className="relative">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-300/25 bg-violet-400/10 text-violet-200">
+                <Lock className="h-8 w-8" />
+              </div>
+              <span className="mt-5 inline-flex items-center gap-2 rounded-full border border-amber-300/25 bg-amber-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Members-only signal access
+              </span>
+              <h2 className="mt-4 text-2xl font-black text-white sm:text-3xl">Unlock your VIP signals</h2>
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-gray-300">
+                Subscribe to a VIP group to unlock its matching signals. Only active subscriptions with a valid expiry date can access a feed.
+              </p>
+              <Link
+                to="/vip-groups"
+                className="mt-7 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-200 to-orange-300 px-6 py-3.5 text-xs font-black text-[#1a1004] shadow-[0_0_25px_rgba(251,191,36,0.2)] transition-all hover:brightness-110"
+              >
+                Explore VIP groups
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <>
         {/* ---------------- 4. MARKET TABS (FOREX, PSX, PMEX) & STATUS FILTER ---------------- */}
         <div className="flex min-w-0 flex-col gap-3 sm:gap-4 xl:flex-row xl:items-center xl:justify-between">
           
           {/* Market Tabs */}
           <div role="group" aria-label="Filter signals by market" className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-gradient-to-r from-[#08131a] to-[#100b18] p-1.5 shadow-xl xl:max-w-2xl sm:gap-2">
-            {[
-              { id: 'forex', label: 'FOREX & GOLD', icon: Globe2, active: 'bg-cyan-300 text-[#061116] shadow-cyan-400/20' },
-              { id: 'psx', label: 'PSX STOCKS', icon: Building2, active: 'bg-emerald-300 text-[#06130c] shadow-emerald-400/20' },
-              { id: 'pmex', label: 'PMEX COMMODITIES', icon: Coins, active: 'bg-violet-300 text-[#10091b] shadow-violet-400/20' }
-            ].map((m) => {
+            {signalMarkets.map((m) => {
               const IconComp = m.icon;
-              const isSelected = selectedMarketId === m.id;
+              const isSelected = activeMarketId === m.id;
+              const isUnlocked = unlockedMarkets.some((market) => market.id === m.id);
 
               return (
                 <button
                   key={m.id}
                   onClick={() => setSelectedMarketId(m.id)}
+                  disabled={!isUnlocked}
                   aria-pressed={isSelected}
+                  aria-label={isUnlocked ? m.label : `${m.label}, locked. Subscribe to unlock.`}
+                  title={isUnlocked ? undefined : 'Subscribe to unlock this signal section'}
                   className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl py-3 text-[10px] font-extrabold transition-all focus:outline-none focus:ring-2 focus:ring-white/30 sm:gap-2 sm:text-xs ${
                     isSelected
                       ? `${m.active} shadow-lg`
-                      : 'text-gray-400 hover:bg-white/[0.06] hover:text-white'
+                      : isUnlocked
+                        ? 'text-gray-400 hover:bg-white/[0.06] hover:text-white'
+                        : 'cursor-not-allowed text-gray-600 opacity-60'
                   }`}
                 >
                   <IconComp className="w-4 h-4" />
                   <span className="truncate">{m.label}</span>
+                  {!isUnlocked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
                 </button>
               );
             })}
@@ -437,7 +549,7 @@ const ClientSignals = () => {
             </div>
           </div>
         ) : (
-          /* ---------------- 6. FALLBACK MODE: NO SIGNALS / NOT SUBSCRIBED ---------------- */
+          /* ---------------- 6. FALLBACK MODE: NO SIGNALS FOR AN UNLOCKED MARKET ---------------- */
           <div className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-violet-300/20 bg-gradient-to-br from-[#09121d] via-[#0b0b18] to-[#120b19] p-6 text-center shadow-[0_0_50px_rgba(167,139,250,0.12)] animate-in fade-in duration-300 sm:p-12">
             <div className="mx-auto w-fit rounded-full border border-violet-300/25 bg-violet-400/10 p-4 text-violet-200">
               <Zap className="w-10 h-10" />
@@ -445,13 +557,13 @@ const ClientSignals = () => {
 
             <div className="space-y-2">
               <span className="rounded-full border border-amber-300/25 bg-amber-400/10 px-3 py-1 text-[10px] font-black uppercase text-amber-200">
-                No Signals Active For Selected Filter
+                No Matching Signals
               </span>
               <h2 className="text-2xl font-black text-white sm:text-4xl">
-                No Signals Match Your Current Market View
+                No signals match your current filters
               </h2>
               <p className="text-xs sm:text-sm text-gray-300 max-w-xl mx-auto leading-relaxed">
-                Check back shortly for new institutional setups or switch your market view to Forex, PSX, or PMEX.
+                Try adjusting your filters or check back later for new setups in your subscribed market.
               </p>
             </div>
 
@@ -460,11 +572,13 @@ const ClientSignals = () => {
                 to="/vip-groups"
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-200 to-orange-300 px-6 py-4 text-xs font-black text-[#1a1004] shadow-[0_0_30px_rgba(251,191,36,0.2)] transition-all hover:brightness-110 sm:w-auto sm:px-10 sm:text-sm"
               >
-                <span>JOIN VIP SIGNALS GROUP NOW</span>
+                <span>Manage VIP groups</span>
                 <ArrowRight className="w-4 h-4 stroke-[3]" />
               </Link>
             </div>
           </div>
+        )}
+          </>
         )}
 
       </main>

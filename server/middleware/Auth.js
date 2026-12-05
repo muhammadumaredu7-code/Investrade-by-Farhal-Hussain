@@ -1,22 +1,58 @@
+import jwt from "jsonwebtoken";
 import User from "../model/User.js";
-import { getAuth } from "@clerk/express";
 
-// Middleware to authenticate user
-export const protect = async (req, res, next) => { 
-    const { userId } = getAuth(req);
-    if (!userId) {
-        return res.status(401).json({ success: false, message: "Not Authorized" });
+const SESSION_COOKIE = "investrade_session";
+
+export const protect = async (req, res, next) => {
+    const token = req.cookies?.[SESSION_COOKIE];
+    if (!token) {
+        return res.status(401).json({ success: false, message: "Please sign in to continue." });
+    }
+
+    const secret = process.env.JWT_SECRET;
+    if (!secret || secret.length < 32) {
+        return res.status(503).json({ success: false, message: "Authentication is not configured on the server." });
     }
 
     try {
-        const user = await User.findById(userId);
-        if (!user) {
-            return res.status(403).json({ success: false, message: "User profile not found" });
+        const payload = jwt.verify(token, secret, {
+            issuer: "investrade-api",
+            audience: "investrade-client"
+        });
+        const user = await User.findById(payload.sub);
+        if (!user || user.status !== "active") {
+            return res.status(401).json({ success: false, message: "Your session is no longer active." });
         }
         req.user = user;
         return next();
     } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
+        if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+            return res.status(401).json({ success: false, message: "Your session is invalid or expired." });
+        }
+        return next(error);
+    }
+};
+
+export const optionalProtect = async (req, _res, next) => {
+    const token = req.cookies?.[SESSION_COOKIE];
+    if (!token) return next();
+
+    const secret = process.env.JWT_SECRET;
+    if (!secret || secret.length < 32) return next();
+
+    try {
+        const payload = jwt.verify(token, secret, {
+            issuer: "investrade-api",
+            audience: "investrade-client"
+        });
+        const user = await User.findById(payload.sub);
+        if (user?.status === "active") req.user = user;
+        return next();
+    } catch (error) {
+        if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+            return next();
+        }
+        return next(error);
     }
 };
 

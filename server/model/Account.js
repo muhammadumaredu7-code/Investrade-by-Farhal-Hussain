@@ -29,11 +29,13 @@ const accountSchema = new mongoose.Schema({
     occupation: { type: String, trim: true, default: "" },
     selectedOccupations: { type: [selectedOccupationSchema], default: [] },
     message: { type: String, trim: true, default: "" },
+    clientMessage: { type: String, trim: true, maxlength: 5000, default: "" },
+    verificationVideoUrl: { type: String, trim: true, maxlength: 2048, default: "" },
     mt5LoginId: { type: String, trim: true, default: "" },
     source: { type: String, trim: true, default: "Account opening page" },
     status: {
         type: String,
-        enum: ["PENDING", "REVIEWING", "APPROVED", "REJECTED"],
+        enum: ["PENDING", "REVIEWING", "VERIFICATION_CDC", "VERIFICATION_NCCPL", "APPROVED", "REJECTED"],
         default: "PENDING",
         index: true
     },

@@ -15,9 +15,11 @@ const moduleSchema = new mongoose.Schema({
 
 const commentSchema = new mongoose.Schema({
     id: { type: String, default: () => new mongoose.Types.ObjectId().toString() },
+    userId: { type: String, trim: true, default: "", select: false },
     userName: { type: String, trim: true, default: "" },
     userAvatar: { type: String, trim: true, default: "" },
     date: { type: String, trim: true, default: "" },
+    createdAt: { type: Date, default: null },
     comment: { type: String, trim: true, default: "" }
 }, { _id: false });
 
@@ -34,6 +36,7 @@ const courseSchema = new mongoose.Schema({
     thumbnailPublicId: { type: String, select: false, default: "" },
     shortDesc: { type: String, required: true, trim: true },
     likesCount: { type: Number, min: 0, default: 0 },
+    likedBy: { type: [String], default: [], select: false },
     comments: { type: [commentSchema], default: [] },
     modules: {
         type: [moduleSchema],

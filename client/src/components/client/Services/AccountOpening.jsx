@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { useAuth } from '@clerk/react';
 import {
   Sparkles,
   CheckCircle2,
@@ -23,11 +22,16 @@ import {
   Check,
   Copy,
   Upload,
-  BadgeCheck
+  BadgeCheck,
+  Download,
+  Edit3,
+  Trash2
 } from 'lucide-react';
 
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext';
+import { useAuth } from '../../../context/authContext.js';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const occupationIconMap = {
   BriefcaseBusiness: Briefcase,
@@ -39,7 +43,14 @@ const occupationIconMap = {
 const MAX_TRANSFER_SCREENSHOT_SIZE = 1024 * 1024;
 const ACCEPTED_TRANSFER_SCREENSHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const PENDING_FOREX_REGISTRATION_KEY = 'investrade-pending-forex-registration';
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const applicationStatusClasses = {
+  PENDING: 'border-amber-300/25 bg-amber-300/10 text-amber-200',
+  REVIEWING: 'border-sky-300/25 bg-sky-300/10 text-sky-200',
+  VERIFICATION_CDC: 'border-violet-300/25 bg-violet-300/10 text-violet-200',
+  VERIFICATION_NCCPL: 'border-indigo-300/25 bg-indigo-300/10 text-indigo-200',
+  APPROVED: 'border-emerald-300/25 bg-emerald-300/10 text-emerald-200',
+  REJECTED: 'border-rose-300/25 bg-rose-300/10 text-rose-200'
+};
 
 const getAccountVideoEmbedUrl = (videoUrl) => {
   if (!videoUrl?.trim()) return '';
@@ -68,9 +79,12 @@ const getAccountVideoEmbedUrl = (videoUrl) => {
 
 const AccountOpening = () => {
   const navigate = useNavigate();
-  const { getToken } = useAuth();
-  const { addAccountRequest, siteContent } = useAppContext();
+  const [searchParams] = useSearchParams();
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const { siteContent } = useAppContext();
+  const isTrackingApplications = searchParams.get('track') === 'true';
   const pageData = siteContent.accountOpeningPage;
+  const registrationConfig = pageData?.psxRegistration || {};
   const occupationOptions = pageData.occupationOptions || [];
   const [selectedMarketId, setSelectedMarketId] = useState('forex');
   const [isTransferAccountView, setIsTransferAccountView] = useState(false);
@@ -82,6 +96,18 @@ const AccountOpening = () => {
   const [isRequestSubmittedOpen, setIsRequestSubmittedOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
   const [pendingForexRequest, setPendingForexRequest] = useState(null);
+  const [trackedApplications, setTrackedApplications] = useState([]);
+  const [trackedApplicationsUserId, setTrackedApplicationsUserId] = useState(null);
+  const [hasLoadedTrackedApplications, setHasLoadedTrackedApplications] = useState(false);
+  const [isLoadingTracking, setIsLoadingTracking] = useState(false);
+  const [trackingError, setTrackingError] = useState('');
+  const [trackingRetry, setTrackingRetry] = useState(0);
+  const [editingApplication, setEditingApplication] = useState(null);
+  const [applicationEditData, setApplicationEditData] = useState(null);
+  const [applicationEditFiles, setApplicationEditFiles] = useState({});
+  const [isSavingApplication, setIsSavingApplication] = useState(false);
+  const [deletingApplication, setDeletingApplication] = useState(null);
+  const [isDeletingApplication, setIsDeletingApplication] = useState(false);
   const pendingRequestRestoreRef = useRef(false);
   const [transferScreenshot, setTransferScreenshot] = useState(null);
   const [mt5Id, setMt5Id] = useState('');
@@ -90,12 +116,60 @@ const AccountOpening = () => {
   const [requestForm, setRequestForm] = useState(() => Object.fromEntries(
     (pageData?.requestFields || []).map((field) => [field.key, ''])
   ));
+  const currentTrackedApplications = trackedApplicationsUserId === user?._id ? trackedApplications : [];
+  const currentTrackingError = trackedApplicationsUserId === user?._id ? trackingError : '';
+  const hasLoadedCurrentApplications = trackedApplicationsUserId === user?._id && hasLoadedTrackedApplications;
+  const isLoadingCurrentApplications = Boolean(user?._id) && (
+    trackedApplicationsUserId !== user._id
+    || isLoadingTracking
+    || (!hasLoadedCurrentApplications && !currentTrackingError)
+  );
 
 
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    if (isAuthLoading || !user?._id) return undefined;
+
+    const controller = new AbortController();
+    const loadTrackedApplications = async () => {
+      setTrackedApplicationsUserId(user._id);
+      setHasLoadedTrackedApplications(false);
+      setIsLoadingTracking(true);
+      setTrackingError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/accounts/mine`, {
+          credentials: 'include',
+          signal: controller.signal
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.accounts)) {
+          throw new Error(result.message || 'Your applications could not be loaded.');
+        }
+        setTrackedApplications(result.accounts);
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        console.error('Unable to load the signed-in user account applications.', error);
+        setTrackingError(error.message || 'Your applications could not be loaded.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setHasLoadedTrackedApplications(true);
+          setIsLoadingTracking(false);
+        }
+      }
+    };
+
+    void loadTrackedApplications();
+    const refreshAfterReturn = () => setTrackingRetry((attempt) => attempt + 1);
+    window.addEventListener('pageshow', refreshAfterReturn);
+    return () => {
+      controller.abort();
+      window.removeEventListener('pageshow', refreshAfterReturn);
+    };
+  }, [isAuthLoading, trackingRetry, user?._id]);
 
   useEffect(() => {
     const restorePendingForexRequest = async () => {
@@ -150,10 +224,600 @@ const AccountOpening = () => {
     return () => window.removeEventListener('pageshow', restorePendingForexRequest);
   }, []);
 
+  const openApplicationEditor = (application) => {
+    setEditingApplication(application);
+    setApplicationEditData({
+      fullName: application.fullName || '',
+      email: application.email || '',
+      phone: application.phone || '',
+      occupation: application.occupation || '',
+      message: application.message || '',
+      formResponses: { ...(application.formResponses || {}) }
+    });
+    setApplicationEditFiles({});
+  };
+
+  const updateTrackedApplication = (application) => {
+    setTrackedApplications((current) => current.map((item) => (
+      item.id === application.id ? application : item
+    )));
+  };
+
+  const handleApplicationEditSubmit = async (event) => {
+    event.preventDefault();
+    if (!editingApplication || !applicationEditData || !user?._id) return;
+
+    setIsSavingApplication(true);
+    try {
+      const requestBody = new FormData();
+      requestBody.append('fullName', applicationEditData.fullName.trim());
+      requestBody.append('email', applicationEditData.email.trim());
+      requestBody.append('phone', applicationEditData.phone.trim());
+      requestBody.append('occupation', applicationEditData.occupation.trim());
+      requestBody.append('message', applicationEditData.message.trim());
+      requestBody.append('formResponses', JSON.stringify({
+        ...applicationEditData.formResponses,
+        fullName: applicationEditData.fullName.trim(),
+        email: applicationEditData.email.trim(),
+        ...(editingApplication.marketId === 'psx'
+          ? { mobileNumber: applicationEditData.phone.trim() }
+          : { phone: applicationEditData.phone.trim() }),
+        occupation: applicationEditData.occupation.trim(),
+        message: applicationEditData.message.trim()
+      }));
+      Object.entries(applicationEditFiles).forEach(([key, file]) => {
+        if (file) requestBody.append(key, file);
+      });
+
+      const response = await fetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(editingApplication.id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        body: requestBody
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.account) {
+        throw new Error(result.message || 'The application could not be updated.');
+      }
+
+      updateTrackedApplication(result.account);
+      setEditingApplication(null);
+      setApplicationEditData(null);
+      setApplicationEditFiles({});
+      toast.success('Your application details have been updated.');
+    } catch (error) {
+      console.error('Unable to update the client account application.', error);
+      toast.error(error.message || 'Your application could not be updated.');
+    } finally {
+      setIsSavingApplication(false);
+    }
+  };
+
+  const handleApplicationDelete = async () => {
+    if (!deletingApplication) return;
+
+    setIsDeletingApplication(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(deletingApplication.id)}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'The application could not be deleted.');
+      }
+
+      setTrackedApplications((current) => current.filter((item) => item.id !== deletingApplication.id));
+      setDeletingApplication(null);
+      toast.success('Your application has been deleted.');
+    } catch (error) {
+      console.error('Unable to delete the client account application.', error);
+      toast.error(error.message || 'Your application could not be deleted.');
+    } finally {
+      setIsDeletingApplication(false);
+    }
+  };
+
+  if (isTrackingApplications) {
+    return (
+      <main className="relative min-h-screen overflow-hidden bg-[#020602] px-4 pb-16 pt-28 text-white sm:px-6 lg:px-8">
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-20" />
+        <section className="relative mx-auto max-w-4xl space-y-6">
+          <header className="flex flex-col gap-4 rounded-3xl border border-[#a3e635]/20 bg-[#040e04]/90 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div className="space-y-2">
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-[#a3e635]">Client applications</p>
+              <h1 className="text-2xl font-black sm:text-3xl">Track your application</h1>
+              <p className="max-w-xl text-sm leading-relaxed text-gray-400">
+                Review the latest status of account applications submitted from your profile.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/account-opening')}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-gray-200 transition hover:border-[#a3e635]/40 hover:text-[#a3e635]"
+            >
+              <ArrowRight className="h-4 w-4 rotate-180" />
+              Back to account opening
+            </button>
+          </header>
+
+          {isAuthLoading ? (
+            <div role="status" className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center text-sm text-gray-300">
+              Checking your sign-in status...
+            </div>
+          ) : !user?._id ? (
+            <div className="rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-6 text-center">
+              <p className="font-semibold text-white">Sign in to track your applications</p>
+              <p className="mt-2 text-sm text-gray-400">Applications are private and visible only to the account that submitted them.</p>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="mt-5 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
+              >
+                Sign in
+              </button>
+            </div>
+          ) : isLoadingCurrentApplications ? (
+            <div role="status" className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center text-sm text-gray-300">
+              Loading your applications...
+            </div>
+          ) : currentTrackingError ? (
+            <div role="alert" className="rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-6 text-center">
+              <p className="font-semibold text-rose-100">Applications could not be loaded</p>
+              <p className="mt-2 break-words text-sm text-gray-300">{currentTrackingError}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHasLoadedTrackedApplications(false);
+                  setTrackingRetry((attempt) => attempt + 1);
+                }}
+                className="mt-5 rounded-xl border border-rose-200/20 px-5 py-3 text-sm font-semibold text-rose-100 transition hover:bg-rose-300/10"
+              >
+                Try again
+              </button>
+            </div>
+          ) : currentTrackedApplications.length ? (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {currentTrackedApplications.map((application) => {
+                const status = String(application.status || 'PENDING').toUpperCase();
+                const statusClass = applicationStatusClasses[status] || applicationStatusClasses.PENDING;
+                const submittedDate = new Date(application.createdAt);
+                const statusLabel = status === 'VERIFICATION_CDC'
+                  ? 'Verification via CDC'
+                  : status === 'VERIFICATION_NCCPL'
+                    ? 'Verification via NCCPL'
+                    : status.replaceAll('_', ' ');
+                const verificationVideoUrl = application.verificationVideoUrl || '';
+                const verificationVideoEmbedUrl = getAccountVideoEmbedUrl(verificationVideoUrl);
+                const formFields = application.marketId === 'psx'
+                  ? registrationConfig.formFields || []
+                  : [];
+                const responseFields = application.formResponses || {};
+                return (
+                  <details key={application.id} className="group min-w-0 space-y-4 rounded-2xl border border-white/[0.09] bg-[#040e04]/90 p-5 shadow-xl sm:p-6">
+                    <summary className="cursor-pointer list-none space-y-4 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635] marker:hidden">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">Market</p>
+                        <h2 className="mt-1 break-words text-lg font-bold text-white">{application.market || application.marketId}</h2>
+                        <p className="mt-1 break-words text-sm text-gray-400">{application.accountType}</p>
+                      </div>
+                      <span className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide ${statusClass}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <dl className="grid grid-cols-1 gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Submitted</dt>
+                        <dd className="mt-1 break-words text-sm text-gray-200">
+                          {Number.isNaN(submittedDate.getTime())
+                            ? 'Date unavailable'
+                            : submittedDate.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Application reference</dt>
+                        <dd className="mt-1 break-all font-mono text-sm text-gray-200">{application.id}</dd>
+                      </div>
+                      {application.mt5LoginId && (
+                        <div className="min-w-0 sm:col-span-2">
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-gray-500">MT5 login ID</dt>
+                          <dd className="mt-1 break-all text-sm text-gray-200">{application.mt5LoginId}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    <p className="text-[10px] font-semibold text-[#a3e635] group-open:hidden">Select this application to view details, instructions, and documents</p>
+                    </summary>
+                    {application.clientMessage && (
+                      <div className="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.05] p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-200">Message from our team</p>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-200">{application.clientMessage}</p>
+                      </div>
+                    )}
+                    {['VERIFICATION_CDC', 'VERIFICATION_NCCPL'].includes(status) && (
+                      <details className="rounded-xl border border-violet-300/20 bg-violet-300/[0.05] p-4">
+                        <summary className="cursor-pointer list-none text-sm font-bold text-white">
+                          <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-violet-200">Verification guide</span>
+                            How to do verification via {status === 'VERIFICATION_CDC' ? 'CDC' : 'NCCPL'}
+                        </summary>
+                        <div className="mt-3">
+                          {verificationVideoEmbedUrl ? (
+                            <div className="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black">
+                              <iframe
+                                src={verificationVideoEmbedUrl}
+                                title={`How to do verification via ${status === 'VERIFICATION_CDC' ? 'CDC' : 'NCCPL'}`}
+                                className="h-full w-full border-0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                loading="lazy"
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-xs leading-relaxed text-gray-300">
+                              The verification video is not available yet. Please follow the team message or contact support.
+                            </p>
+                          )}
+                        </div>
+                      </details>
+                    )}
+                    <section className="space-y-4 border-t border-white/[0.06] pt-4">
+                        <h3 className="text-xs font-bold text-[#a3e635]">Application details and documents</h3>
+                        <section>
+                          <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Applicant contact</h3>
+                          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {[
+                              ['Full name', application.fullName],
+                              ['Email', application.email],
+                              ['Phone', application.phone],
+                              ['Occupation', application.occupation]
+                            ].filter(([, value]) => value).map(([label, value]) => (
+                              <div key={label} className="min-w-0 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2">
+                                <dt className="text-[10px] text-gray-500">{label}</dt>
+                                <dd className="mt-0.5 break-words text-xs text-gray-200">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </section>
+                        {Object.keys(responseFields).length > 0 && (
+                          <section>
+                            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Application answers</h3>
+                            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {Object.entries(responseFields)
+                                .filter(([key, value]) => value !== '' && value !== null && value !== undefined && !['fullName', 'email', 'phone', 'mobileNumber', 'mt5LoginId'].includes(key))
+                                .map(([key, value]) => {
+                                  const fieldLabel = formFields.find((field) => field.key === key)?.label
+                                    || key.replace(/([A-Z])/g, ' $1').replace(/^./, (character) => character.toUpperCase());
+                                  return (
+                                    <div key={key} className="min-w-0 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2">
+                                      <dt className="text-[10px] text-gray-500">{fieldLabel}</dt>
+                                      <dd className="mt-0.5 break-words text-xs text-gray-200">
+                                        {typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                                      </dd>
+                                    </div>
+                                  );
+                                })}
+                            </dl>
+                          </section>
+                        )}
+                        {application.documents?.length > 0 && (
+                          <section>
+                            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Uploaded documents</h3>
+                            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {application.documents.map((document) => (
+                                <li key={`${document.key}-${document.originalName}`} className="min-w-0 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2">
+                                  <a
+                                    href={document.downloadUrl || document.url}
+                                    download={document.downloadFilename || document.label || document.originalName}
+                                    className="flex min-w-0 items-start gap-2 break-words text-xs font-semibold text-cyan-100 transition hover:text-cyan-200"
+                                  >
+                                    <Download className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                    <span>{document.label || document.originalName}</span>
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        )}
+                        {application.details?.applicant && (
+                          <section>
+                            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Account application details</h3>
+                            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {Object.entries(application.details.applicant).map(([label, value]) => (
+                                <div key={label} className="min-w-0 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2">
+                                  <dt className="text-[10px] text-gray-500">{label}</dt>
+                                  <dd className="mt-0.5 break-words text-xs text-gray-200">{String(value || 'Not provided')}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </section>
+                        )}
+                        {application.details?.nominee && (
+                          <section>
+                            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Nominee details</h3>
+                            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {Object.entries(application.details.nominee).map(([label, value]) => (
+                                <div key={label} className="min-w-0 rounded-lg border border-white/[0.05] bg-black/20 px-3 py-2">
+                                  <dt className="text-[10px] text-gray-500">{label}</dt>
+                                  <dd className="mt-0.5 break-words text-xs text-gray-200">{String(value || 'Not provided')}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </section>
+                        )}
+                        {application.message && (
+                          <section>
+                            <h3 className="mb-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">Your message</h3>
+                            <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-gray-300">{application.message}</p>
+                          </section>
+                        )}
+                    </section>
+                    <div className="flex flex-col gap-2 border-t border-white/[0.06] pt-4 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => openApplicationEditor(application)}
+                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.05] px-4 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                        Edit application
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingApplication(application)}
+                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-rose-300/20 bg-rose-300/[0.05] px-4 py-2.5 text-xs font-semibold text-rose-100 transition hover:bg-rose-300/10"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Delete application
+                      </button>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center">
+              <p className="font-semibold text-white">No applications found</p>
+              <p className="mt-2 text-sm text-gray-400">New applications submitted while signed in will appear here.</p>
+              <button
+                type="button"
+                onClick={() => navigate('/account-opening')}
+                className="mt-5 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
+              >
+                Open an account
+              </button>
+            </div>
+          )}
+
+          {editingApplication && applicationEditData && (
+            <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
+              <form
+                onSubmit={handleApplicationEditSubmit}
+                className="my-auto max-h-[92vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-[#a3e635]/20 bg-[#071008] p-5 shadow-2xl sm:p-7"
+              >
+                <header className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#a3e635]">Application reference</p>
+                    <h2 className="mt-1 text-xl font-black text-white">Edit your application</h2>
+                    <p className="mt-1 break-all font-mono text-[10px] text-gray-500">{editingApplication.id}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingApplication(null);
+                      setApplicationEditData(null);
+                    }}
+                    aria-label="Close application editor"
+                    className="shrink-0 rounded-xl border border-white/10 p-2 text-gray-400 transition hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </header>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {[
+                    { key: 'fullName', label: 'Applicant full name', type: 'text' },
+                    { key: 'email', label: 'Email address', type: 'email' },
+                    { key: 'phone', label: 'Phone number', type: 'tel' }
+                  ].map(({ key, label, type }) => (
+                    <label key={key} className="space-y-1.5 text-xs font-semibold text-gray-300">
+                      {label} *
+                      <input
+                        required
+                        type={type}
+                        value={applicationEditData[key]}
+                        onChange={(event) => setApplicationEditData((current) => ({ ...current, [key]: event.target.value }))}
+                        className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                      />
+                    </label>
+                  ))}
+                  {editingApplication.marketId === 'psx' && (registrationConfig.formFields || [])
+                    .filter((field) => field.visibleFor?.includes(editingApplication.accountType === 'PSX Saahulat' ? 'sahulat' : 'normal'))
+                    .filter((field) => !['fullName', 'email', 'mobileNumber', 'phone', 'message', 'occupation'].includes(field.key))
+                    .map((field) => (
+                      <label key={field.key} className={`space-y-1.5 text-xs font-semibold text-gray-300 ${field.type === 'textarea' || field.key === 'ibanNumber' ? 'sm:col-span-2' : ''}`}>
+                        {field.label}{field.required ? ' *' : ' (optional)'}
+                        {field.type === 'select' ? (
+                          <select
+                            required={field.required}
+                            value={applicationEditData.formResponses[field.key] || ''}
+                            onChange={(event) => setApplicationEditData((current) => ({
+                              ...current,
+                              formResponses: { ...current.formResponses, [field.key]: event.target.value },
+                              ...(field.key === 'occupation' ? { occupation: event.target.value } : {})
+                            }))}
+                            className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                          >
+                            <option value="">{field.placeholder || 'Select an option'}</option>
+                            {(field.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input
+                            required={field.required}
+                            type={['text', 'email', 'tel', 'date'].includes(field.type) ? field.type : 'text'}
+                            value={applicationEditData.formResponses[field.key] || ''}
+                            onChange={(event) => setApplicationEditData((current) => ({
+                              ...current,
+                              formResponses: { ...current.formResponses, [field.key]: event.target.value }
+                            }))}
+                            className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                          />
+                        )}
+                      </label>
+                    ))}
+                  {editingApplication.marketId !== 'psx' && Object.entries(applicationEditData.formResponses)
+                    .filter(([key, value]) => value !== '' && value !== null && value !== undefined
+                      && !['fullName', 'email', 'phone', 'mobileNumber', 'message', 'occupation', 'mt5LoginId'].includes(key))
+                    .map(([key, value]) => (
+                      <label key={key} className="space-y-1.5 text-xs font-semibold capitalize text-gray-300">
+                        {key.replace(/([A-Z])/g, ' $1')}
+                        <input
+                          type="text"
+                          value={String(value)}
+                          onChange={(event) => setApplicationEditData((current) => ({
+                            ...current,
+                            formResponses: { ...current.formResponses, [key]: event.target.value }
+                          }))}
+                          className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                        />
+                      </label>
+                    ))}
+                  {editingApplication.marketId === 'psx' && editingApplication.accountType === 'PSX Normal / Standard' && (
+                    <label className="space-y-1.5 text-xs font-semibold text-gray-300">
+                      Occupation *
+                      <select
+                        required
+                        value={applicationEditData.occupation || applicationEditData.formResponses.occupation || ''}
+                        onChange={(event) => setApplicationEditData((current) => ({
+                          ...current,
+                          occupation: event.target.value,
+                          formResponses: { ...current.formResponses, occupation: event.target.value }
+                        }))}
+                        className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                      >
+                        <option value="">Select an occupation</option>
+                        {(registrationConfig.formFields || []).find((field) => field.key === 'occupation')?.options?.map((option) => (
+                          <option key={option} value={option}>{option}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label className="space-y-1.5 text-xs font-semibold text-gray-300 sm:col-span-2">
+                    Message / request notes
+                    <textarea
+                      rows={3}
+                      value={applicationEditData.message}
+                      onChange={(event) => setApplicationEditData((current) => ({
+                        ...current,
+                        message: event.target.value,
+                        formResponses: { ...current.formResponses, message: event.target.value }
+                      }))}
+                      className="w-full resize-y rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
+                    />
+                  </label>
+                </div>
+
+                {(editingApplication.marketId === 'psx'
+                  ? (registrationConfig.documentUploads || []).filter((document) => document.visibleFor?.includes(editingApplication.accountType === 'PSX Saahulat' ? 'sahulat' : 'normal'))
+                  : (editingApplication.documents || []).map((document) => ({
+                    key: document.key,
+                    label: document.label || document.originalName,
+                    visibleFor: ['sahulat', 'normal']
+                  }))
+                ).length > 0 && (
+                  <section className="space-y-3 rounded-xl border border-white/[0.08] bg-black/10 p-4">
+                    <div>
+                      <h3 className="text-xs font-bold text-white">Replace uploaded documents</h3>
+                      <p className="mt-1 text-[10px] leading-relaxed text-gray-500">Choose a new file only for a document you need to replace. Existing files are kept otherwise.</p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {(editingApplication.marketId === 'psx'
+                        ? (registrationConfig.documentUploads || []).filter((document) => document.visibleFor?.includes(editingApplication.accountType === 'PSX Saahulat' ? 'sahulat' : 'normal'))
+                        : (editingApplication.documents || []).map((document) => ({
+                          key: document.key,
+                          label: document.label || document.originalName,
+                          visibleFor: ['sahulat', 'normal']
+                        }))
+                      ).map((document) => (
+                        <label key={document.key} className="min-w-0 space-y-1.5 text-[10px] font-semibold text-gray-400">
+                          <span className="block break-words">{document.label}</span>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            onChange={(event) => setApplicationEditFiles((current) => ({
+                              ...current,
+                              [document.key]: event.target.files?.[0] || null
+                            }))}
+                            className="block w-full min-w-0 rounded-lg border border-white/10 bg-[#0b160d] p-2 text-[10px] text-gray-300 file:mr-2 file:rounded-md file:border-0 file:bg-[#a3e635]/15 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-[#a3e635]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                <div className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingApplication(null);
+                      setApplicationEditData(null);
+                    }}
+                    className="min-h-11 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 transition hover:bg-white/[0.05]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingApplication}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-2.5 text-xs font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {isSavingApplication ? 'Saving changes...' : 'Save application'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {deletingApplication && (
+            <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+              <section className="w-full max-w-md space-y-5 rounded-2xl border border-rose-300/20 bg-[#071008] p-5 shadow-2xl sm:p-6">
+                <div>
+                  <h2 className="font-bold text-white">Delete this application?</h2>
+                  <p className="mt-2 break-words text-sm leading-relaxed text-gray-400">
+                    This permanently deletes the {deletingApplication.market || 'account'} application and its uploaded documents. This cannot be undone.
+                  </p>
+                </div>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingApplication(null)}
+                    disabled={isDeletingApplication}
+                    className="min-h-11 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 transition hover:bg-white/[0.05]"
+                  >
+                    Keep application
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleApplicationDelete()}
+                    disabled={isDeletingApplication}
+                    className="min-h-11 rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] transition hover:bg-rose-300 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {isDeletingApplication ? 'Deleting...' : 'Delete permanently'}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   if (!pageData?.markets?.length) return null;
 
   const currentMarket =
     pageData.markets.find((m) => m.id === selectedMarketId) || pageData.markets[0];
+  const selectedMarketApplication = currentTrackedApplications.find(
+    (application) => application.marketId === selectedMarketId
+  );
   const defaultForexMarket = dummyData.accountOpeningPage.markets.find((market) => market.id === 'forex');
   const defaultForexVideoUrl = defaultForexMarket?.videoUrl;
   const defaultTransferVideoUrl = dummyData.accountOpeningPage.markets.find((market) => market.id === 'forex')?.transferVideoUrl;
@@ -178,7 +842,24 @@ const AccountOpening = () => {
 
   const getRequestFieldValue = (fieldId) => {
     const field = pageData.requestFields?.find((item) => item.id === fieldId);
-    return field ? requestForm[field.key] || '' : '';
+    if (!field) return '';
+    const profileValue = {
+      fullName: user?.name || user?.fullName,
+      email: user?.email,
+      phone: user?.phone || user?.phoneNumber
+    }[field.key];
+    return requestForm[field.key] || profileValue || '';
+  };
+
+  const rememberAccountApplication = (application) => {
+    if (!user?._id || !application?.id) return;
+    setTrackedApplicationsUserId(user._id);
+    setTrackedApplications((current) => [
+      application,
+      ...current.filter((savedApplication) => savedApplication.id !== application.id)
+    ]);
+    setHasLoadedTrackedApplications(true);
+    setTrackingError('');
   };
 
   const handleTransferScreenshotChange = (event) => {
@@ -207,6 +888,15 @@ const AccountOpening = () => {
 
   // Primary Button Click Handler
   const handleProceedClick = () => {
+    if (user?._id && currentTrackingError) {
+      setHasLoadedTrackedApplications(false);
+      setTrackingRetry((attempt) => attempt + 1);
+      return;
+    }
+    if (selectedMarketApplication) {
+      navigate('/account-opening?track=true');
+      return;
+    }
     if (selectedMarketId === 'psx') setIsPsxModalOpen(true);
     else setIsRequestModalOpen(true);
   };
@@ -214,6 +904,11 @@ const AccountOpening = () => {
   const handleExternalRequestSubmit = async (event) => {
     event.preventDefault();
     const isForexRequest = selectedMarketId === 'forex';
+    if (!user?._id) {
+      toast.error('Please sign in before submitting an account request.');
+      navigate('/login');
+      return;
+    }
 
     const referralUrl = currentMarket.registrationUrl?.trim()
       || (selectedMarketId === 'forex'
@@ -239,12 +934,10 @@ const AccountOpening = () => {
       };
 
       if (isForexRequest) {
-        const token = await getToken();
-        if (!token) throw new Error('Please sign in before starting a Forex account request.');
         const response = await fetch(`${API_BASE_URL}/api/accounts/forex`, {
           method: 'POST',
+          credentials: 'include',
           headers: {
-            Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify(requestDetails)
@@ -257,6 +950,12 @@ const AccountOpening = () => {
         if (!result.completionToken) {
           throw new Error('A secure completion token was not returned. Please try again.');
         }
+        rememberAccountApplication({
+          ...result.account,
+          market: currentMarket.name,
+          accountType: requestDetails.accountType,
+          createdAt: result.account.requestedAt
+        });
         window.sessionStorage.setItem(PENDING_FOREX_REGISTRATION_KEY, JSON.stringify({
           accountId: result.account.id,
           completionToken: result.completionToken
@@ -265,16 +964,32 @@ const AccountOpening = () => {
         return;
       }
 
-      addAccountRequest(requestDetails);
-      window.open(referralUrl, '_blank', 'noopener,noreferrer');
+      const response = await fetch(`${API_BASE_URL}/api/accounts`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestDetails)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.account?.id) {
+        throw new Error(result.message || 'Your account request could not be saved.');
+      }
+
+      rememberAccountApplication({
+        ...result.account,
+        market: currentMarket.name,
+        accountType: requestDetails.accountType,
+        createdAt: result.account.requestedAt
+      });
       setIsRequestModalOpen(false);
       setRequestForm(Object.fromEntries((pageData.requestFields || []).map((field) => [field.key, ''])));
-      toast.success('Request received. Your broker registration page is opening.');
+      toast.success('Your request has been saved. The broker registration page is opening.');
+      window.location.assign(referralUrl);
     } catch (error) {
       console.error('Unable to submit account request.', error);
-      toast.error(isForexRequest
-        ? error.message || 'Your account details could not be saved before redirecting. Please try again.'
-        : 'Your request could not be saved. Please try again.');
+      toast.error(error.message || (isForexRequest
+        ? 'Your account details could not be saved before redirecting. Please try again.'
+        : 'Your request could not be saved. Please try again.'));
     } finally {
       setIsSubmittingRequest(false);
     }
@@ -317,6 +1032,7 @@ const AccountOpening = () => {
       }
 
       window.sessionStorage.removeItem(PENDING_FOREX_REGISTRATION_KEY);
+      rememberAccountApplication(result.account);
       setPendingForexRequest(null);
       setIsForexFollowupOpen(false);
       setSubmittedMt5Id(result.account.mt5LoginId || mt5Id.trim());
@@ -445,17 +1161,41 @@ const AccountOpening = () => {
                   </p>
                 </div>
 
-                <button
-                  onClick={handleProceedClick}
-                  className="px-8 py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:scale-105 shrink-0 cursor-pointer"
-                >
-                  <span>Proceed Account Registration</span>
-                  {selectedMarketId === 'forex' ? (
-                    <ExternalLink className="w-4 h-4" />
-                  ) : (
-                    <ArrowRight className="w-4 h-4" />
+                <div className="w-full shrink-0 md:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleProceedClick}
+                    disabled={isAuthLoading || isLoadingCurrentApplications}
+                    className="w-full px-6 py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:scale-[1.02] shrink-0 cursor-pointer disabled:cursor-wait disabled:opacity-70 md:w-auto md:px-8"
+                  >
+                    <span>
+                      {isAuthLoading || isLoadingCurrentApplications
+                        ? 'Checking application...'
+                        : currentTrackingError && user?._id
+                          ? 'Retry application check'
+                          : selectedMarketApplication
+                            ? 'Track your application'
+                            : 'Proceed Account Registration'}
+                    </span>
+                    {selectedMarketApplication && !currentTrackingError ? (
+                      <ArrowRight className="w-4 h-4" />
+                    ) : selectedMarketId === 'forex' ? (
+                      <ExternalLink className="w-4 h-4" />
+                    ) : (
+                      <ArrowRight className="w-4 h-4" />
+                    )}
+                  </button>
+                  {selectedMarketApplication && (
+                    <p className="mt-2 text-center text-[10px] font-semibold text-gray-400 md:text-right">
+                      Application status: {selectedMarketApplication.status || 'PENDING'}
+                    </p>
                   )}
-                </button>
+                  {currentTrackingError && user?._id && (
+                    <p role="alert" className="mt-2 max-w-xs text-center text-[10px] leading-relaxed text-rose-200 md:text-right">
+                      Application status could not be checked. Retry before starting another request.
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Quick Specs */}
@@ -731,7 +1471,7 @@ const AccountOpening = () => {
                       rows={3}
                       required={field.required}
                       placeholder={field.placeholder}
-                      value={requestForm[field.key] || ''}
+                      value={getRequestFieldValue(field.id)}
                       onChange={(event) => setRequestForm((current) => ({ ...current, [field.key]: event.target.value }))}
                       className="w-full resize-y rounded-xl border border-white/10 bg-[#081806] px-4 py-3 text-sm text-white outline-none transition focus:border-[#a3e635]/60"
                     />
@@ -753,8 +1493,8 @@ const AccountOpening = () => {
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3 text-[11px] leading-relaxed text-gray-300">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
               {selectedMarketId === 'forex'
-                ? 'Your contact details will be kept in this browser session while you register with Exness. We will ask for your MT5 ID and account screenshot when you return.'
-                : 'We only save these contact and account-request details in this browser session. Do not enter identity or bank details here.'}
+                ? 'Your request is securely saved to your account before you continue to Exness. We will ask for your MT5 ID and account screenshot when you return.'
+                : 'Your request is saved to the account database and linked to your signed-in profile. Do not enter identity or bank details in this assistance form.'}
             </div>
 
             <button
@@ -762,7 +1502,7 @@ const AccountOpening = () => {
               disabled={isSubmittingRequest}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-70"
             >
-              {isSubmittingRequest ? 'Redirecting...' : selectedMarketId === 'forex' ? 'Continue to Exness' : 'Submit request and continue'}
+              {isSubmittingRequest ? 'Saving your request...' : selectedMarketId === 'forex' ? 'Continue to Exness' : 'Submit request and continue'}
               {!isSubmittingRequest && <ExternalLink className="h-4 w-4" />}
             </button>
           </form>
@@ -889,10 +1629,14 @@ const AccountOpening = () => {
             </p>
             <button
               type="button"
-              onClick={() => setIsRequestSubmittedOpen(false)}
-              className="w-full rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
+              onClick={() => {
+                setIsRequestSubmittedOpen(false);
+                navigate('/account-opening?track=true');
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264]"
             >
-              Done
+              Track your application
+              <ArrowRight className="h-4 w-4" />
             </button>
           </section>
         </div>

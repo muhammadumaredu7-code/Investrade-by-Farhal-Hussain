@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles,
@@ -16,20 +16,65 @@ import {
   Clock,
   Activity,
   PieChart,
-  LineChart
+  LineChart,
+  Mail,
+  Phone,
+  MapPin,
+  AtSign,
+  CalendarDays,
+  UserRound
 } from 'lucide-react';
 
 
 import dummyData from '../../../assets/dummyData.json';
 
-const DashboardWelcome = () => {
+const getInitials = (name, email) => {
+  const value = (name || email || 'Investrade member').trim();
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+};
+
+const formatDate = (date) => {
+  if (!date) return 'Not provided';
+  const parsedDate = new Date(date);
+  if (Number.isNaN(parsedDate.getTime())) return 'Not provided';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  }).format(parsedDate);
+};
+
+const DashboardWelcome = ({ user }) => {
   const data = dummyData.dashboardWelcomePage;
+  const [failedAvatar, setFailedAvatar] = useState('');
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
   if (!data) return null;
+
+  const displayName = user?.name?.trim() || user?.email || 'Investrade member';
+  const roleLabel = user?.role === 'admin'
+    ? 'Administrator'
+    : user?.role === 'vip_client'
+      ? 'VIP Client'
+      : 'Client';
+  const memberSince = formatDate(user?.createdAt);
+  const profileDetails = [
+    { label: 'Email', value: user?.email, Icon: Mail },
+    { label: 'Phone', value: user?.contact, Icon: Phone },
+    { label: 'Country', value: user?.country, Icon: MapPin },
+    { label: 'Username', value: user?.username, Icon: AtSign },
+    { label: 'PSX account', value: user?.psxAccountNumber, Icon: UserRound },
+    { label: 'MT5 ID', value: user?.mt5Id, Icon: UserRound },
+    { label: 'Member since', value: memberSince, Icon: CalendarDays }
+  ];
 
   const chartValues = data.chartData.map((point) => point.equity);
   const chartMin = Math.min(...chartValues);
@@ -150,7 +195,7 @@ const DashboardWelcome = () => {
           </div>
         </div>
 
-        {/* ---------------- 4. WELCOME BANNER ---------------- */}
+        {/* ---------------- 4. PERSONALIZED WELCOME BANNER ---------------- */}
         <div className="relative group overflow-hidden rounded-3xl border border-emerald-300/20 bg-gradient-to-br from-[#071713] via-[#08101a] to-[#100b1a] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl sm:p-8 lg:p-10">
           <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-emerald-400/15 rounded-full blur-3xl pointer-events-none group-hover:scale-125 transition-transform duration-700"></div>
           <div className="absolute -bottom-28 right-1/3 h-48 w-48 rounded-full bg-violet-500/10 blur-3xl pointer-events-none"></div>
@@ -159,16 +204,16 @@ const DashboardWelcome = () => {
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-xs font-black uppercase tracking-wider">
                 <Sparkles className="w-3.5 h-3.5 text-[#a3e635] animate-spin" style={{ animationDuration: '6s' }} />
-                <span>{data.statusBadge}</span>
+                <span>{user?.status === 'active' ? 'Active account' : `${roleLabel} account`}</span>
               </div>
 
               <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl lg:text-4xl">
-                {data.userGreeting}
+                Welcome back, {displayName}!
               </h1>
 
               <div className="flex items-center gap-2 text-xs text-gray-400 font-semibold">
                 <Clock className="w-3.5 h-3.5 text-[#a3e635]" />
-                <span>Last Terminal Activity: {data.lastLogin}</span>
+                <span>Member since {memberSince}</span>
               </div>
             </div>
 
@@ -182,6 +227,74 @@ const DashboardWelcome = () => {
               </Link>
             </div>
           </div>
+        </div>
+
+        <section
+          aria-labelledby="dashboard-profile-heading"
+          className="overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#09130f] via-[#080d12] to-[#0d0a15] p-5 shadow-xl sm:p-7"
+        >
+          <div className="flex flex-col gap-5 border-b border-white/10 pb-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-4">
+              {user?.image && failedAvatar !== user.image ? (
+                <img
+                  src={user.image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedAvatar(user.image)}
+                  className="h-16 w-16 shrink-0 rounded-2xl border border-[#a3e635]/30 object-cover shadow-[0_0_20px_rgba(163,230,53,0.12)]"
+                />
+              ) : (
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-lg font-black text-[#bef264]">
+                  {getInitials(user?.name, user?.email)}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300">
+                  Account profile
+                </p>
+                <h2 id="dashboard-profile-heading" className="mt-1 truncate text-xl font-black text-white sm:text-2xl">
+                  {displayName}
+                </h2>
+                <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-200">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {roleLabel}
+                </span>
+              </div>
+            </div>
+            <Link
+              to="/edit-profile"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-400/10 px-4 py-2.5 text-xs font-extrabold text-emerald-200 transition-colors hover:border-emerald-200/50 hover:bg-emerald-400/15 sm:w-auto"
+            >
+              <UserRound className="h-4 w-4" />
+              Edit profile
+            </Link>
+          </div>
+
+          <dl className="grid grid-cols-1 gap-3 pt-5 sm:grid-cols-2 xl:grid-cols-4">
+            {profileDetails.map(({ label, value, Icon }) => (
+              <div key={label} className="min-w-0 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
+                <dt className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                  {label}
+                </dt>
+                <dd className="mt-2 break-all text-sm font-semibold text-gray-100">
+                  {value || 'Not provided'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <div className="flex flex-col gap-2 rounded-2xl border border-sky-300/15 bg-sky-400/[0.04] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-extrabold text-white">Trading overview</h2>
+            <p className="mt-1 text-xs leading-relaxed text-gray-400">
+              Performance figures and charts below are demo data, not account-specific trading records.
+            </p>
+          </div>
+          <span className="w-fit rounded-full border border-sky-300/20 bg-sky-400/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-200">
+            Demo data
+          </span>
         </div>
 
         {/* ---------------- 5. METRICS CARDS ---------------- */}

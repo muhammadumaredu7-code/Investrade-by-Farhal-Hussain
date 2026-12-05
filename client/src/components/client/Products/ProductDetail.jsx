@@ -15,11 +15,12 @@ import {
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const ProductDetail = () => {
   const { id } = useParams();
-  const { products } = useAppContext();
-  const product = products.find((item) => item.id === id) || products[0] || null;
+  const { products, productsLoading, productsError, refreshProducts } = useAppContext();
+  const product = products.find((item) => item.id === id && item.isActive !== false) || null;
   const [planSelection, setPlanSelection] = useState(null);
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -27,33 +28,149 @@ const ProductDetail = () => {
   const [isProofStep, setIsProofStep] = useState(false);
   const [paymentProof, setPaymentProof] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [purchase, setPurchase] = useState(null);
+  const [myPurchases, setMyPurchases] = useState([]);
+  const [purchasesLoading, setPurchasesLoading] = useState(true);
+  const [purchasesError, setPurchasesError] = useState('');
+  const [purchasesRetryKey, setPurchasesRetryKey] = useState(0);
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id]);
 
-  if (!product) return null;
+  useEffect(() => {
+    let active = true;
+    const loadMyPurchases = async () => {
+      setPurchasesLoading(true);
+      setPurchasesError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (response.status === 401) {
+          if (active) setMyPurchases([]);
+          return;
+        }
+        if (!response.ok || !result.success || !Array.isArray(result.purchases)) {
+          throw new Error(result.message || 'Your product subscriptions could not be checked.');
+        }
+        if (active) setMyPurchases(result.purchases);
+      } catch (error) {
+        if (active) setPurchasesError(error.message || 'Your product subscriptions could not be checked.');
+      } finally {
+        if (active) setPurchasesLoading(false);
+      }
+    };
+    void loadMyPurchases();
+    return () => {
+      active = false;
+    };
+  }, [id, purchasesRetryKey]);
+
+  useEffect(() => {
+    const timerId = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
+    return () => window.clearInterval(timerId);
+  }, []);
+
+  if (productsLoading && products.length === 0) {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center bg-[#020602] px-4 pt-24 text-sm text-gray-300">
+        Loading product details...
+      </main>
+    );
+  }
+
+  if (!product) {
+    return (
+      <main className="flex min-h-[60vh] flex-col items-center justify-center gap-4 bg-[#020602] px-4 pt-24 text-center text-white">
+        <Package className="h-10 w-10 text-[#a3e635]" />
+        <h1 className="text-xl font-black">{productsError ? 'Product catalog unavailable' : 'Product not found'}</h1>
+        <p className="max-w-md text-sm text-gray-400">
+          {productsError || 'This product may have been removed or is no longer available.'}
+        </p>
+        {productsError && (
+          <button
+            type="button"
+            onClick={() => void refreshProducts()}
+            className="rounded-xl border border-cyan-300/25 bg-cyan-300/[0.08] px-4 py-2.5 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/15"
+          >
+            Retry
+          </button>
+        )}
+        <Link to="/products" className="rounded-xl bg-[#a3e635] px-5 py-3 text-xs font-extrabold text-black">
+          Browse products
+        </Link>
+      </main>
+    );
+  }
 
   const pricingPlans = Array.isArray(product.pricingPlans) && product.pricingPlans.length
     ? product.pricingPlans
     : [{ id: 'standard', duration: 'Standard', pricePKR: product.pricePKR, priceUSD: product.priceUSD }];
   const selectedPlanId = planSelection?.productId === product.id ? planSelection.planId : null;
   const selectedPlan = pricingPlans.find((plan) => plan.id === selectedPlanId) || pricingPlans[0];
+  const activeSubscription = myPurchases.find((item) => {
+    if (item.productId !== product.id || item.status?.toUpperCase() !== 'APPROVED') return false;
+    if (!item.expiresAt) return true;
+    return new Date(item.expiresAt).getTime() > currentTime;
+  });
+
+  const completePurchase = async () => {
+    if (paymentMethod === 'qr' && !paymentProof) {
+      setCheckoutError('Choose a screenshot or PDF to continue the QR demo checkout.');
+      return;
+    }
+
+    setCheckoutError('');
+    setIsProcessing(true);
+    try {
+      const body = new FormData();
+      body.append('productId', product.id);
+      body.append('duration', selectedPlan.duration);
+      body.append('paymentMethod', paymentMethod);
+      if (paymentMethod === 'qr' && paymentProof) body.append('paymentProof', paymentProof);
+
+      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/checkout`, {
+        method: 'POST',
+        credentials: 'include',
+        body
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.purchase) {
+        throw new Error(result.message || 'Product subscription could not be saved.');
+      }
+
+      setPurchase({
+        ...result.purchase,
+        emailDelivery: result.emailDelivery,
+        warnings: result.warnings
+      });
+      setMyPurchases((current) => [
+        result.purchase,
+        ...current.filter((item) => item.id !== result.purchase.id)
+      ]);
+      setIsSuccess(true);
+    } catch (error) {
+      setCheckoutError(error.message || 'Product subscription could not be saved.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
   const handlePurchaseSubmit = (e) => {
     e.preventDefault();
-    if (paymentMethod === 'qr' && !paymentProof) return;
-    setIsProcessing(true);
-    window.setTimeout(() => {
-      setIsProcessing(false);
-      setIsSuccess(true);
-    }, 1200);
+    void completePurchase();
   };
 
   const openPurchaseModal = () => {
     setIsSuccess(false);
     setIsProofStep(false);
     setPaymentProof(null);
+    setCheckoutError('');
+    setPurchase(null);
     setPaymentMethod('card');
     setIsPurchaseModalOpen(true);
   };
@@ -153,7 +270,7 @@ const ProductDetail = () => {
             </div>
 
             {/* Technical Specs Grid */}
-            <div className="space-y-4">
+            {product.specs?.length > 0 && <div className="space-y-4">
               <h3 className="text-base font-extrabold text-white flex items-center gap-2">
                 <Cpu className="w-5 h-5 text-[#a3e635]" />
                 Technical Specifications
@@ -162,12 +279,12 @@ const ProductDetail = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {product.specs.map((spec, idx) => (
                   <div key={idx} className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center justify-between">
-                    <span className="text-xs text-gray-400 font-bold">{spec.label}</span>
-                    <span className="text-xs font-black text-white">{spec.value}</span>
+                    <span className="text-xs text-gray-400 font-bold">{spec.label || 'Specification'}</span>
+                    <span className="text-xs font-black text-white">{spec.value || ''}</span>
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* Features Checklist */}
             <div className="space-y-4">
@@ -228,13 +345,43 @@ const ProductDetail = () => {
                 <div className="text-2xl font-black text-[#a3e635]">{selectedPlan.pricePKR} <span className="text-xs text-gray-400">({selectedPlan.priceUSD})</span></div>
               </div>
 
-              <button
-                onClick={openPurchaseModal}
-                className="w-full sm:w-auto px-10 py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:scale-105 cursor-pointer"
-              >
-                <span>Subscribe / Purchase Now</span>
-                <ArrowRight className="w-4 h-4 stroke-[3]" />
-              </button>
+              {purchasesLoading ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-8 py-4 text-xs font-bold text-gray-400 sm:w-auto"
+                >
+                  Checking subscription...
+                </button>
+              ) : purchasesError ? (
+                <div className="flex w-full flex-col items-start gap-2 sm:w-auto">
+                  <p role="alert" className="max-w-sm text-xs text-rose-200">{purchasesError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setPurchasesRetryKey((current) => current + 1)}
+                    className="text-xs font-bold text-cyan-200 underline underline-offset-2"
+                  >
+                    Retry subscription check
+                  </button>
+                </div>
+              ) : activeSubscription ? (
+                <Link
+                  to="/dashboard/products"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.08] px-8 py-4 text-xs font-extrabold text-cyan-100 transition hover:bg-cyan-300/15 sm:w-auto"
+                >
+                  <Package className="h-4 w-4" />
+                  <span>View subscription</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              ) : (
+                <button
+                  onClick={openPurchaseModal}
+                  className="w-full rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] px-10 py-4 text-xs font-extrabold text-black shadow-[0_0_30px_rgba(163,230,53,0.4)] transition-all hover:scale-105 hover:from-[#bef264] hover:to-[#a3e635] sm:w-auto sm:text-sm"
+                >
+                  <span>Subscribe / Purchase Now</span>
+                  <ArrowRight className="ml-2 inline h-4 w-4 stroke-[3]" />
+                </button>
+              )}
             </div>
 
           </div>
@@ -257,34 +404,50 @@ const ProductDetail = () => {
               <button
                 type="button"
                 onClick={() => setIsPurchaseModalOpen(false)}
+                disabled={isProcessing}
                 aria-label="Close checkout"
-                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer"
+                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer disabled:cursor-wait disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {checkoutError && (
+              <p role="alert" className="rounded-xl border border-rose-300/25 bg-rose-300/[0.07] p-3 text-xs leading-relaxed text-rose-100">
+                {checkoutError}
+              </p>
+            )}
+
             {isSuccess ? (
               <div className="py-6 text-center space-y-3">
                 <CheckCircle2 className="w-12 h-12 text-[#a3e635] mx-auto" />
-                <h4 className="text-xl font-black text-white">Demo checkout complete</h4>
+                <h4 className="text-xl font-black text-white">Demo subscription activated</h4>
                 <p className="text-xs leading-relaxed text-gray-300">
-                  This website currently has no payment gateway connected. No card was charged, and the payment proof was not sent or saved.
+                  Your product subscription is active. No real payment was processed or charged.
                 </p>
-                <button
-                  type="button"
+                {purchase?.id && <p className="text-[11px] text-gray-400">Order reference: <span className="font-mono text-gray-200">{purchase.id}</span></p>}
+                <p className="text-xs text-gray-300">
+                  {purchase?.receiptSentAt || purchase?.emailDelivery?.customer
+                    ? 'Your confirmation email has been sent.'
+                    : 'Your order was saved, but the confirmation email could not be sent.'}
+                </p>
+                {purchase?.warnings?.length > 0 && (
+                  <p className="text-[11px] leading-relaxed text-amber-200">{purchase.warnings.join(' ')}</p>
+                )}
+                <Link
+                  to="/dashboard/products"
                   onClick={() => setIsPurchaseModalOpen(false)}
                   className="mt-2 rounded-xl bg-[#a3e635] px-5 py-3 text-xs font-extrabold text-black hover:bg-[#84cc16]"
                 >
-                  Close
-                </button>
+                  View my subscriptions
+                </Link>
               </div>
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { id: 'card', label: 'Credit / Debit Card', Icon: CreditCard },
-                    { id: 'qr', label: 'Scan QR Code', Icon: QrCode }
+                    { id: 'card', label: 'Card (Demo)', Icon: CreditCard },
+                    { id: 'qr', label: 'QR (Demo)', Icon: QrCode }
                   ].map(({ id: method, label, Icon }) => (
                     <button
                       key={method}
@@ -293,6 +456,7 @@ const ProductDetail = () => {
                         setPaymentMethod(method);
                         setIsProofStep(false);
                         setPaymentProof(null);
+                        setCheckoutError('');
                       }}
                       className={`flex items-center justify-center gap-2 rounded-2xl border p-3.5 text-xs font-black transition ${
                         paymentMethod === method
@@ -309,47 +473,57 @@ const ProductDetail = () => {
                   <div className="space-y-4">
                     <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-4 text-xs leading-relaxed text-amber-100">
                       <Lock className="mr-2 inline h-4 w-4 align-text-bottom" />
-                      Card payment is unavailable because this site has no payment processor connected. For your security, this page will not collect card details. Use a verified payment option once configured.
+                      No card payment is processed because this site has no payment processor connected. This option only records a demo subscription and never collects card details.
                     </p>
                     <div className="rounded-xl border border-white/10 bg-black/20 p-4 text-xs text-gray-300">
-                      Amount due: <span className="font-extrabold text-[#a3e635]">{selectedPlan.pricePKR}</span>
+                      Demo plan amount: <span className="font-extrabold text-[#a3e635]">{selectedPlan.pricePKR}</span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => void completePurchase()}
+                      disabled={isProcessing}
+                      className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16] disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {isProcessing ? 'Saving subscription...' : 'Activate demo subscription'}
+                    </button>
                   </div>
                 ) : isProofStep ? (
                   <form onSubmit={handlePurchaseSubmit} className="space-y-4">
                     <div className="space-y-1 text-center">
-                      <h4 className="text-sm font-extrabold text-white">Upload Payment Proof</h4>
-                      <p className="text-xs text-gray-400">Attach a screenshot or bank payment slip.</p>
+                      <h4 className="text-sm font-extrabold text-white">Upload Demo QR Proof</h4>
+                      <p className="text-xs text-gray-400">Attach an image or PDF to complete this demo flow. No real transfer is required.</p>
                     </div>
                     <label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#a3e635]/40 bg-[#081806] p-5 hover:border-[#a3e635]">
                       <Upload className="h-6 w-6 text-[#a3e635]" />
                       <span className="text-xs font-bold text-gray-200">{paymentProof?.name || 'Choose screenshot or payment slip'}</span>
                       <span className="text-[10px] text-gray-400">Image or PDF</span>
-                      <input type="file" required accept="image/*,.pdf" onChange={(event) => setPaymentProof(event.target.files?.[0] || null)} className="sr-only" />
+                      <input
+                        type="file"
+                        required
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={(event) => {
+                          setPaymentProof(event.target.files?.[0] || null);
+                          setCheckoutError('');
+                        }}
+                        className="sr-only"
+                      />
                     </label>
                     <button type="submit" disabled={isProcessing || !paymentProof} className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16] disabled:opacity-60">
-                      {isProcessing ? 'Continuing...' : 'Continue demo checkout'}
+                      {isProcessing ? 'Saving subscription...' : 'Activate demo subscription'}
                     </button>
                   </form>
                 ) : (
                   <div className="space-y-4 text-center">
                     <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-left text-[11px] leading-relaxed text-amber-100">
-                      QR transfer is a demo preview only. Verify payment details with the business before sending money; this form does not submit proof.
+                      Demo mode only — no real payment or bank transfer is processed. Do not send money using any demo payment information.
                     </p>
-                    <div className="inline-block rounded-2xl border border-[#a3e635] bg-white p-4">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=Investrade_Product_${product.id}_${selectedPlan.id}_${encodeURIComponent(selectedPlan.pricePKR)}`}
-                        alt="Demo payment QR code"
-                        className="mx-auto h-44 w-44 object-contain"
-                      />
+                    <div className="mx-auto flex h-36 w-36 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#a3e635]/40 bg-[#081806]">
+                      <QrCode className="h-12 w-12 text-[#a3e635]" />
+                      <span className="rounded-full bg-amber-300/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-amber-200">Demo only</span>
                     </div>
-                    <div className="space-y-1 text-xs text-gray-300">
-                      <p className="font-extrabold text-white">Demo transfer preview</p>
-                      <p className="text-[11px] text-gray-400">Title: Investrade Financial Services | Meezan Bank</p>
-                      <p className="font-mono text-xs font-black text-[#a3e635]">Account: 0102030405060708</p>
-                    </div>
-                    <button type="button" onClick={() => setIsProofStep(true)} className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16]">
-                      I Have Completed The Transfer
+                    <p className="text-xs text-gray-400">This option records a demo QR selection and sample proof only.</p>
+                    <button type="button" onClick={() => { setIsProofStep(true); setCheckoutError(''); }} className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16]">
+                      Continue demo checkout
                     </button>
                   </div>
                 )}

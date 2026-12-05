@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import dummyData from '../assets/dummyData.json';
-import { scanTradingView } from '../utils/tradingViewScanner.js';
-import axios from "axios";
+import { API_BASE_URL } from '../config/api.js';
+import { useAuth } from './authContext.js';
 
 
 const AppContext = createContext(null);
@@ -14,6 +14,82 @@ const AGREEMENT_PDF_DATABASE = 'investrade-account-management';
 const AGREEMENT_PDF_STORE = 'documents';
 const AGREEMENT_PDF_ID = 'agreement-form';
 const MAX_AGREEMENT_PDF_SIZE = 20 * 1024 * 1024;
+
+const normalizeProductRecord = (product) => ({
+  ...product,
+  id: product.id || product._id,
+  isActive: product.isActive !== false,
+  pricingPlans: (Array.isArray(product.pricingPlans) ? product.pricingPlans : []).map((plan, index) => ({
+    ...plan,
+    id: plan.id || `${product.id || product._id}-plan-${index}`
+  })),
+  features: Array.isArray(product.features) ? product.features : [],
+  specs: (Array.isArray(product.specs) ? product.specs : []).map((spec) => {
+    if (typeof spec !== 'string') return spec;
+    const separator = spec.indexOf(':');
+    return separator === -1
+      ? { label: 'Specification', value: spec }
+      : { label: spec.slice(0, separator).trim(), value: spec.slice(separator + 1).trim() };
+  })
+});
+
+const normalizeCourseEnrollment = (enrollment) => ({
+  ...enrollment,
+  id: enrollment.id || enrollment._id,
+  courseId: enrollment.courseId?.toString?.() || enrollment.courseId,
+  title: enrollment.courseTitle || '',
+  category: enrollment.courseCategory || '',
+  level: enrollment.courseLevel || '',
+  thumbnail: enrollment.courseThumbnail || '',
+  instructor: enrollment.instructorName || '',
+  progressPercentage: Number(enrollment.progressPercentage) || 0,
+  completedModules: Number(enrollment.completedModules) || 0,
+  totalModules: Number(enrollment.totalModules) || 0
+});
+
+const normalizeVipSubscription = (subscription) => {
+  if (subscription.expiryDate && Number.isFinite(new Date(subscription.expiryDate).getTime())) {
+    return subscription;
+  }
+
+  const duration = String(subscription.plan || '').trim().toLowerCase();
+  const match = duration.match(/\b(\d+|one|a|an)[\s-]*(years?|yrs?|months?|mos?|weeks?|wks?|days?)\b/);
+  if (!match) return subscription;
+
+  let quantity = ['one', 'a', 'an'].includes(match[1]) ? 1 : Number(match[1]);
+  const startsAt = new Date(subscription.startDate || subscription.paymentConfirmedAt || subscription.createdAt || '');
+  if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isFinite(startsAt.getTime())) {
+    return subscription;
+  }
+
+  let unit = match[2];
+  if (/^years?$|^yrs?$/.test(unit)) {
+    unit = 'months';
+    quantity *= 12;
+  }
+
+  if (/^mos?$|^months?$/.test(unit)) {
+    const originalDay = startsAt.getUTCDate();
+    startsAt.setUTCDate(1);
+    startsAt.setUTCMonth(startsAt.getUTCMonth() + quantity);
+    const lastDayOfTargetMonth = new Date(Date.UTC(
+      startsAt.getUTCFullYear(),
+      startsAt.getUTCMonth() + 1,
+      0
+    )).getUTCDate();
+    startsAt.setUTCDate(Math.min(originalDay, lastDayOfTargetMonth));
+  } else if (/^wks?$|^weeks?$/.test(unit)) {
+    startsAt.setUTCDate(startsAt.getUTCDate() + quantity * 7);
+  } else if (/^days?$/.test(unit)) {
+    startsAt.setUTCDate(startsAt.getUTCDate() + quantity);
+  } else {
+    return subscription;
+  }
+
+  return Number.isFinite(startsAt.getTime())
+    ? { ...subscription, expiryDate: startsAt.toISOString() }
+    : subscription;
+};
 
 const openAgreementPdfDatabase = () => new Promise((resolve, reject) => {
   if (!window.indexedDB) {
@@ -269,93 +345,33 @@ const loadAccountRequests = () => {
   return [...requestsById.values()];
 };
 
-const parseSignalPrice = (value) => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  const parsed = Number(String(value || '').replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, ''));
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-const getLiveTradingSymbol = (value, marketId = 'forex') => {
-  const pair = String(value || '').trim();
-  if (!pair) return '';
-  if (pair.includes(':')) return pair.toUpperCase();
-
-  const normalized = pair.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (/^(XAU|GOLD)/.test(normalized)) return 'OANDA:XAUUSD';
-  if (/^(XAG|SILVER)/.test(normalized)) return 'OANDA:XAGUSD';
-  if (/^(BTC|BITCOIN)/.test(normalized)) return 'BITSTAMP:BTCUSD';
-  if (/^(ETH|ETHEREUM)/.test(normalized)) return 'BITSTAMP:ETHUSD';
-  if (/^USTEC/.test(normalized)) return 'TVC:USTEC';
-  if (/^NASDAQ/.test(normalized) && normalized.length > 6) return 'TVC:NDQ';
-  if (marketId === 'psx') return `PSX:${normalized}`;
-  if (/^[A-Z]{6}$/.test(normalized)) return `FX:${normalized}`;
-  return '';
-};
-
-const evaluateLiveSignal = (signal, currentPrice) => {
-  const status = String(signal.status || '').toUpperCase();
-  if (['CLOSED', 'SL HIT', 'ALL TP HIT'].includes(status)) return signal;
-
-  const price = parseSignalPrice(currentPrice);
-  const entry = parseSignalPrice(signal.entry);
-  if (price === null || entry === null) return signal;
-
-  const isBuy = String(signal.type || '').toUpperCase().includes('BUY');
-  const entryReached = signal.entryHit === true || (isBuy ? price >= entry : price <= entry);
-
-  if (!entryReached) {
-    if (signal.status === 'PENDING' && signal.entryHit !== false) {
-      return { ...signal, status: 'PENDING', entryHit: false, closed: false };
-    }
-    return signal.status === 'PENDING' ? signal : { ...signal, status: 'PENDING', entryHit: false, closed: false };
-  }
-
-  const sl = parseSignalPrice(signal.sl);
-  if (sl !== null && (isBuy ? price <= sl : price >= sl)) {
-    return { ...signal, status: 'SL HIT', closed: true, entryHit: true, tp1Hit: false, tp2Hit: false, tp3Hit: false };
-  }
-
-  const targets = ['tp1', 'tp2', 'tp3'].filter((key) => parseSignalPrice(signal[key]) !== null);
-  const hitTps = targets.filter((key) => {
-    const target = parseSignalPrice(signal[key]);
-    return isBuy ? price >= target : price <= target;
-  });
-  const storedTps = targets.filter((key) => signal[`${key}Hit`] === true);
-  const mergedTps = [...new Set([...storedTps, ...hitTps])];
-
-  if (targets.length > 0 && targets.every((key) => mergedTps.includes(key))) {
-    return {
-      ...signal,
-      status: 'ALL TP HIT',
-      closed: true,
-      entryHit: true,
-      tp1Hit: mergedTps.includes('tp1'),
-      tp2Hit: mergedTps.includes('tp2'),
-      tp3Hit: mergedTps.includes('tp3')
-    };
-  }
-
-  if (mergedTps.length > 0) {
-    return {
-      ...signal,
-      status: 'TP HIT',
-      closed: false,
-      entryHit: true,
-      tp1Hit: mergedTps.includes('tp1'),
-      tp2Hit: mergedTps.includes('tp2'),
-      tp3Hit: mergedTps.includes('tp3')
-    };
-  }
-
-  if (signal.status !== 'ACTIVE' || signal.entryHit !== true) {
-    return { ...signal, status: 'ACTIVE', entryHit: true, closed: false };
-  }
-  return signal;
-};
-
 export const AppContextProvider = ({ children }) => {
-  const [vipMarkets, setVipMarkets] = useState(dummyData.vipGroupsPage.markets);
-  const [vipSubscriptions, setVipSubscriptions] = useState(dummyData.clientDashboardVipPage.subscriptions);
+  const { user } = useAuth();
+  const [vipMarkets, setVipMarkets] = useState([]);
+  const [vipMarketsLoading, setVipMarketsLoading] = useState(true);
+  const [vipMarketsError, setVipMarketsError] = useState('');
+  const [vipSubscriptionState, setVipSubscriptionState] = useState({
+    userId: null,
+    subscriptions: [],
+    error: ''
+  });
+  const currentUserId = user?._id || null;
+  const hasCurrentVipSubscriptionState = Boolean(currentUserId)
+    && vipSubscriptionState.userId === currentUserId;
+  const vipSubscriptions = hasCurrentVipSubscriptionState ? vipSubscriptionState.subscriptions : [];
+  const vipSubscriptionsLoading = Boolean(currentUserId) && !hasCurrentVipSubscriptionState;
+  const vipSubscriptionsError = hasCurrentVipSubscriptionState ? vipSubscriptionState.error : '';
+  const updateVipSubscriptions = useCallback((update) => {
+    setVipSubscriptionState((current) => {
+      const currentSubscriptions = current.userId === currentUserId ? current.subscriptions : [];
+      const nextSubscriptions = typeof update === 'function' ? update(currentSubscriptions) : update;
+      return {
+        userId: currentUserId,
+        subscriptions: Array.isArray(nextSubscriptions) ? nextSubscriptions.map(normalizeVipSubscription) : [],
+        error: ''
+      };
+    });
+  }, [currentUserId]);
   const [signals, setSignals] = useState(() => {
     try {
       const storedSignals = window.localStorage.getItem(SIGNALS_STORAGE_KEY);
@@ -365,20 +381,335 @@ export const AppContextProvider = ({ children }) => {
       return dummyData.clientDashboardSignalsPage.signals;
     }
   });
-  const signalsRef = useRef(signals);
-  const [academyCourses, setAcademyCourses] = useState(dummyData.academyPage.courses);
-  const [courseEnrollments, setCourseEnrollments] = useState(dummyData.clientDashboardCoursesPage.enrolledCourses);
-  const [products, setProducts] = useState(dummyData.productsPage.products);
+  const [signalsLoading, setSignalsLoading] = useState(true);
+  const [signalsError, setSignalsError] = useState('');
+  const [academyCourses, setAcademyCourses] = useState([]);
+  const [academyCoursesLoading, setAcademyCoursesLoading] = useState(true);
+  const [academyCoursesError, setAcademyCoursesError] = useState('');
+  const [courseEnrollmentState, setCourseEnrollmentState] = useState({
+    userId: null,
+    enrollments: [],
+    loading: false,
+    error: ''
+  });
+  const hasCurrentCourseEnrollmentState = Boolean(currentUserId)
+    && courseEnrollmentState.userId === currentUserId;
+  const courseEnrollments = hasCurrentCourseEnrollmentState ? courseEnrollmentState.enrollments : [];
+  const courseEnrollmentsLoading = Boolean(currentUserId)
+    && (!hasCurrentCourseEnrollmentState || courseEnrollmentState.loading);
+  const courseEnrollmentsError = hasCurrentCourseEnrollmentState ? courseEnrollmentState.error : '';
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
   const [accountRequests, setAccountRequests] = useState(loadAccountRequests);
   const [siteContent, setSiteContent] = useState(loadSiteContent);
+  const [accountOpeningContentLoading, setAccountOpeningContentLoading] = useState(true);
   const [accountManagementPdf, setAccountManagementPdf] = useState(null);
   const [accountManagementPdfLoaded, setAccountManagementPdfLoaded] = useState(false);
   const [accountManagementPdfError, setAccountManagementPdfError] = useState('');
 
   useEffect(() => {
+    let active = true;
+    const loadAccountOpeningContent = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/system-analytics/account-opening`);
+        if (response.status === 204) return;
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.accountOpeningPage) {
+          throw new Error(result.message || 'Account opening content could not be loaded.');
+        }
+
+        const accountOpeningPage = ensureNomineeRelationField(
+          mergeSiteContent(dummyData.accountOpeningPage, result.accountOpeningPage)
+        );
+        if (active) {
+          setSiteContent((current) => ({ ...current, accountOpeningPage }));
+        }
+      } catch (error) {
+        console.error('Unable to load account opening content from the database.', error);
+      } finally {
+        if (active) setAccountOpeningContentLoading(false);
+      }
+    };
+
+    void loadAccountOpeningContent();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(SITE_CONTENT_STORAGE_KEY, JSON.stringify(siteContent));
+  }, [siteContent]);
+
+  const fetchProducts = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/api/products`);
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.products)) {
+      throw new Error(result.message || 'Products could not be loaded.');
+    }
+    return result.products.map(normalizeProductRecord);
+  }, []);
+
+  const fetchAcademyCourses = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/api/courses`);
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.courses)) {
+      throw new Error(result.message || 'Academy courses could not be loaded.');
+    }
+    return result.courses.map((course) => ({
+      ...course,
+      id: course.id || course._id,
+      instructor: {
+        name: course.instructor?.name || '',
+        role: course.instructor?.role || '',
+        avatar: course.instructor?.avatar || ''
+      },
+      comments: Array.isArray(course.comments) ? course.comments : [],
+      modules: Array.isArray(course.modules) ? course.modules : []
+    }));
+  }, []);
+
+  const fetchMyCourseEnrollments = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/api/course-enrollments/me`, {
+      credentials: 'include'
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.enrollments)) {
+      throw new Error(result.message || 'Your Academy enrollments could not be loaded.');
+    }
+    return result.enrollments.map(normalizeCourseEnrollment);
+  }, []);
+
+  const refreshCourseEnrollments = useCallback(async () => {
+    if (!currentUserId) return [];
+    setCourseEnrollmentState((current) => ({
+      userId: currentUserId,
+      enrollments: current.userId === currentUserId ? current.enrollments : [],
+      loading: true,
+      error: ''
+    }));
+    try {
+      const enrollments = await fetchMyCourseEnrollments();
+      setCourseEnrollmentState({
+        userId: currentUserId,
+        enrollments,
+        loading: false,
+        error: ''
+      });
+      return enrollments;
+    } catch (error) {
+      console.error('Unable to load Academy enrollments from the database.', error);
+      setCourseEnrollmentState((current) => ({
+        userId: currentUserId,
+        enrollments: current.userId === currentUserId ? current.enrollments : [],
+        loading: false,
+        error: error.message || 'Your Academy enrollments could not be loaded.'
+      }));
+      return null;
+    }
+  }, [currentUserId, fetchMyCourseEnrollments]);
+
+  useEffect(() => {
+    if (currentUserId) void refreshCourseEnrollments();
+  }, [currentUserId, refreshCourseEnrollments]);
+
+  const refreshAcademyCourses = useCallback(async () => {
+    setAcademyCoursesLoading(true);
+    setAcademyCoursesError('');
+    try {
+      const courses = await fetchAcademyCourses();
+      setAcademyCourses(courses);
+      return courses;
+    } catch (error) {
+      console.error('Unable to load Academy courses from the database.', error);
+      setAcademyCoursesError(error.message || 'Academy courses could not be loaded.');
+      return null;
+    } finally {
+      setAcademyCoursesLoading(false);
+    }
+  }, [fetchAcademyCourses]);
+
+  useEffect(() => {
+    let active = true;
+    const loadAcademyCourses = async () => {
+      try {
+        const courses = await fetchAcademyCourses();
+        if (active) {
+          setAcademyCourses(courses);
+          setAcademyCoursesError('');
+        }
+      } catch (error) {
+        console.error('Unable to load Academy courses from the database.', error);
+        if (active) setAcademyCoursesError(error.message || 'Academy courses could not be loaded.');
+      } finally {
+        if (active) setAcademyCoursesLoading(false);
+      }
+    };
+    void loadAcademyCourses();
+    return () => {
+      active = false;
+    };
+  }, [fetchAcademyCourses]);
+
+  const refreshProducts = useCallback(async () => {
+    setProductsLoading(true);
+    setProductsError('');
+    try {
+      const nextProducts = await fetchProducts();
+      setProducts(nextProducts);
+      return nextProducts;
+    } catch (error) {
+      console.error('Unable to load products from the database.', error);
+      setProductsError(error.message || 'Products could not be loaded.');
+      return null;
+    } finally {
+      setProductsLoading(false);
+    }
+  }, [fetchProducts]);
+
+  useEffect(() => {
+    let active = true;
+    const loadProducts = async () => {
+      try {
+        const nextProducts = await fetchProducts();
+        if (active) {
+          setProducts(nextProducts);
+          setProductsError('');
+        }
+      } catch (error) {
+        console.error('Unable to load products from the database.', error);
+        if (active) setProductsError(error.message || 'Products could not be loaded.');
+      } finally {
+        if (active) setProductsLoading(false);
+      }
+    };
+    void loadProducts();
+    return () => {
+      active = false;
+    };
+  }, [fetchProducts]);
+
+  const fetchVipMarkets = useCallback(async () => {
+    const response = await fetch(`${API_BASE_URL}/api/products/vip-groups`);
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.groups)) {
+      throw new Error(result.message || 'VIP groups could not be loaded.');
+    }
+    return result.groups;
+  }, []);
+
+  const refreshVipMarkets = useCallback(async () => {
+    setVipMarketsLoading(true);
+    setVipMarketsError('');
+    try {
+      const groups = await fetchVipMarkets();
+      setVipMarkets(groups);
+      return groups;
+    } catch (error) {
+      console.error('Unable to load VIP groups.', error);
+      setVipMarketsError(error.message || 'VIP groups could not be loaded.');
+      return null;
+    } finally {
+      setVipMarketsLoading(false);
+    }
+  }, [fetchVipMarkets]);
+
+  useEffect(() => {
+    let active = true;
+    const loadVipMarkets = async () => {
+      try {
+        const groups = await fetchVipMarkets();
+        if (active) {
+          setVipMarkets(groups);
+          setVipMarketsError('');
+        }
+      } catch (error) {
+        console.error('Unable to load VIP groups.', error);
+        if (active) setVipMarketsError(error.message || 'VIP groups could not be loaded.');
+      } finally {
+        if (active) setVipMarketsLoading(false);
+      }
+    };
+    void loadVipMarkets();
+    return () => {
+      active = false;
+    };
+  }, [fetchVipMarkets]);
+
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+
+    let active = true;
+    const loadVipSubscriptions = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions/me`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.subscriptions)) {
+          throw new Error(result.message || 'VIP subscriptions could not be loaded.');
+        }
+        if (active) {
+          setVipSubscriptionState({
+            userId: currentUserId,
+            subscriptions: result.subscriptions.map(normalizeVipSubscription),
+            error: ''
+          });
+        }
+      } catch (error) {
+        console.error('Unable to load VIP subscriptions.', error);
+        if (active) {
+          setVipSubscriptionState({
+            userId: currentUserId,
+            subscriptions: [],
+            error: error.message || 'VIP subscriptions could not be loaded.'
+          });
+        }
+      }
+    };
+    void loadVipSubscriptions();
+    return () => {
+      active = false;
+    };
+  }, [currentUserId]);
+
+  useEffect(() => {
     window.localStorage.setItem(SIGNALS_STORAGE_KEY, JSON.stringify(signals));
-    signalsRef.current = signals;
   }, [signals]);
+
+  useEffect(() => {
+    let active = true;
+    let requestInFlight = false;
+    const refreshSignals = async () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/signals`);
+        const result = await response.json();
+        if (!response.ok || !result?.success || !Array.isArray(result.signals)) {
+          throw new Error(result?.message || 'Live signals could not be loaded.');
+        }
+        if (active) {
+          setSignals(result.signals);
+          setSignalsError('');
+        }
+      } catch (error) {
+        console.error('Unable to refresh live signals from the server.', error);
+        if (active) setSignalsError(error.message || 'Live signals could not be loaded.');
+      } finally {
+        requestInFlight = false;
+        if (active) setSignalsLoading(false);
+      }
+    };
+
+    void refreshSignals();
+    const intervalId = window.setInterval(refreshSignals, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   useEffect(() => {
     const syncSignalsFromStorage = (event) => {
@@ -396,75 +727,39 @@ export const AppContextProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    let isActive = true;
-
-    const refreshLiveSignals = async () => {
-      const liveSignals = signalsRef.current.filter((signal) =>
-        !['CLOSED', 'SL HIT', 'ALL TP HIT'].includes(String(signal.status || '').toUpperCase()) &&
-        getLiveTradingSymbol(signal.pair, signal.marketId)
-      );
-      if (liveSignals.length === 0) return;
-
-      await Promise.all(liveSignals.map(async (signal) => {
-        const symbol = getLiveTradingSymbol(signal.pair, signal.marketId);
-        const market = signal.marketId === 'psx'
-          ? 'pakistan'
-          : symbol.startsWith('FX:') || symbol.startsWith('OANDA:')
-            ? symbol.startsWith('OANDA:')
-              ? 'cfd'
-              : 'forex'
-            : symbol.startsWith('BITSTAMP:') || symbol.startsWith('BINANCE:')
-              ? 'crypto'
-              : 'america';
-
-        try {
-          const response = await scanTradingView(market, {
-            symbols: { tickers: [symbol], query: { types: [] } },
-            columns: ['close']
-          }, {
-            cacheMs: 20_000
-          });
-          if (!response.ok) return;
-
-          const data = response.data;
-          const row = data?.data?.[0]?.d;
-          const price = parseSignalPrice(row?.[0]);
-          if (!isActive || price === null) return;
-
-          setSignals((currentSignals) =>
-            currentSignals.map((currentSignal) =>
-              currentSignal.id === signal.id
-                ? evaluateLiveSignal(currentSignal, price)
-                : currentSignal
-            )
-          );
-        } catch (error) {
-          console.error(`Unable to refresh live price for ${signal.pair}.`, error);
-        }
-      }));
-    };
-
-    refreshLiveSignals();
-    const intervalId = window.setInterval(refreshLiveSignals, 60000);
-    return () => {
-      isActive = false;
-      window.clearInterval(intervalId);
-    };
-  }, []);
-
-  useEffect(() => {
     let isMounted = true;
-    readAgreementPdf()
-      .then((document) => {
-        if (isMounted) setAccountManagementPdf(document);
-      })
-      .catch((error) => {
+    const loadAgreementPdf = async () => {
+      try {
+        const document = await readAgreementPdf();
+        if (document) {
+          if (isMounted) setAccountManagementPdf(document);
+          return;
+        }
+
+        const response = await fetch(`${API_BASE_URL}/api/account-management/agreement-form`);
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.message || 'The standard agreement PDF could not be loaded.');
+        }
+        const file = await response.blob();
+        if (isMounted) {
+          setAccountManagementPdf({
+            id: AGREEMENT_PDF_ID,
+            name: 'forex-account-management-agreement.pdf',
+            file,
+            size: file.size,
+            updatedAt: new Date().toISOString()
+          });
+        }
+      } catch (error) {
         console.error('Unable to load account management agreement PDF.', error);
         if (isMounted) setAccountManagementPdfError(error.message);
-      })
-      .finally(() => {
+      } finally {
         if (isMounted) setAccountManagementPdfLoaded(true);
-      });
+      }
+    };
+
+    void loadAgreementPdf();
     return () => {
       isMounted = false;
     };
@@ -526,6 +821,43 @@ export const AppContextProvider = ({ children }) => {
     setSiteContent(nextContent);
   };
 
+  const saveAccountOpeningPage = async (accountOpeningPage) => {
+    const sendRequest = async (method) => {
+      const response = await fetch(`${API_BASE_URL}/api/system-analytics/account-opening`, {
+        method,
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountOpeningPage })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.accountOpeningPage) {
+        throw Object.assign(new Error(result.message || 'Account opening content could not be saved.'), {
+          status: response.status
+        });
+      }
+      return result.accountOpeningPage;
+    };
+
+    let savedPage;
+    try {
+      savedPage = await sendRequest('PUT');
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      try {
+        savedPage = await sendRequest('POST');
+      } catch (createError) {
+        if (createError.status !== 409) throw createError;
+        savedPage = await sendRequest('PUT');
+      }
+    }
+
+    const mergedPage = ensureNomineeRelationField(
+      mergeSiteContent(dummyData.accountOpeningPage, savedPage)
+    );
+    setSiteContent((current) => ({ ...current, accountOpeningPage: mergedPage }));
+    return mergedPage;
+  };
+
   const saveAccountManagementPdf = async (file) => {
     await validateAgreementPdf(file);
     const document = {
@@ -571,7 +903,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipSubscriptions, setVipSubscriptions, signals, setSignals, academyCourses, setAcademyCourses, courseEnrollments, setCourseEnrollments, products, setProducts, accountRequests, addAccountRequest, updateAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, accountOpeningContentLoading, saveAccountOpeningPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
       {children}
     </AppContext.Provider>
   );

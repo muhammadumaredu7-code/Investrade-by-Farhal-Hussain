@@ -25,6 +25,9 @@ import Reviews from './components/client/Reviews.jsx';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import Footer from './components/client/Footer.jsx';
 import AdminWorkspace from './pages/admin/AdminWorkspace.jsx';
+import Login from './pages/Login.jsx';
+import SignUp from './pages/SignUp.jsx';
+import { useAuth } from './context/authContext.js';
 
 const ClientLayout = () => (
   <>
@@ -34,12 +37,23 @@ const ClientLayout = () => (
   </>
 );
 
+const RequireAuth = ({ children }) => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return null;
+  return user ? children : <Navigate to="/login" replace />;
+};
+
 const App = () => {
   return (
     <div>
       <Toaster />
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/sign-in" element={<Navigate to="/login" replace />} />
+        <Route path="/signup" element={<SignUp />} />
+        <Route path="/sign-up" element={<Navigate to="/signup" replace />} />
+        <Route path="/verify-code" element={<VerifyCode />} />
         <Route element={<ClientLayout />}>
           <Route path="/home" element={<Home />} />
           <Route path="/about" element={<About />} />
@@ -57,16 +71,17 @@ const App = () => {
           <Route path="/blogs" element={<MainBlog />} />
           <Route path="/reviews" element={<Reviews />} />
         </Route>
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/dashboard/vip-groups" element={<ClientVipGroups />} />
-        <Route path="/dashboard/courses" element={<ClientCourses />} />
-        <Route path="/dashboard/signals" element={<ClientSignals />} />
-        <Route path="/dashboard/products" element={<ClientSubscribedProducts />} />
-        <Route path="/edit-profile" element={<EditProfile />} />
+        <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+        <Route path="/dashboard/:userId" element={<RequireAuth><Dashboard /></RequireAuth>} />
+        <Route path="/dashboard/vip-groups" element={<RequireAuth><ClientVipGroups /></RequireAuth>} />
+        <Route path="/dashboard/courses" element={<RequireAuth><ClientCourses /></RequireAuth>} />
+        <Route path="/dashboard/signals" element={<RequireAuth><ClientSignals /></RequireAuth>} />
+        <Route path="/dashboard/products" element={<RequireAuth><ClientSubscribedProducts /></RequireAuth>} />
+        <Route path="/edit-profile" element={<RequireAuth><EditProfile /></RequireAuth>} />
         <Route path="/dashboard/edit-profile" element={<Navigate to="/edit-profile" replace />} />
         <Route path="/admin/settings" element={<Navigate to="/edit-profile" replace />} />
-        <Route path="/dashboard/verify-code" element={<VerifyCode />} />
-        <Route path="/admin/*" element={<AdminWorkspace />} />
+        <Route path="/dashboard/verify-code" element={<RequireAuth><VerifyCode /></RequireAuth>} />
+        <Route path="/admin/*" element={<RequireAuth><AdminWorkspace /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

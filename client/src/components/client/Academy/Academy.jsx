@@ -10,9 +10,36 @@ import {
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
 
+const InstructorAvatar = ({ src, name }) => {
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [hasError, setHasError] = useState(false);
+  const initial = name?.trim().charAt(0).toUpperCase() || '?';
+
+  return (
+    <span aria-hidden="true" className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#a3e635]/30 bg-[#a3e635]/10 text-[10px] font-bold text-[#a3e635]">
+      {(!src || hasError || !isLoaded) && <span>{initial}</span>}
+      {src && !hasError && (
+        <img
+          src={src}
+          alt=""
+          decoding="async"
+          onLoad={() => setIsLoaded(true)}
+          onError={() => setHasError(true)}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
+        />
+      )}
+    </span>
+  );
+};
+
 const Academy = () => {
   const data = dummyData.academyPage;
-  const { academyCourses } = useAppContext();
+  const {
+    academyCourses,
+    academyCoursesLoading,
+    academyCoursesError,
+    refreshAcademyCourses
+  } = useAppContext();
   const [activeCategory, setActiveCategory] = useState('All');
 
   useEffect(() => {
@@ -21,7 +48,7 @@ const Academy = () => {
 
   if (!data) return null;
 
-  const categories = ['All', 'Forex', 'PSX Stocks', 'Algorithmic AI'];
+  const categories = ['All', ...new Set(academyCourses.map((course) => course.category).filter(Boolean))];
 
   const filteredCourses = activeCategory === 'All'
     ? academyCourses
@@ -58,9 +85,9 @@ const Academy = () => {
 
           {/* ---------------- 2. CATEGORY FILTERS ---------------- */}
           <div className="flex items-center justify-center gap-2 flex-wrap">
-            {categories.map((cat, idx) => (
+            {categories.map((cat) => (
               <button
-                key={idx}
+                key={cat}
                 onClick={() => setActiveCategory(cat)}
                 className={`px-5 py-2.5 rounded-2xl text-xs font-extrabold transition-all duration-300 cursor-pointer ${
                   activeCategory === cat
@@ -73,7 +100,34 @@ const Academy = () => {
             ))}
           </div>
 
+          {academyCoursesLoading && (
+            <section role="status" className="rounded-2xl border border-[#a3e635]/20 bg-[#040e04]/80 px-5 py-12 text-center text-sm text-gray-400">
+              Loading Academy courses…
+            </section>
+          )}
+          {academyCoursesError && (
+            <section role="alert" className="rounded-2xl border border-rose-300/20 bg-rose-400/[0.05] px-5 py-8 text-center">
+              <p className="text-sm text-rose-200">{academyCoursesError}</p>
+              <button type="button" onClick={() => void refreshAcademyCourses()} className="mt-4 min-h-10 rounded-xl border border-rose-200/20 px-4 text-xs font-bold text-rose-100 transition-colors hover:bg-rose-300/10">
+                Retry loading courses
+              </button>
+            </section>
+          )}
+          {!academyCoursesLoading && !academyCoursesError && academyCourses.length === 0 && (
+            <section className="rounded-2xl border border-dashed border-[#a3e635]/20 px-5 py-12 text-center">
+              <h2 className="text-lg font-bold text-white">Courses are coming soon</h2>
+              <p className="mt-2 text-sm text-gray-400">New Academy courses will appear here once they are published.</p>
+            </section>
+          )}
+          {!academyCoursesLoading && !academyCoursesError && academyCourses.length > 0 && filteredCourses.length === 0 && (
+            <section className="rounded-2xl border border-dashed border-[#a3e635]/20 px-5 py-12 text-center">
+              <h2 className="text-lg font-bold text-white">No courses in this category</h2>
+              <p className="mt-2 text-sm text-gray-400">Choose another category to explore the Academy catalog.</p>
+            </section>
+          )}
+
           {/* ---------------- 3. COURSES CATALOG GRID ---------------- */}
+          {!academyCoursesLoading && !academyCoursesError && filteredCourses.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {filteredCourses.map((course) => (
               <Link
@@ -84,11 +138,13 @@ const Academy = () => {
                 <div>
                   {/* Thumbnail Image */}
                   <div className="h-52 w-full overflow-hidden relative">
-                    <img
-                      src={course.thumbnail}
-                      alt={course.title}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                    />
+                    {course.thumbnail ? (
+                      <img
+                        src={course.thumbnail}
+                        alt={course.title}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                      />
+                    ) : <div className="h-full w-full bg-gradient-to-br from-[#0a1c07] to-[#13270a]" aria-hidden="true" />}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-transparent to-transparent opacity-80"></div>
 
                     <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#a3e635] text-[10px] font-extrabold border border-[#a3e635]/30">
@@ -124,10 +180,10 @@ const Academy = () => {
                 {/* Footer Bar */}
                 <div className="px-6 py-4 border-t border-[#a3e635]/15 bg-[#020802]/80 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <img
+                    <InstructorAvatar
+                      key={`${course.id}-${course.instructor.avatar}`}
                       src={course.instructor.avatar}
-                      alt={course.instructor.name}
-                      className="w-7 h-7 rounded-lg object-cover border border-[#a3e635]/30"
+                      name={course.instructor.name}
                     />
                     <span className="font-bold text-gray-300 text-xs truncate max-w-[100px]">
                       {course.instructor.name}
@@ -142,6 +198,7 @@ const Academy = () => {
               </Link>
             ))}
           </div>
+          )}
 
         </div>
       </main>

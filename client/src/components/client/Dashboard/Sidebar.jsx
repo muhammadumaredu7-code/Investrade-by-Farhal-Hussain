@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { useClerk } from '@clerk/react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../../../assets/logo2.png';
+import { useAuth } from '../../../context/authContext.js';
+import toast from 'react-hot-toast';
 import {
   LayoutDashboard,
   Crown,
@@ -23,17 +24,41 @@ import dummyData from '../../../assets/dummyData.json';
 
 const ClientSidebar = () => {
   const location = useLocation();
-  const { signOut } = useClerk();
+  const navigate = useNavigate();
+  const { user: currentUser, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [profileImageFailed, setProfileImageFailed] = useState(false);
   const sidebarData = dummyData.dashboardSidebar;
 
   if (!sidebarData) return null;
 
-  const { user, navigation, logoutLabel } = sidebarData;
+  const { navigation, logoutLabel } = sidebarData;
+  const userId = currentUser?._id || currentUser?.id;
+  const dashboardPath = userId
+    ? `/dashboard/${encodeURIComponent(userId)}`
+    : '/dashboard';
+  const displayName = currentUser?.name || currentUser?.email || 'Investrade member';
+  const initials = displayName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+  const roleLabel = currentUser?.role === 'admin'
+    ? 'Administrator'
+    : currentUser?.role === 'vip_client'
+      ? 'VIP Client'
+      : 'Client Account';
 
   const handleLogout = async () => {
-    await signOut({ redirectUrl: '/home' });
+    try {
+      await signOut();
+      navigate('/home');
+    } catch (error) {
+      toast.error(error.message || 'Could not sign out. Please try again.');
+    }
   };
 
   // Icon Mapping Helper
@@ -135,39 +160,55 @@ const ClientSidebar = () => {
             )}
           </Link>
 
-          {/* ---------------- 2. USER PROFILE ICON & CARD (FROM JSON) ---------------- */}
-          <div className="group relative flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-black/45 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_8px_28px_rgba(0,0,0,0.3)] backdrop-blur-xl transition-all duration-300 hover:border-[#a3e635]/30 hover:bg-black/60 hover:shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
+          {/* ---------------- 2. SIGNED-IN USER PROFILE CARD ---------------- */}
+          <Link
+            to="/edit-profile"
+            onClick={() => setMobileOpen(false)}
+            aria-label={`Edit profile for ${displayName}`}
+            className="group relative flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-black/45 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.035),0_8px_28px_rgba(0,0,0,0.3)] backdrop-blur-xl transition-all duration-300 hover:border-[#a3e635]/30 hover:bg-black/60 hover:shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
+          >
             <div className="relative shrink-0">
-              <img
-                src={user.avatar}
-                alt={user.name}
-                className="h-11 w-11 rounded-xl border-2 border-white/20 object-cover transition-all duration-300 group-hover:border-[#a3e635]/70 group-hover:shadow-[0_0_16px_rgba(163,230,53,0.2)]"
-              />
+              {currentUser?.image && !profileImageFailed ? (
+                <img
+                  src={currentUser.image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() => setProfileImageFailed(true)}
+                  className="h-11 w-11 rounded-xl border-2 border-white/20 object-cover transition-all duration-300 group-hover:border-[#a3e635]/70 group-hover:shadow-[0_0_16px_rgba(163,230,53,0.2)]"
+                />
+              ) : (
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#a3e635]/40 bg-[#a3e635]/10 text-sm font-black text-[#bef264]">
+                  {initials}
+                </span>
+              )}
               <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-[#a3e635] rounded-full border-2 border-black shadow-[0_0_8px_#a3e635]"></span>
             </div>
 
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1">
-                <h4 className="text-xs font-black text-white truncate">{user.name}</h4>
-                <ShieldCheck className="w-3.5 h-3.5 text-[#a3e635] shrink-0" />
+                <h4 className="text-xs font-black text-white truncate">{displayName}</h4>
+                {currentUser?.status === 'active' && (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#a3e635] shrink-0" aria-label="Active account" />
+                )}
               </div>
               <p className="truncate text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
-                {user.badge}
+                {currentUser?.email || roleLabel}
               </p>
             </div>
-          </div>
+          </Link>
 
           {/* ---------------- 3. NAVIGATION LINKS (FROM JSON) ---------------- */}
           <nav aria-label="Dashboard navigation" className="space-y-1.5 pt-1">
             {navigation.map((item) => {
               const IconComp = getNavIcon(item.icon);
-              const isActive = location.pathname === item.path
-                || (item.path !== '/dashboard' && location.pathname.startsWith(`${item.path}/`));
+              const itemPath = item.path === '/dashboard' ? dashboardPath : item.path;
+              const isActive = location.pathname === itemPath
+                || (item.path !== '/dashboard' && location.pathname.startsWith(`${itemPath}/`));
 
               return (
                 <Link
                   key={item.id}
-                  to={item.path}
+                  to={itemPath}
                   onClick={() => setMobileOpen(false)}
                   className={`group flex items-center justify-between rounded-2xl border px-3 py-2.5 text-xs font-extrabold backdrop-blur-xl transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-[#a3e635]/40 sm:px-4 sm:py-3 ${
                     isActive

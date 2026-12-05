@@ -18,10 +18,17 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const VipGroups = () => {
   const data = dummyData.vipGroupsPage;
-  const { vipMarkets: markets } = useAppContext();
+  const {
+    vipMarkets: markets,
+    vipMarketsLoading,
+    vipMarketsError,
+    refreshVipMarkets,
+    setVipSubscriptions
+  } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState(() => (
     markets.find((market) => market.id === 'psx')?.id || markets[0]?.id || ''
   ));
@@ -52,7 +59,40 @@ const VipGroups = () => {
 
   if (!data) return null;
 
-  const currentMarket = markets.find((market) => market.id === selectedMarketId) || markets[0];
+  if (vipMarketsLoading) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#020602] px-4 pt-28 text-sm text-gray-300">
+        Loading VIP groups…
+      </main>
+    );
+  }
+
+  if (vipMarketsError) {
+    return (
+      <main className="flex min-h-[70vh] flex-col items-center justify-center gap-4 bg-[#020602] px-4 pt-28 text-center text-gray-300">
+        <p role="alert">{vipMarketsError}</p>
+        <button
+          type="button"
+          onClick={() => void refreshVipMarkets()}
+          className="rounded-lg border border-[#a3e635]/30 px-4 py-2 text-sm font-semibold text-[#bef264] transition-colors hover:bg-[#a3e635]/10"
+        >
+          Retry loading groups
+        </button>
+      </main>
+    );
+  }
+
+  if (markets.length === 0) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#020602] px-4 pt-28 text-center text-gray-300">
+        No VIP groups are currently available.
+      </main>
+    );
+  }
+
+  const currentMarket = markets.find((market) => market.id === selectedMarketId)
+    || markets.find((market) => market.id === 'psx')
+    || markets[0];
 
   const handlePurchaseClick = (pkg) => {
     setSelectedPackage(pkg);
@@ -68,7 +108,7 @@ const VipGroups = () => {
     }, 5000);
   };
 
-  const handlePaymentSubmit = (e) => {
+  const handlePaymentSubmit = async (e) => {
     e.preventDefault();
     if (paymentMethod === 'qr' && !paymentProof) {
       triggerToast('Please upload your payment screenshot or slip to continue.');
@@ -76,22 +116,41 @@ const VipGroups = () => {
     }
 
     setIsProcessing(true);
+    try {
+      const body = new FormData();
+      body.append('marketId', currentMarket.id);
+      body.append('duration', selectedPackage.duration);
+      body.append('paymentMethod', paymentMethod);
+      body.append('autoRecurring', String(paymentMethod === 'card' && autoRecurring));
+      if (paymentMethod === 'qr' && paymentProof) body.append('paymentProof', paymentProof);
 
-    setTimeout(() => {
-      setIsProcessing(false);
-      setIsModalOpen(false);
-
-      if (paymentMethod === 'card' && autoRecurring) {
-        triggerToast(`🎉 Subscription Active! ${selectedPackage.pricePKR} will be auto-debited monthly. Welcome to ${currentMarket.name}!`);
-      } else {
-        triggerToast(`✅ Payment Successful! You are now subscribed to ${currentMarket.name} (${selectedPackage.duration}).`);
+      const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions/checkout`, {
+        method: 'POST',
+        credentials: 'include',
+        body
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.subscription) {
+        throw new Error(result.message || 'VIP subscription request could not be saved.');
       }
 
-      // Reset Card Inputs
+      setVipSubscriptions((current) => [
+        result.subscription,
+        ...current.filter((subscription) => subscription.id !== result.subscription.id)
+      ]);
+      setIsModalOpen(false);
+      const emailStatus = result.emailDelivery?.customer && result.emailDelivery?.adminsSent
+        ? 'Receipt and admin notification emails were sent.'
+        : 'Subscription is active, but one or more notification emails could not be sent.';
+      triggerToast(`${result.message || 'Your demo VIP subscription is active.'} ${emailStatus} ${result.warnings?.join(' ') || ''}`);
       setCardDetails({ name: '', cardNumber: '', expiry: '', cvv: '' });
       setPaymentProof(null);
       setIsProofStep(false);
-    }, 2000);
+    } catch (error) {
+      triggerToast(error.message || 'VIP subscription request could not be saved.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -142,7 +201,7 @@ const VipGroups = () => {
           {/* ---------------- 2. MARKET SELECTOR TABS (PSX, FOREX, PMEX) ---------------- */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto">
             {markets.map((market) => {
-              const isSelected = selectedMarketId === market.id;
+              const isSelected = currentMarket.id === market.id;
               let Icon = Building2;
               if (market.id === 'forex') Icon = Globe2;
               if (market.id === 'pmex') Icon = Coins;
@@ -289,6 +348,10 @@ const VipGroups = () => {
               </button>
             </div>
 
+            <p className="rounded-xl border border-amber-400/30 bg-amber-400/[0.08] px-4 py-3 text-xs leading-relaxed text-amber-100">
+              <strong>Demo mode:</strong> this checkout activates immediately for testing. No real card charge or bank transfer is processed.
+            </p>
+
             {/* Payment Method Switcher */}
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -321,6 +384,9 @@ const VipGroups = () => {
             {/* METHOD 1: CREDIT / DEBIT CARD WITH AUTO-RECURRING SWITCH */}
             {paymentMethod === 'card' && (
               <form onSubmit={handlePaymentSubmit} className="space-y-4">
+                <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2 text-xs leading-relaxed text-amber-100">
+                  Demo card checkout: no card is charged. Our team confirms payment before activating your subscription. Card details are not saved.
+                </p>
                 
                 {/* Auto Recurring Toggle */}
                 <div className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/30 flex items-center justify-between gap-3">
@@ -328,7 +394,7 @@ const VipGroups = () => {
                     <RefreshCw className="w-5 h-5 text-[#a3e635] animate-spin" style={{ animationDuration: '8s' }} />
                     <div>
                       <div className="text-xs font-extrabold text-white">Auto-Debit Monthly Subscription</div>
-                      <div className="text-[10px] text-gray-400">Automatically cut payment every month</div>
+                      <div className="text-[10px] text-gray-400">Demo preference only; no automatic charge is triggered</div>
                     </div>
                   </div>
                   <button
@@ -411,7 +477,7 @@ const VipGroups = () => {
                 <form onSubmit={handlePaymentSubmit} className="space-y-4">
                   <div className="space-y-1 text-center">
                     <h4 className="text-sm font-extrabold text-white">Upload Payment Proof</h4>
-                    <p className="text-xs text-gray-400">Please attach a screenshot or bank payment slip.</p>
+                    <p className="text-xs text-gray-400">Please attach a screenshot or bank payment slip. Access and receipt follow payment verification.</p>
                   </div>
 
                   <label className="p-5 rounded-2xl bg-[#081806] border border-dashed border-[#a3e635]/40 hover:border-[#a3e635] flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors">
@@ -419,11 +485,11 @@ const VipGroups = () => {
                     <span className="text-xs font-bold text-gray-200">
                       {paymentProof ? paymentProof.name : 'Choose screenshot or payment slip'}
                     </span>
-                    <span className="text-[10px] text-gray-400">Image or PDF</span>
+                    <span className="text-[10px] text-gray-400">JPG, PNG, WebP, or PDF · up to 5 MB</span>
                     <input
                       type="file"
                       required
-                      accept="image/*,.pdf"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
                       onChange={(e) => setPaymentProof(e.target.files?.[0] || null)}
                       className="sr-only"
                     />
@@ -442,7 +508,7 @@ const VipGroups = () => {
                   <div className="p-4 rounded-2xl bg-white border border-[#a3e635] inline-block shadow-[0_0_25px_rgba(163,230,53,0.3)]">
                     {/* Generated Dynamic QR Code Placeholder */}
                     <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=Investrade_VIP_${selectedMarketId}_${selectedPackage.pricePKR}`}
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=Investrade_VIP_${currentMarket.id}_${selectedPackage.pricePKR}`}
                       alt="Raast / Bank Scan QR Code"
                       className="w-44 h-44 object-contain mx-auto"
                     />

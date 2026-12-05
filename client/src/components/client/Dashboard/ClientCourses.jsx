@@ -6,16 +6,23 @@ import {
   PlayCircle,
   ArrowRight,
   BookMarked,
-  Plus
+  Plus,
+  Download
 } from 'lucide-react';
 
 import ClientSidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const ClientCourses = () => {
   const data = dummyData.clientDashboardCoursesPage;
-  const { courseEnrollments: enrolledCourses } = useAppContext();
+  const {
+    courseEnrollments: enrolledCourses,
+    courseEnrollmentsLoading,
+    courseEnrollmentsError,
+    refreshCourseEnrollments
+  } = useAppContext();
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -23,7 +30,7 @@ const ClientCourses = () => {
 
   if (!data) return null;
 
-  const completedCourses = enrolledCourses.filter((course) => course.status === 'Completed').length;
+  const completedCourses = enrolledCourses.filter((course) => course.status === 'COMPLETED').length;
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-[#020602] text-white selection:bg-[#a3e635] selection:text-black">
@@ -67,12 +74,23 @@ const ClientCourses = () => {
         </div>
 
         {/* ---------------- 4. ENROLLED COURSES LIST ---------------- */}
-        {enrolledCourses.length > 0 ? (
+        {courseEnrollmentsLoading ? (
+          <section role="status" className="rounded-3xl border border-white/10 bg-[#07130f]/80 p-8 text-center text-sm text-gray-300">
+            Loading your Academy enrollments…
+          </section>
+        ) : courseEnrollmentsError ? (
+          <section role="alert" className="rounded-3xl border border-rose-300/20 bg-rose-400/[0.05] p-8 text-center">
+            <p className="text-sm text-rose-200">{courseEnrollmentsError}</p>
+            <button type="button" onClick={() => void refreshCourseEnrollments()} className="mt-4 min-h-10 rounded-xl border border-rose-200/20 px-4 text-xs font-bold text-rose-100 hover:bg-rose-300/10">
+              Retry loading enrollments
+            </button>
+          </section>
+        ) : enrolledCourses.length > 0 ? (
           <div className="space-y-6">
             <div className="flex flex-col gap-3 border-b border-white/10 pb-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="flex items-center gap-2 text-base font-black text-white sm:text-lg">
                 <GraduationCap className="h-5 w-5 text-sky-300" />
-                Active Enrollments ({enrolledCourses.length})
+                My Academy Enrollments ({enrolledCourses.length})
               </h2>
               <span className="w-fit rounded-full border border-emerald-300/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-bold text-emerald-300">
                 {completedCourses} completed
@@ -101,12 +119,16 @@ const ClientCourses = () => {
 
                       <span
                         className={`absolute top-3 right-3 px-3 py-1 rounded-full text-[10px] font-black uppercase shadow-lg ${
-                          course.status === 'Completed'
+                          course.status === 'COMPLETED'
                             ? 'border border-sky-200/30 bg-sky-300 text-[#061019]'
-                            : 'border border-emerald-200/30 bg-emerald-300 text-[#06130c]'
+                            : course.status === 'PENDING'
+                              ? 'border border-amber-200/30 bg-amber-300 text-[#1b1203]'
+                              : course.status === 'REJECTED'
+                                ? 'border border-rose-200/30 bg-rose-300 text-[#1b0707]'
+                                : 'border border-emerald-200/30 bg-emerald-300 text-[#06130c]'
                         }`}
                       >
-                        {course.status}
+                        {course.status === 'COMPLETED' ? 'Completed' : course.status === 'PENDING' ? 'Pending' : course.status === 'REJECTED' ? 'Rejected' : 'In Progress'}
                       </span>
                     </div>
 
@@ -127,7 +149,17 @@ const ClientCourses = () => {
 
                       <div className="min-w-0 space-y-2 text-xs text-gray-400">
                         <div>Instructor: <strong className="text-gray-200">{course.instructor}</strong></div>
-                        <div className="break-words">Last Watched: <strong className="text-sky-200">{course.lastWatchedModule}</strong></div>
+                        <div className="break-words">Last Watched: <strong className="text-sky-200">{course.lastWatchedModule || 'Not started'}</strong></div>
+                        <div>Payment: <strong className="text-gray-200">{course.paymentStatus === 'Waived' ? 'Admin grant (no payment)' : 'Demo — no charge processed'}</strong></div>
+                        {course.receiptAvailable && (
+                          <a
+                            href={`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(course.id)}/receipt`}
+                            className="inline-flex items-center gap-1 font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
+                          >
+                            <Download className="h-3 w-3" /> Download demo receipt
+                            {course.receiptSentAt ? ' · emailed' : ''}
+                          </a>
+                        )}
                       </div>
 
                       {/* Animated Progress Bar */}
@@ -160,13 +192,19 @@ const ClientCourses = () => {
 
                   {/* Footer Action Button */}
                   <div className="flex items-center justify-between border-t border-white/[0.06] bg-black/20 px-5 py-4 sm:px-6">
-                    <Link
-                      to={`/academy/${course.id}`}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-300 to-emerald-300 py-3 text-xs font-extrabold text-[#04100b] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-sky-200/60"
-                    >
-                      <PlayCircle className="w-4 h-4" />
-                      <span>{course.status === 'Completed' ? 'Review Lectures' : 'Continue Learning'}</span>
-                    </Link>
+                    {['ACTIVE', 'COMPLETED'].includes(course.status) ? (
+                      <Link
+                        to={`/academy/${course.courseId}`}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-300 to-emerald-300 py-3 text-xs font-extrabold text-[#04100b] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-sky-200/60"
+                      >
+                        <PlayCircle className="w-4 h-4" />
+                        <span>{course.status === 'COMPLETED' ? 'Review Lectures' : 'Continue Learning'}</span>
+                      </Link>
+                    ) : (
+                      <Link to={`/academy/${course.courseId}`} className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 py-3 text-xs font-bold text-gray-200 hover:bg-white/[0.04]">
+                        {course.status === 'PENDING' ? 'Enrollment pending review' : 'Review enrollment status'}
+                      </Link>
+                    )}
                   </div>
                 </div>
               ))}

@@ -1,14 +1,18 @@
 import express from "express";
 import "dotenv/config";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import connectDB from "./config/db.js";
-import { clerkMiddleware } from '@clerk/express';
-import clerkWebhooks from "./controller/clerkWebhook.js";
+import authRoutes from "./routes/authRoutes.js";
+import userRoutes from "./routes/userRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
 import signalRoutes from "./routes/signalRoutes.js";
 import courseRoutes from "./routes/courseRoutes.js";
+import courseEnrollmentRoutes from "./routes/courseEnrollmentRoutes.js";
 import accountRoutes from "./routes/accountRoutes.js";
 import accountManagmentRoutes from "./routes/accountManagmentRoutes.js";
+import { seedVipGroupsIfEmpty } from "./controller/Product.js";
+import { startSignalMonitor } from "./services/signalMonitor.js";
 import aboutRoutes from "./routes/systemAnalytics/aboutRoutes.js";
 import blogsRoutes from "./routes/systemAnalytics/blogsRoutes.js";
 import contactRoutes from "./routes/systemAnalytics/contactRoutes.js";
@@ -18,20 +22,40 @@ import accountsOpenRoutes from "./routes/systemAnalytics/accountsOpenRoutes.js";
 
 
 const app = express()
-app.use(cors()) // Enable Cross-Origin Resources Sharing
+const clientOrigins = new Set(
+    (process.env.CLIENT_URL || "http://localhost:5173")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+);
+const isLocalClientOrigin = (origin) => {
+    try {
+        const { hostname } = new URL(origin);
+        return hostname === "localhost" || hostname === "127.0.0.1";
+    } catch {
+        return false;
+    }
+};
+if (process.env.NODE_ENV !== "production" && [...clientOrigins].every(isLocalClientOrigin)) {
+    clientOrigins.add("http://localhost:5173");
+    clientOrigins.add("http://127.0.0.1:5173");
+}
+app.use(cors({
+    origin: [...clientOrigins],
+    credentials: true
+}))
 
 // API to listen to Stripe Webhooks
 
 
-// API to listen to Clerk Webhooks
-app.post('/api/clerk', express.raw({ type: 'application/json' }), clerkWebhooks);
-
-// Middleware for all non-webhook API routes
 app.use(express.json({ limit: "8mb" }));
-app.use(clerkMiddleware());
+app.use(cookieParser());
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/signals', signalRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/course-enrollments', courseEnrollmentRoutes);
 app.use('/api/accounts', accountRoutes);
 app.use('/api/account-management', accountManagmentRoutes);
 app.use('/api/system-analytics/about', aboutRoutes);
@@ -50,6 +74,8 @@ const PORT = process.env.PORT || 5000;
 const startServer = async () => {
     try {
         await connectDB();
+        await seedVipGroupsIfEmpty();
+        startSignalMonitor();
         app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
     } catch (error) {
         console.error("Failed to start server:", error.message);

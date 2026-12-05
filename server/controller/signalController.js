@@ -99,12 +99,16 @@ export const updateSignalStatus = async (req, res) => {
         }
 
         signal.status = status;
+        if (["ACTIVE", "TP HIT", "ALL TP HIT"].includes(status)) {
+            signal.entryHit = true;
+        }
         if (status === "SL HIT" || status === "CLOSED" || status === "ALL TP HIT") {
             signal.closed = true;
         } else {
             signal.closed = false;
         }
-        if (status === "SL HIT" || status === "PENDING") {
+        if (status === "PENDING") {
+            signal.entryHit = false;
             signal.tp1Hit = false;
             signal.tp2Hit = false;
             signal.tp3Hit = false;

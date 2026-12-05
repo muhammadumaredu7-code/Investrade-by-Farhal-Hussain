@@ -1,5 +1,65 @@
 @import "tailwindcss";
 
+.PhoneInput {
+	width: 100%;
+	min-width: 0;
+	min-height: 46px;
+	gap: 0.625rem;
+	padding: 0 0.875rem;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 0.75rem;
+	background: #080d13;
+	transition: border-color 150ms ease, box-shadow 150ms ease;
+	--PhoneInput-color--focus: #67e8f9;
+	--PhoneInputCountryFlag-height: 1rem;
+	--PhoneInputCountryFlag-borderColor: rgba(255, 255, 255, 0.2);
+	--PhoneInputCountrySelectArrow-color: #9ca3af;
+}
+
+.PhoneInput:focus-within {
+	border-color: rgba(103, 232, 249, 0.5);
+	box-shadow: 0 0 0 2px rgba(103, 232, 249, 0.1);
+}
+
+.PhoneInputInput {
+	width: 100%;
+	min-width: 0;
+	padding: 0.75rem 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: #fff;
+	font: inherit;
+	font-size: 0.875rem;
+}
+
+.PhoneInputInput::placeholder {
+	color: #4b5563;
+	opacity: 1;
+}
+
+.PhoneInputCountry {
+	flex: 0 0 auto;
+	margin-right: 0.25rem;
+}
+
+.PhoneInputCountrySelect {
+	color-scheme: dark;
+}
+
+.PhoneInputCountrySelect option {
+	color: #f9fafb;
+	background-color: #080d13;
+}
+
+.PhoneInputCountryIcon {
+	border-radius: 0.25rem;
+}
+
+.PhoneInputCountrySelectArrow {
+	margin-left: 0.5rem;
+}
+
 .admin-nav-scrollbar {
 	scrollbar-width: none;
 	-ms-overflow-style: none;
@@ -27,6 +87,10 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.admin-workspace-enter {
+		animation: none;
+	}
+
+	.auth-showcase-glow {
 		animation: none;
 	}
 }

@@ -20,7 +20,9 @@ import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { scanTradingView } from '../../utils/tradingViewScanner.js';
+import { evaluateSignalOutcome, parseSignalPrice as parseTradingValue } from '../../utils/signalOutcome.js';
 import DateRangeCalendar from '../../components/common/DateRangeCalendar.jsx';
+import { API_BASE_URL } from '../../config/api.js';
 
 const BROKER_NAMES = {
   PSX: 'Pakistan Stock Exchange',
@@ -43,16 +45,29 @@ const BROKER_NAMES = {
 
 const getBrokerName = (exchange) => BROKER_NAMES[exchange] || exchange || 'Global Market';
 
+const requestSignalApi = async (path, method, payload) => {
+  const response = await fetch(`${API_BASE_URL}/api/signals${path}`, {
+    method,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...(payload ? { body: JSON.stringify(payload) } : {})
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('The signal service returned an unreadable response.');
+  }
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || 'The signal could not be saved.');
+  }
+  return result;
+};
+
 const formatDisplaySymbol = (value) => {
   const symbol = String(value || '').trim();
   if (!symbol) return '';
   return symbol.includes(':') ? symbol.split(':').slice(1).join(':') : symbol;
-};
-
-const parseTradingValue = (value) => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  const parsed = Number(String(value || '').replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, ''));
-  return Number.isFinite(parsed) ? parsed : null;
 };
 
 const formatSignalTimestamp = (signal) => {
@@ -128,74 +143,6 @@ const calculateWinStats = (signals) => {
     total,
     winRate: total > 0 ? Math.round((wins / total) * 1000) / 10 : 0
   };
-};
-
-const evaluateSignalOutcome = (signal, currentPrice) => {
-  const price = parseTradingValue(currentPrice);
-  const storedHitTps = ['tp1', 'tp2', 'tp3'].filter((key) => signal[`${key}Hit`] === true);
-  if (String(signal.status || '').toUpperCase() === 'CLOSED') {
-    return { status: 'CLOSED', label: 'Manually Closed', hitTps: storedHitTps };
-  }
-  if (String(signal.status || '').toUpperCase() === 'SL HIT') {
-    return { status: 'SL_HIT', label: 'SL Hit & Closed', hitTps: storedHitTps };
-  }
-  if (String(signal.status || '').toUpperCase() === 'ALL TP HIT') {
-    const configuredHitTps = ['tp1', 'tp2', 'tp3'].filter((key) =>
-      parseTradingValue(signal[key]) !== null && signal[`${key}Hit`] === true
-    );
-    return { status: 'ALL_TP_HIT', label: 'All TP Hit & Closed', hitTps: configuredHitTps };
-  }
-  if (price === null) {
-    return {
-      status: signal.entryHit === true ? 'ACTIVE' : 'PENDING',
-      label: signal.entryHit === true ? 'ACTIVE' : 'PENDING',
-      hitTps: storedHitTps
-    };
-  }
-
-  const isBuy = String(signal.type || '').toUpperCase().includes('BUY');
-  const entry = parseTradingValue(signal.entry);
-  const entryReached = signal.entryHit === true || (
-    entry !== null &&
-    (isBuy ? price >= entry : price <= entry)
-  );
-
-  if (!entryReached) {
-    return { status: 'PENDING', label: 'PENDING', hitTps: [] };
-  }
-
-  const sl = parseTradingValue(signal.sl);
-  const targets = ['tp1', 'tp2', 'tp3']
-    .map((key) => ({ key, label: key.toUpperCase().replace('TP', 'TP '), value: parseTradingValue(signal[key]) }))
-    .filter((target) => target.value !== null);
-
-  if (sl !== null && ((isBuy && price <= sl) || (!isBuy && price >= sl))) {
-    return { status: 'SL_HIT', label: 'SL Hit & Closed', hitTps: [] };
-  }
-
-  const hitTps = targets.filter((target) =>
-    isBuy ? price >= target.value : price <= target.value
-  );
-  const mergedHitTps = [...new Set([
-    ...storedHitTps,
-    ...hitTps.map((target) => target.key)
-  ])];
-
-  if (targets.length > 0 && targets.every((target) => mergedHitTps.includes(target.key))) {
-    return { status: 'ALL_TP_HIT', label: 'All TP Hit & Closed', hitTps: targets.map((target) => target.key) };
-  }
-
-  const lastHitKey = targets.find((target) => target.key === mergedHitTps.at(-1));
-  const lastHit = lastHitKey || hitTps.at(-1);
-  if (lastHit) {
-    return {
-      status: 'TP_HIT',
-      label: `${lastHit.label} Hit`,
-      hitTps: mergedHitTps
-    };
-  }
-
-  return { status: 'ACTIVE', label: 'ACTIVE', hitTps: [] };
 };
 
 const getLogoSlug = (name, ticker, exchange) => {
@@ -386,8 +333,9 @@ const TradingViewLivePrice = ({ pair, marketId, compact = false, onPriceChange }
 
 const AdminSignals = () => {
   const data = dummyData.clientDashboardSignalsPage;
-  const { signals, setSignals } = useAppContext();
+  const { signals, setSignals, signalsLoading, signalsError } = useAppContext();
   const [selectedMarket, setSelectedMarket] = useState('forex'); // 'forex', 'psx', 'pmex'
+  const [isSavingSignal, setIsSavingSignal] = useState(false);
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
@@ -555,33 +503,7 @@ const AdminSignals = () => {
       if (current[signalId] === price) return current;
       return { ...current, [signalId]: price };
     });
-
-    setSignals((currentSignals) => currentSignals.map((signal) => {
-      if (signal.id !== signalId) return signal;
-      const outcome = evaluateSignalOutcome(signal, price);
-      if (outcome.status === 'CLOSED') return signal;
-      if (outcome.status === 'PENDING') {
-        return { ...signal, status: 'PENDING', entryHit: false, closed: false };
-      }
-      if (outcome.status === 'ACTIVE') {
-        return { ...signal, status: 'ACTIVE', entryHit: true, closed: false };
-      }
-
-      if (outcome.status === 'SL_HIT') {
-        return { ...signal, status: 'SL HIT', closed: true, tp1Hit: false, tp2Hit: false, tp3Hit: false };
-      }
-
-      const updates = {
-        tp1Hit: outcome.hitTps.includes('tp1'),
-        tp2Hit: outcome.hitTps.includes('tp2'),
-        tp3Hit: outcome.hitTps.includes('tp3')
-      };
-      if (outcome.status === 'ALL_TP_HIT') {
-        return { ...signal, ...updates, status: 'ALL TP HIT', closed: true };
-      }
-      return { ...signal, ...updates, status: 'TP HIT', closed: false };
-    }));
-  }, [setSignals]);
+  }, []);
 
   // Filter Signals by Selected Market Tab
   const activeMarketSignals = signals
@@ -641,70 +563,61 @@ const AdminSignals = () => {
   };
 
   // Save/Publish Signal
-  const handleSaveSignal = (e) => {
+  const handleSaveSignal = async (e) => {
     e.preventDefault();
     if (!signalForm.pair || !signalForm.entry || !signalForm.sl) {
       triggerToast('Please fill required fields: pair, entry, and stop-loss', true);
       return;
     }
 
-    if (editingSignalId) {
-      setSignals((prev) =>
-        prev.map((s) => {
-          if (s.id !== editingSignalId) return s;
-          const resetsEntry = signalForm.status === 'ACTIVE' || signalForm.status === 'PENDING';
-          return {
-            ...s,
-            ...signalForm,
-            entryHit: resetsEntry ? false : s.entryHit === true,
-            status: resetsEntry ? 'PENDING' : signalForm.status
-          };
-        })
-      );
-      triggerToast('Signal updated successfully');
-    } else {
-      const publishedAt = new Date().toISOString();
-      const newSignalObj = {
-        id: `sig_${signalForm.marketId}_${Date.now()}`,
+    setIsSavingSignal(true);
+    try {
+      const payload = {
         ...signalForm,
         status: 'PENDING',
         entryHit: false,
-        closed: false,
-        createdAt: publishedAt,
-        publishedAt,
-        time: formatSignalTimestamp({ createdAt: publishedAt })
+        tp1Hit: false,
+        tp2Hit: false,
+        tp3Hit: false,
+        closed: false
       };
-      setSignals((current) => [newSignalObj, ...current]);
-      triggerToast(`New ${signalForm.marketId.toUpperCase()} signal published`);
+      const result = await requestSignalApi(
+        editingSignalId ? `/${encodeURIComponent(editingSignalId)}` : '',
+        editingSignalId ? 'PATCH' : 'POST',
+        payload
+      );
+      setSignals((previous) => editingSignalId
+        ? previous.map((signal) => signal.id === editingSignalId ? result.signal : signal)
+        : [result.signal, ...previous]);
+      triggerToast(editingSignalId
+        ? 'Signal updated successfully'
+        : `New ${signalForm.marketId.toUpperCase()} signal published`);
+      setEditingSignalId(null);
+      setShowModal(false);
+    } catch (error) {
+      triggerToast(error.message || 'The signal could not be saved.', true);
+    } finally {
+      setIsSavingSignal(false);
     }
-
-    setEditingSignalId(null);
-    setShowModal(false);
   };
 
   // Status Change Shortcut (ACTIVE -> TP HIT / SL HIT)
-  const handleStatusChange = (id, newStatus) => {
+  const handleStatusChange = async (id, newStatus) => {
     const currentSignal = signals.find((signal) => signal.id === id);
     if (['SL HIT', 'CLOSED'].includes(newStatus) && currentSignal?.entryHit !== true) {
       triggerToast('Entry price must be reached before closing or marking SL');
       return;
     }
-    setSignals((prev) =>
-      prev.map((s) => {
-        if (s.id !== id) return s;
-        if (newStatus === 'SL HIT') {
-          return { ...s, status: newStatus, closed: true, tp1Hit: false, tp2Hit: false, tp3Hit: false };
-        }
-        if (newStatus === 'CLOSED') {
-          return { ...s, status: newStatus, closed: true };
-        }
-        return { ...s, status: newStatus };
-      })
-    );
-    triggerToast(`Signal status marked as "${newStatus}"`);
+    try {
+      const result = await requestSignalApi(`/${encodeURIComponent(id)}/status`, 'PATCH', { status: newStatus });
+      setSignals((previous) => previous.map((signal) => signal.id === id ? result.signal : signal));
+      triggerToast(`Signal status marked as "${newStatus}"`);
+    } catch (error) {
+      triggerToast(error.message || 'The signal status could not be updated.', true);
+    }
   };
 
-  const handleTpHitChange = (id, tpKey) => {
+  const handleTpHitChange = async (id, tpKey) => {
     const currentSignal = signals.find((signal) => signal.id === id);
     if (!currentSignal) return;
     if (currentSignal.entryHit !== true) {
@@ -714,37 +627,36 @@ const AdminSignals = () => {
 
     const hitField = `${tpKey}Hit`;
     const isNowHit = currentSignal[hitField] !== true;
-
-    setSignals((prev) =>
-      prev.map((signal) => {
-        if (signal.id !== id) return signal;
-
-        const hitTps = ['tp1', 'tp2', 'tp3'].filter((key) =>
-          key === tpKey ? isNowHit : signal[`${key}Hit`] === true
-        );
-        const targetTps = ['tp1', 'tp2', 'tp3'].filter((key) => parseTradingValue(signal[key]) !== null);
-        const allTargetsHit = targetTps.length > 0 && targetTps.every((key) => hitTps.includes(key));
-
-        const remainingStatus = signal.entryHit === true ? 'ACTIVE' : 'PENDING';
-        const nextStatus = allTargetsHit ? 'ALL TP HIT' : hitTps.length > 0 ? 'TP HIT' : remainingStatus;
-
-        return {
-          ...signal,
-          [hitField]: isNowHit,
-          status: nextStatus,
-          closed: allTargetsHit
-        };
-      })
+    const hitTps = ['tp1', 'tp2', 'tp3'].filter((key) =>
+      key === tpKey ? isNowHit : currentSignal[`${key}Hit`] === true
     );
+    const targetTps = ['tp1', 'tp2', 'tp3'].filter((key) => parseTradingValue(currentSignal[key]) !== null);
+    const allTargetsHit = targetTps.length > 0 && targetTps.every((key) => hitTps.includes(key));
+    const nextStatus = allTargetsHit ? 'ALL TP HIT' : hitTps.length > 0 ? 'TP HIT' : 'ACTIVE';
 
-    triggerToast(`${tpKey.toUpperCase().replace('TP', 'TP ')} ${isNowHit ? 'marked HIT' : 'unmarked'}`);
+    try {
+      const result = await requestSignalApi(`/${encodeURIComponent(id)}`, 'PATCH', {
+        [hitField]: isNowHit,
+        status: nextStatus,
+        closed: allTargetsHit
+      });
+      setSignals((previous) => previous.map((signal) => signal.id === id ? result.signal : signal));
+      triggerToast(`${tpKey.toUpperCase().replace('TP', 'TP ')} ${isNowHit ? 'marked HIT' : 'unmarked'}`);
+    } catch (error) {
+      triggerToast(error.message || 'The take-profit status could not be updated.', true);
+    }
   };
 
   // Delete Signal
-  const handleDeleteSignal = (id) => {
+  const handleDeleteSignal = async (id) => {
     if (window.confirm('Are you sure you want to delete this signal dispatch?')) {
-      setSignals((prev) => prev.filter((s) => s.id !== id));
-      triggerToast('Signal removed from feed');
+      try {
+        await requestSignalApi(`/${encodeURIComponent(id)}`, 'DELETE');
+        setSignals((previous) => previous.filter((signal) => signal.id !== id));
+        triggerToast('Signal removed from feed');
+      } catch (error) {
+        triggerToast(error.message || 'The signal could not be deleted.', true);
+      }
     }
   };
 
@@ -784,6 +696,17 @@ const AdminSignals = () => {
             <span>Publish New Signal</span>
           </button>
         </div>
+
+        {signalsLoading && (
+          <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-xs text-amber-200">
+            Loading shared signals from the server...
+          </div>
+        )}
+        {signalsError && (
+          <div role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200">
+            Live signals could not be refreshed: {signalsError}
+          </div>
+        )}
 
         {/* ---------------- 4. MARKET TABS SELECTOR ---------------- */}
         <div className="grid w-full max-w-xl grid-cols-3 gap-1 rounded-2xl border border-amber-400/30 bg-[#080702] p-1.5 shadow-xl sm:gap-3">
@@ -1331,10 +1254,11 @@ const AdminSignals = () => {
 
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-black font-extrabold text-xs hover:bg-yellow-300 transition-all cursor-pointer flex items-center justify-center gap-2 mt-3 shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+                disabled={isSavingSignal}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 py-3.5 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(251,191,36,0.4)] transition-all hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Send className="w-4 h-4 stroke-[2.5]" />
-                <span>{editingSignalId ? 'Save Signal Changes' : 'Publish Signal Now'}</span>
+                <span>{isSavingSignal ? 'Saving Signal...' : editingSignalId ? 'Save Signal Changes' : 'Publish Signal Now'}</span>
               </button>
             </form>
           </div>

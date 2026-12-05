@@ -14,6 +14,7 @@ import {
   XCircle,
   CalendarDays,
   Clock3,
+  Download,
   ImagePlus,
   Upload
 } from 'lucide-react';
@@ -21,10 +22,11 @@ import {
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../config/api.js';
 
 const getProductPricingPlans = (product) => (
   Array.isArray(product.pricingPlans) && product.pricingPlans.length
-    ? product.pricingPlans.map((plan) => ({ ...plan }))
+    ? product.pricingPlans.map((plan, index) => ({ ...plan, id: plan.id || `${product.id}-plan-${index}` }))
     : [{
         id: 'standard',
         duration: 'Standard',
@@ -34,6 +36,30 @@ const getProductPricingPlans = (product) => (
         isPopular: false
       }]
 );
+
+const normalizeProductResponse = (product) => ({
+  ...product,
+  id: product.id || product._id,
+  isActive: product.isActive !== false,
+  pricingPlans: (Array.isArray(product.pricingPlans) ? product.pricingPlans : []).map((plan, index) => ({
+    ...plan,
+    id: plan.id || `${product.id || product._id}-plan-${index}`
+  })),
+  features: Array.isArray(product.features) ? product.features : [],
+  specs: (Array.isArray(product.specs) ? product.specs : []).map((spec) => {
+    if (typeof spec !== 'string') return spec;
+    const separator = spec.indexOf(':');
+    return separator === -1
+      ? { label: 'Specification', value: spec }
+      : { label: spec.slice(0, separator).trim(), value: spec.slice(separator + 1).trim() };
+  })
+});
+
+const getProductSpecsText = (specs = []) => specs.map((spec) => (
+  typeof spec === 'string'
+    ? spec
+    : `${spec.label || ''}${spec.value ? `: ${spec.value}` : ''}`
+)).join('\n');
 
 const getPurchaseTimer = (purchase, now) => {
   if (purchase.status === 'PENDING') return { label: 'Starts after approval', state: 'pending' };
@@ -60,12 +86,22 @@ const getPurchaseTimer = (purchase, now) => {
 };
 
 const AdminProducts = () => {
-  const { products, setProducts } = useAppContext();
+  const {
+    products,
+    setProducts,
+    productsLoading,
+    productsError,
+    refreshProducts
+  } = useAppContext();
   const data = dummyData.productsPage;
   const [activeTab, setActiveTab] = useState('manage'); // 'manage' or 'purchases'
 
-  // Local State Lists for CRUD
-  const [purchasesList, setPurchasesList] = useState(() => dummyData.adminProductsManagementPage?.purchases || []);
+  // Database-backed product purchase records
+  const [purchasesList, setPurchasesList] = useState([]);
+  const [purchasesLoading, setPurchasesLoading] = useState(false);
+  const [purchasesError, setPurchasesError] = useState('');
+  const [purchasesReloadKey, setPurchasesReloadKey] = useState(0);
+  const [updatingPurchaseId, setUpdatingPurchaseId] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,6 +110,9 @@ const AdminProducts = () => {
   // Modal State for Product Create / Edit
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [productImageFile, setProductImageFile] = useState(null);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [deletingProductId, setDeletingProductId] = useState(null);
   const [imagePreviewError, setImagePreviewError] = useState(false);
   const [productForm, setProductForm] = useState({
     title: '',
@@ -83,8 +122,11 @@ const AdminProducts = () => {
     pricingPlans: [{ id: 'new-plan', duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }],
     winRate: '88%',
     subscribers: '100+',
-    mediaUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&q=80&w=1200',
-    detailedDescription: ''
+    mediaUrl: '',
+    detailedDescription: '',
+    featuresText: '',
+    specsText: '',
+    isActive: true
   });
 
   useEffect(() => {
@@ -96,6 +138,33 @@ const AdminProducts = () => {
     return () => window.clearInterval(timerId);
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'purchases') return undefined;
+    let active = true;
+    const loadPurchases = async () => {
+      setPurchasesLoading(true);
+      setPurchasesError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.purchases)) {
+          throw new Error(result.message || 'Product purchases could not be loaded.');
+        }
+        if (active) setPurchasesList(result.purchases);
+      } catch (error) {
+        if (active) setPurchasesError(error.message || 'Product purchases could not be loaded.');
+      } finally {
+        if (active) setPurchasesLoading(false);
+      }
+    };
+    void loadPurchases();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, purchasesReloadKey]);
+
   const triggerToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -104,6 +173,7 @@ const AdminProducts = () => {
   // --- PRODUCTS CRUD HANDLERS ---
   const handleOpenProductModal = (product = null) => {
     setImagePreviewError(false);
+    setProductImageFile(null);
     if (product) {
       setEditingProduct(product);
       setProductForm({
@@ -115,7 +185,10 @@ const AdminProducts = () => {
         winRate: product.winRate,
         subscribers: product.subscribers,
         mediaUrl: product.mediaUrl,
-        detailedDescription: product.detailedDescription || ''
+        detailedDescription: product.detailedDescription || '',
+        featuresText: (product.features || []).join('\n'),
+        specsText: getProductSpecsText(product.specs || []),
+        isActive: product.isActive !== false
       });
     } else {
       setEditingProduct(null);
@@ -127,14 +200,17 @@ const AdminProducts = () => {
         pricingPlans: [{ id: 'new-plan', duration: '1 Month', pricePKR: '', priceUSD: '', discount: '', isPopular: false }],
         winRate: '85.0%',
         subscribers: '50+',
-        mediaUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&q=80&w=1200',
-        detailedDescription: ''
+        mediaUrl: '',
+        detailedDescription: '',
+        featuresText: '',
+        specsText: '',
+        isActive: true
       });
     }
     setShowProductModal(true);
   };
 
-  const handleSaveProduct = (e) => {
+  const handleSaveProduct = async (e) => {
     e.preventDefault();
     const pricingPlans = productForm.pricingPlans
       .map((plan) => ({
@@ -145,54 +221,81 @@ const AdminProducts = () => {
         discount: plan.discount.trim()
       }));
 
-    if (!productForm.title.trim() || pricingPlans.length === 0 || pricingPlans.some((plan) => (
+    if (!productForm.title.trim() || (!productImageFile && !productForm.mediaUrl.trim()) || pricingPlans.length === 0 || pricingPlans.some((plan) => (
       !plan.duration || !plan.pricePKR || !plan.priceUSD
     ))) {
-      triggerToast('Please complete the product name and every pricing plan.');
+      triggerToast('Add a product image, product name, and complete every pricing plan.');
       return;
     }
 
-    const firstPlan = pricingPlans[0];
-    const productDetails = {
-      ...productForm,
-      title: productForm.title.trim(),
-      pricingPlans,
-      pricePKR: `${firstPlan.pricePKR} (${firstPlan.duration})`,
-      priceUSD: `${firstPlan.priceUSD} (${firstPlan.duration})`
-    };
-
-    if (editingProduct) {
-      // Update existing product
-      setProducts((prev) =>
-        prev.map((p) => (p.id === editingProduct.id ? { ...p, ...productDetails } : p))
-      );
-      triggerToast('✅ Product details updated successfully!');
+    const payload = new FormData();
+    payload.append('title', productForm.title.trim());
+    payload.append('category', productForm.category);
+    payload.append('badge', productForm.badge.trim());
+    payload.append('shortDesc', productForm.shortDesc.trim());
+    payload.append('detailedDescription', productForm.detailedDescription.trim());
+    payload.append('pricingPlans', JSON.stringify(pricingPlans));
+    payload.append('features', JSON.stringify(productForm.featuresText.split(/\r?\n/).map((feature) => feature.trim()).filter(Boolean)));
+    payload.append('specs', JSON.stringify(productForm.specsText.split(/\r?\n/).map((spec) => spec.trim()).filter(Boolean)));
+    payload.append('winRate', productForm.winRate.trim());
+    payload.append('subscribers', productForm.subscribers.trim());
+    payload.append('isActive', String(Boolean(productForm.isActive)));
+    if (productImageFile) {
+      payload.append('image', productImageFile);
     } else {
-      // Create new product
-      const newProductObj = {
-        id: `prod_${Date.now()}`,
-        ...productDetails,
-        features: [
-          'Sub-second Telegram & Terminal Signal Delivery',
-          'Automated Risk-to-Reward Calculator',
-          'Compatible with MT4, MT5 & TradingView'
-        ],
-        specs: [
-          { label: 'Latency', value: '< 10 Milliseconds' },
-          { label: 'Platform', value: 'MT4 / MT5 / Webhook' }
-        ]
-      };
-      setProducts((previousProducts) => [newProductObj, ...previousProducts]);
-      triggerToast('🎉 New FinTech Product published to catalog!');
+      payload.append('mediaUrl', productForm.mediaUrl.trim());
     }
 
-    setShowProductModal(false);
+    setIsSavingProduct(true);
+    try {
+      const endpoint = editingProduct
+        ? `${API_BASE_URL}/api/products/${encodeURIComponent(editingProduct.id)}`
+        : `${API_BASE_URL}/api/products`;
+      const response = await fetch(endpoint, {
+        method: editingProduct ? 'PATCH' : 'POST',
+        credentials: 'include',
+        body: payload
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.product) {
+        throw new Error(result.message || 'Product could not be saved.');
+      }
+
+      const savedProduct = normalizeProductResponse(result.product);
+      setProducts((current) => editingProduct
+        ? current.map((product) => product.id === savedProduct.id ? savedProduct : product)
+        : [savedProduct, ...current.filter((product) => product.id !== savedProduct.id)]);
+      setShowProductModal(false);
+      setEditingProduct(null);
+      setProductImageFile(null);
+      triggerToast(editingProduct ? 'Product details updated successfully.' : 'Product published to the catalog.');
+    } catch (error) {
+      console.error('Unable to save product to the database.', error);
+      triggerToast(error.message || 'Product could not be saved. Please try again.');
+    } finally {
+      setIsSavingProduct(false);
+    }
   };
 
-  const handleDeleteProduct = (id, title) => {
-    if (window.confirm(`Are you sure you want to delete product "${title}"?`)) {
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      triggerToast(`🗑️ Product "${title}" removed.`);
+  const handleDeleteProduct = async (id, title) => {
+    if (!window.confirm(`Are you sure you want to delete product "${title}"?`)) return;
+    setDeletingProductId(id);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Product could not be deleted.');
+      }
+      setProducts((current) => current.filter((product) => product.id !== id));
+      triggerToast(`Product "${title}" deleted.`);
+    } catch (error) {
+      console.error('Unable to delete product from the database.', error);
+      triggerToast(error.message || 'Product could not be deleted. Please try again.');
+    } finally {
+      setDeletingProductId(null);
     }
   };
 
@@ -240,6 +343,7 @@ const AdminProducts = () => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        setProductImageFile(file);
         setProductForm((current) => ({ ...current, mediaUrl: reader.result }));
         setImagePreviewError(false);
       }
@@ -249,11 +353,58 @@ const AdminProducts = () => {
   };
 
   // --- PURCHASES APPROVAL HANDLERS ---
-  const handlePurchaseStatus = (id, newStatus) => {
-    setPurchasesList((prev) =>
-      prev.map((pur) => (pur.id === id ? { ...pur, status: newStatus } : pur))
-    );
-    triggerToast(`Purchase order marked as "${newStatus}"`);
+  const handlePurchaseStatus = async (id, newStatus) => {
+    setUpdatingPurchaseId(id);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+      const result = await response.json();
+      if (result.purchase) {
+        setPurchasesList((current) => current.map((purchase) => (
+          purchase.id === id ? result.purchase : purchase
+        )));
+      }
+      if (!response.ok || !result.success || !result.purchase) {
+        throw new Error(result.message || 'Purchase status could not be updated.');
+      }
+      const emailSummary = newStatus === 'APPROVED'
+        ? ` Customer receipt emailed: ${result.emailDelivery?.customer ? 'yes' : 'no'}; admin receipts sent: ${result.emailDelivery?.adminsSent || 0}.`
+        : '';
+      triggerToast(`Purchase order marked as "${newStatus}".${emailSummary} ${result.warnings?.join(' ') || ''}`.trim());
+    } catch (error) {
+      triggerToast(error.message || 'Purchase status could not be updated.');
+    } finally {
+      setUpdatingPurchaseId(null);
+    }
+  };
+
+  const handleResendPurchaseReceipt = async (purchase) => {
+    setUpdatingPurchaseId(purchase.id);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(purchase.id)}/receipt`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.purchase) {
+        throw new Error(result.message || 'Receipt emails could not be sent.');
+      }
+      setPurchasesList((current) => current.map((item) => (
+        item.id === purchase.id ? result.purchase : item
+      )));
+      const warnings = result.warnings?.join(' ') || '';
+      triggerToast(
+        `Receipt email sent to client: ${result.emailDelivery?.customer ? 'yes' : 'no'}; admin receipts sent: ${result.emailDelivery?.adminsSent || 0}. ${warnings}`.trim()
+      );
+    } catch (error) {
+      triggerToast(error.message || 'Receipt emails could not be sent.');
+    } finally {
+      setUpdatingPurchaseId(null);
+    }
   };
 
   if (!data) return null;
@@ -267,9 +418,9 @@ const AdminProducts = () => {
 
   const filteredPurchases = purchasesList.filter(
     (pur) =>
-      pur.userName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      pur.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      pur.productTitle.toLowerCase().includes(searchQuery.toLowerCase())
+      String(pur.userName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(pur.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(pur.productTitle || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
   const getDisplayStatus = (purchase) => (
     purchase.status === 'APPROVED' && purchase.expiresAt
@@ -377,7 +528,36 @@ const AdminProducts = () => {
         {/* TAB 1: PRODUCTS MANAGEMENT (CRUD)                        */}
         {/* ======================================================== */}
         {activeTab === 'manage' && (
-          <div className="grid min-w-0 grid-cols-1 gap-4 animate-in fade-in duration-300 xl:grid-cols-2 2xl:gap-6">
+          <>
+            {productsLoading && products.length === 0 && (
+              <div role="status" className="rounded-2xl border border-amber-400/20 bg-[#080702]/80 p-8 text-center text-sm text-gray-300">
+                Loading products from the catalog...
+              </div>
+            )}
+            {productsError && (
+              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-300/[0.05] p-4 text-xs text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                <span>{productsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshProducts()}
+                  className="min-h-10 rounded-lg border border-rose-200/20 px-4 font-bold transition hover:bg-rose-200/10"
+                >
+                  Retry loading products
+                </button>
+              </div>
+            )}
+            {!productsLoading && !productsError && filteredProducts.length === 0 && (
+              <div className="rounded-2xl border border-amber-400/15 bg-[#080702]/80 p-8 text-center">
+                <Bot className="mx-auto h-8 w-8 text-amber-300" />
+                <h3 className="mt-3 text-sm font-bold text-white">
+                  {products.length ? 'No products match your search.' : 'Your product catalog is ready.'}
+                </h3>
+                <p className="mt-1 text-xs text-gray-400">
+                  {products.length ? 'Try another product title or category.' : 'Add a product to publish it to the client catalog.'}
+                </p>
+              </div>
+            )}
+            <div className="grid min-w-0 grid-cols-1 gap-4 animate-in fade-in duration-300 xl:grid-cols-2 2xl:gap-6">
             {filteredProducts.map((prod) => (
               <div
                 key={prod.id}
@@ -402,6 +582,13 @@ const AdminProducts = () => {
                         {prod.badge}
                       </span>
                     )}
+                    <span className={`absolute bottom-3 right-3 rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase ${
+                      prod.isActive === false
+                        ? 'border-gray-300/20 bg-gray-950/85 text-gray-300'
+                        : 'border-emerald-300/25 bg-emerald-950/85 text-emerald-200'
+                    }`}>
+                      {prod.isActive === false ? 'Hidden from clients' : 'Published'}
+                    </span>
                   </div>
 
                   {/* Body Content */}
@@ -449,16 +636,19 @@ const AdminProducts = () => {
 
                   <button
                     onClick={() => handleDeleteProduct(prod.id, prod.title)}
+                    disabled={deletingProductId === prod.id}
                     title="Delete Product"
-                    className="p-2.5 rounded-xl bg-[#080702] border border-red-500/30 text-red-400 hover:bg-red-500 hover:text-white transition-all cursor-pointer"
+                    aria-label={`Delete ${prod.title}`}
+                    className="p-2.5 rounded-xl bg-[#080702] border border-red-500/30 text-red-400 hover:bg-red-500 hover:text-white transition-all cursor-pointer disabled:cursor-wait disabled:opacity-50"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    {deletingProductId === prod.id ? <Clock3 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                   </button>
                 </div>
 
               </div>
             ))}
-          </div>
+            </div>
+          </>
         )}
 
         {/* ======================================================== */}
@@ -468,8 +658,33 @@ const AdminProducts = () => {
           <div className="min-w-0 space-y-5 rounded-2xl border border-amber-400/30 bg-[#080702]/90 p-4 shadow-2xl backdrop-blur-xl animate-in fade-in duration-300 sm:space-y-6 sm:rounded-3xl sm:p-6 lg:p-8">
             <h3 className="flex items-start gap-2 border-b border-amber-400/20 pb-4 text-base font-black text-white sm:text-lg">
               <ShoppingCart className="w-5 h-5 text-amber-400" />
-              Client Product Purchasing Subscriptions ({filteredPurchases.length})
+              Client Product Demo Subscriptions ({filteredPurchases.length})
             </h3>
+            <p className="text-xs leading-relaxed text-gray-400">
+              Demo orders are activated immediately and do not represent real payments. Subscription records and any admin status changes are saved in the database.
+            </p>
+            {purchasesError && (
+              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-300/[0.05] p-4 text-xs text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                <span>{purchasesError}</span>
+                <button
+                  type="button"
+                  onClick={() => setPurchasesReloadKey((current) => current + 1)}
+                  className="min-h-10 rounded-lg border border-rose-200/20 px-4 font-bold transition hover:bg-rose-200/10"
+                >
+                  Retry loading purchases
+                </button>
+              </div>
+            )}
+            {purchasesLoading && (
+              <p role="status" className="rounded-xl border border-amber-400/15 bg-[#121003]/70 p-5 text-center text-xs text-gray-300">
+                Loading product purchases from the database...
+              </p>
+            )}
+            {!purchasesLoading && !purchasesError && filteredPurchases.length === 0 && (
+              <p className="rounded-xl border border-white/[0.07] p-6 text-center text-sm text-gray-400">
+                {purchasesList.length ? 'No purchases match your search.' : 'No product demo subscriptions have been created yet.'}
+              </p>
+            )}
 
             <div className="space-y-3 lg:hidden">
               {filteredPurchases.map((pur) => {
@@ -499,7 +714,7 @@ const AdminProducts = () => {
                       <dd className="break-words font-semibold text-amber-200">{pur.productTitle}</dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="text-[10px] text-gray-500">Amount paid</dt>
+                      <dt className="text-[10px] text-gray-500">Demo amount (not charged)</dt>
                       <dd className="break-words font-mono font-semibold text-gray-200">{pur.pricePaid}</dd>
                     </div>
                     <div className="min-w-0">
@@ -515,7 +730,39 @@ const AdminProducts = () => {
                     </div>
                     <div className="col-span-2 min-w-0">
                       <dt className="text-[10px] text-gray-500">Payment method</dt>
-                      <dd className="break-words text-gray-300">{pur.paymentMethod}</dd>
+                      <dd className="break-words text-gray-300">{pur.paymentMethodLabel || pur.paymentMethod} · Demo</dd>
+                      {pur.receiptAvailable && (
+                        <a
+                          href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}
+                          className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
+                        >
+                          <Download className="h-3 w-3" /> Demo receipt PDF
+                          {pur.receiptSentAt ? ' · emailed to client' : ' · client email pending'}
+                        </a>
+                      )}
+                      {pur.status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleResendPurchaseReceipt(pur)}
+                          disabled={updatingPurchaseId === pur.id}
+                          className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 underline decoration-amber-200/40 underline-offset-2 hover:text-amber-100 disabled:opacity-50"
+                        >
+                          {pur.receiptAvailable ? 'Resend receipt to both sides' : 'Generate & email receipt'}
+                        </button>
+                      )}
+                      {pur.adminEmailsSentAt && (
+                        <p className="mt-1 text-[10px] text-gray-400">Admin receipt email sent</p>
+                      )}
+                      {pur.paymentProofUrl && (
+                        <a
+                          href={pur.paymentProofUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-flex text-[10px] font-bold text-cyan-200 underline decoration-cyan-200/40 underline-offset-2 hover:text-cyan-100"
+                        >
+                          View demo proof
+                        </a>
+                      )}
                     </div>
                   </dl>
                   {displayStatus === 'PENDING' && (
@@ -523,6 +770,7 @@ const AdminProducts = () => {
                       <button
                         type="button"
                         onClick={() => handlePurchaseStatus(pur.id, 'APPROVED')}
+                        disabled={updatingPurchaseId === pur.id}
                         className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-400 px-3 py-2.5 text-xs font-bold text-black transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                       >
                         <CheckCircle2 className="h-4 w-4" /> Approve
@@ -530,6 +778,7 @@ const AdminProducts = () => {
                       <button
                         type="button"
                         onClick={() => handlePurchaseStatus(pur.id, 'REJECTED')}
+                        disabled={updatingPurchaseId === pur.id}
                         className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-500/15 px-3 py-2.5 text-xs font-bold text-red-200 transition hover:bg-red-500/25 focus:outline-none focus:ring-2 focus:ring-red-300"
                       >
                         <XCircle className="h-4 w-4" /> Reject
@@ -550,7 +799,7 @@ const AdminProducts = () => {
                   <tr className="border-b border-amber-400/20 text-[11px] font-black uppercase text-gray-400">
                     <th className="py-3 px-4">Client Name & Email</th>
                     <th className="py-3 px-4">Purchased Product</th>
-                    <th className="py-3 px-4">Amount Paid</th>
+                    <th className="py-3 px-4">Demo Amount</th>
                     <th className="py-3 px-4">Method / Channel</th>
                     <th className="py-3 px-4">Purchase Date</th>
                     <th className="py-3 px-4">Subscription Timer</th>
@@ -573,7 +822,43 @@ const AdminProducts = () => {
 
                       <td className="py-4 px-4 font-mono font-bold text-white">{pur.pricePaid}</td>
 
-                      <td className="py-4 px-4 text-gray-300">{pur.paymentMethod}</td>
+                      <td className="py-4 px-4 text-gray-300">
+                        <span>{pur.paymentMethodLabel || pur.paymentMethod} · Demo</span>
+                        {pur.receiptAvailable && (
+                          <a
+                            href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}
+                            className="mt-1 flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
+                          >
+                            <Download className="h-3 w-3" /> Receipt PDF
+                          </a>
+                        )}
+                        {pur.status === 'APPROVED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleResendPurchaseReceipt(pur)}
+                            disabled={updatingPurchaseId === pur.id}
+                            className="mt-1 flex items-center gap-1 text-[10px] font-bold text-amber-200 underline decoration-amber-200/40 underline-offset-2 hover:text-amber-100 disabled:opacity-50"
+                          >
+                            {pur.receiptAvailable ? 'Resend to both sides' : 'Generate & email receipt'}
+                          </button>
+                        )}
+                        {pur.receiptSentAt && (
+                          <span className="mt-1 block text-[10px] text-gray-400">Client receipt emailed</span>
+                        )}
+                        {pur.adminEmailsSentAt && (
+                          <span className="mt-1 block text-[10px] text-gray-400">Admin receipt emailed</span>
+                        )}
+                        {pur.paymentProofUrl && (
+                          <a
+                            href={pur.paymentProofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ml-2 text-[10px] font-bold text-cyan-200 underline decoration-cyan-200/40 underline-offset-2 hover:text-cyan-100"
+                          >
+                            Proof
+                          </a>
+                        )}
+                      </td>
 
                       <td className="py-4 px-4 text-gray-400 font-mono">{pur.purchasedOn}</td>
 
@@ -589,6 +874,7 @@ const AdminProducts = () => {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               onClick={() => handlePurchaseStatus(pur.id, 'APPROVED')}
+                              disabled={updatingPurchaseId === pur.id}
                               title="Approve Subscription"
                               aria-label={`Approve ${pur.userName}'s purchase`}
                               className="p-1.5 rounded-lg bg-amber-400 text-black hover:bg-yellow-300 cursor-pointer"
@@ -597,6 +883,7 @@ const AdminProducts = () => {
                             </button>
                             <button
                               onClick={() => handlePurchaseStatus(pur.id, 'REJECTED')}
+                              disabled={updatingPurchaseId === pur.id}
                               title="Reject Purchase"
                               aria-label={`Reject ${pur.userName}'s purchase`}
                               className="p-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 cursor-pointer"
@@ -731,6 +1018,7 @@ const AdminProducts = () => {
                     placeholder="https://example.com/product-image.jpg"
                     value={productForm.mediaUrl}
                     onChange={(event) => {
+                      setProductImageFile(null);
                       setProductForm((current) => ({ ...current, mediaUrl: event.target.value }));
                       setImagePreviewError(false);
                     }}
@@ -866,6 +1154,56 @@ const AdminProducts = () => {
                 />
               </div>
 
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-gray-300">Detailed Product Overview</label>
+                <textarea
+                  rows={4}
+                  placeholder="Explain what the product includes and how it works..."
+                  value={productForm.detailedDescription}
+                  onChange={(event) => setProductForm((current) => ({ ...current, detailedDescription: event.target.value }))}
+                  className="w-full resize-y rounded-xl border border-amber-400/30 bg-[#121003] px-4 py-2 text-xs text-white outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-bold text-gray-300">
+                  Product features
+                  <textarea
+                    rows={5}
+                    placeholder={'One feature per line\nInstant signal delivery\nAutomated risk tools'}
+                    value={productForm.featuresText}
+                    onChange={(event) => setProductForm((current) => ({ ...current, featuresText: event.target.value }))}
+                    className="w-full resize-y rounded-xl border border-amber-400/30 bg-[#121003] px-3 py-2 text-xs font-normal text-white outline-none focus:border-amber-400"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-bold text-gray-300">
+                  Technical specifications
+                  <textarea
+                    rows={5}
+                    placeholder={'One specification per line\nPlatform: MT5\nLatency: Under 10 ms'}
+                    value={productForm.specsText}
+                    onChange={(event) => setProductForm((current) => ({ ...current, specsText: event.target.value }))}
+                    className="w-full resize-y rounded-xl border border-amber-400/30 bg-[#121003] px-3 py-2 text-xs font-normal text-white outline-none focus:border-amber-400"
+                  />
+                  <span className="block text-[10px] font-normal text-gray-500">Use “Label: value” to show a specification label and value.</span>
+                </label>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-3 text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(productForm.isActive)}
+                  onChange={(event) => setProductForm((current) => ({ ...current, isActive: event.target.checked }))}
+                  className="mt-0.5 h-4 w-4 accent-amber-400"
+                />
+                <span>
+                  <span className="block font-bold text-white">Publish this product to clients</span>
+                  <span className="mt-1 block text-[10px] font-normal leading-relaxed text-gray-400">
+                    Unpublished products remain available in admin but are hidden from the client catalog.
+                  </span>
+                </span>
+              </label>
+
               <div className="sticky bottom-0 flex flex-col-reverse justify-end gap-2 border-t border-amber-400/10 bg-[#080702] pt-3 sm:flex-row sm:gap-3">
                 <button
                   type="button"
@@ -877,10 +1215,11 @@ const AdminProducts = () => {
 
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-amber-400 text-black font-extrabold text-xs flex items-center gap-2 hover:bg-yellow-300 transition-all cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+                  disabled={isSavingProduct}
+                  className="px-6 py-2.5 rounded-xl bg-amber-400 text-black font-extrabold text-xs flex items-center gap-2 hover:bg-yellow-300 transition-all cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.4)] disabled:cursor-wait disabled:opacity-60"
                 >
                   <Save className="w-4 h-4 stroke-[2.5]" />
-                  <span>{editingProduct ? 'Save Product' : 'Publish Product'}</span>
+                  <span>{isSavingProduct ? 'Saving product...' : editingProduct ? 'Save Product' : 'Publish Product'}</span>
                 </button>
               </div>
 

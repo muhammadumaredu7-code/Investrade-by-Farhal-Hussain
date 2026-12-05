@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ArrowUpRight,
   Building2,
@@ -21,6 +22,7 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../config/api.js';
 
 const emptyPricing = () => [{ duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }];
 
@@ -37,13 +39,14 @@ const createSubscriptionForm = (subscription, markets) => {
 
   return {
     marketId: subscription?.marketId || market?.id || '',
+    customerEmail: subscription?.customerEmail || '',
     marketName: subscription?.marketName || market?.name || '',
     badge: subscription?.badge || market?.badge || '',
     plan: subscription?.plan || '',
     price: subscription?.price || '',
     startDate: subscription?.startDate || '',
     expiryDate: subscription?.expiryDate || '',
-    status: subscription?.status || 'Active',
+    status: subscription?.status || 'Pending',
     accessLink: subscription?.accessLink || '',
     features: subscription?.features?.join('\n') || ''
   };
@@ -55,17 +58,36 @@ const marketIcons = {
   pmex: Coins
 };
 
+const requestVipSubscriptions = async () => {
+  const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions`, {
+    credentials: 'include'
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success || !Array.isArray(result.subscriptions)) {
+    throw new Error(result.message || 'VIP subscriptions could not be loaded.');
+  }
+  return result.subscriptions;
+};
+
 const AdminVipManagement = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     vipMarkets: markets,
     setVipMarkets,
+    vipMarketsLoading,
+    vipMarketsError,
+    refreshVipMarkets,
     vipSubscriptions,
     setVipSubscriptions
   } = useAppContext();
-  const [activeTab, setActiveTab] = useState('packages');
+  const [activeTab, setActiveTab] = useState(() => (
+    searchParams.get('tab') === 'subscriptions' ? 'subscriptions' : 'packages'
+  ));
   const [selectedMarketId, setSelectedMarketId] = useState(() => markets[0]?.id || '');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMarketId, setEditingMarketId] = useState(null);
+  const [isMarketSaving, setIsMarketSaving] = useState(false);
+  const [deletingMarketId, setDeletingMarketId] = useState(null);
   const [marketForm, setMarketForm] = useState(createMarketForm());
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [editingSubscriptionId, setEditingSubscriptionId] = useState(null);
@@ -73,6 +95,13 @@ const AdminVipManagement = () => {
   const [subscriptionSearch, setSubscriptionSearch] = useState('');
   const [subscriptionMarketFilter, setSubscriptionMarketFilter] = useState('all');
   const [subscriptionStatusFilter, setSubscriptionStatusFilter] = useState('all');
+  const [subscriptionsLoading, setSubscriptionsLoading] = useState(
+    searchParams.get('tab') === 'subscriptions'
+  );
+  const [subscriptionError, setSubscriptionError] = useState('');
+  const [subscriptionSaving, setSubscriptionSaving] = useState(false);
+  const [deletingSubscriptionId, setDeletingSubscriptionId] = useState(null);
+  const [resendingReceiptId, setResendingReceiptId] = useState(null);
   const pageCopy = dummyData.vipGroupsPage;
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const selectedMarket = markets.find((market) => market.id === selectedMarketId) || markets[0];
@@ -82,9 +111,46 @@ const AdminVipManagement = () => {
   );
   const profileAvatar = clientDirectoryRecord?.avatar || clientProfile.avatar;
 
+  const loadVipSubscriptions = useCallback(async () => {
+    try {
+      setVipSubscriptions(await requestVipSubscriptions());
+      setSubscriptionError('');
+    } catch (error) {
+      setVipSubscriptions([]);
+      setSubscriptionError(error.message || 'VIP subscriptions could not be loaded.');
+    } finally {
+      setSubscriptionsLoading(false);
+    }
+  }, [setVipSubscriptions]);
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'subscriptions') return undefined;
+    let active = true;
+    const load = async () => {
+      try {
+        const subscriptions = await requestVipSubscriptions();
+        if (active) {
+          setVipSubscriptions(subscriptions);
+          setSubscriptionError('');
+        }
+      } catch (error) {
+        if (active) {
+          setVipSubscriptions([]);
+          setSubscriptionError(error.message || 'VIP subscriptions could not be loaded.');
+        }
+      } finally {
+        if (active) setSubscriptionsLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, setVipSubscriptions]);
 
   useEffect(() => {
     const timerId = window.setInterval(() => setCurrentTime(Date.now()), 1000);
@@ -114,9 +180,8 @@ const AdminVipManagement = () => {
 
   const filteredSubscriptions = vipSubscriptions.filter((subscription) => {
     const searchText = [
-      clientProfile.name,
-      clientProfile.email,
-      clientDirectoryRecord?.phone,
+      subscription.customerName,
+      subscription.customerEmail,
       subscription.id,
       subscription.marketName,
       subscription.plan,
@@ -173,7 +238,7 @@ const AdminVipManagement = () => {
     }));
   };
 
-  const handleSaveMarket = (event) => {
+  const handleSaveMarket = async (event) => {
     event.preventDefault();
     const pricing = marketForm.pricing
       .filter((plan) => plan.duration.trim() && plan.pricePKR.trim() && plan.priceUSD.trim())
@@ -195,36 +260,86 @@ const AdminVipManagement = () => {
     }
 
     const existingMarket = markets.find((market) => market.id === editingMarketId);
-    const newId = marketForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const newId = marketForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      || `vip-group-${Date.now()}`;
     const savedMarket = {
-      id: existingMarket?.id || `${newId}-${Date.now()}`,
+      id: existingMarket?.id || newId,
       name: marketForm.name.trim(),
       badge: marketForm.badge.trim(),
       description: marketForm.description.trim(),
       features: marketForm.features.split('\n').map((feature) => feature.trim()).filter(Boolean),
       pricing
     };
-    const updatedMarkets = existingMarket
-      ? markets.map((market) => (market.id === existingMarket.id ? savedMarket : market))
-      : [...markets, savedMarket];
+    const endpoint = existingMarket
+      ? `${API_BASE_URL}/api/products/vip-groups/${encodeURIComponent(existingMarket.id)}`
+      : `${API_BASE_URL}/api/products/vip-groups`;
+    setIsMarketSaving(true);
+    try {
+      const response = await fetch(endpoint, {
+        method: existingMarket ? 'PATCH' : 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          marketId: savedMarket.id,
+          name: savedMarket.name,
+          badge: savedMarket.badge,
+          description: savedMarket.description,
+          features: savedMarket.features,
+          pricing: savedMarket.pricing
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.group) {
+        throw new Error(result.message || 'VIP market package could not be saved.');
+      }
 
-    setVipMarkets(updatedMarkets);
-    setSelectedMarketId(savedMarket.id);
-    closeMarketModal();
-    notify(existingMarket ? 'VIP market package updated' : 'VIP market package added');
+      setVipMarkets((current) => existingMarket
+        ? current.map((market) => market.id === existingMarket.id ? result.group : market)
+        : [...current, result.group]);
+      setSelectedMarketId(result.group.id);
+      closeMarketModal();
+      const refreshedMarkets = await refreshVipMarkets();
+      notify(refreshedMarkets
+        ? existingMarket ? 'VIP market package updated' : 'VIP market package added'
+        : 'Package saved, but the list could not be refreshed. Please retry.', !refreshedMarkets);
+    } catch (error) {
+      notify(error.message || 'VIP market package could not be saved.', true);
+    } finally {
+      setIsMarketSaving(false);
+    }
   };
 
-  const handleDeleteMarket = (market) => {
+  const handleDeleteMarket = async (market) => {
     if (markets.length <= 1) {
       notify('At least one VIP market package must remain', true);
       return;
     }
     if (!window.confirm(`Delete ${market.name} and its package plans?`)) return;
 
-    const updatedMarkets = markets.filter((item) => item.id !== market.id);
-    setVipMarkets(updatedMarkets);
-    if (selectedMarketId === market.id) setSelectedMarketId(updatedMarkets[0].id);
-    notify('VIP market package deleted');
+    setDeletingMarketId(market.id);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/products/vip-groups/${encodeURIComponent(market.id)}`,
+        { method: 'DELETE', credentials: 'include' }
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'VIP market package could not be deleted.');
+      }
+
+      const updatedMarkets = markets.filter((item) => item.id !== market.id);
+      setVipMarkets(updatedMarkets);
+      if (selectedMarketId === market.id) setSelectedMarketId(updatedMarkets[0]?.id || '');
+      const refreshedMarkets = await refreshVipMarkets();
+      notify(refreshedMarkets
+        ? 'VIP market package deleted'
+        : 'Package deleted, but the list could not be refreshed. Please retry.',
+      !refreshedMarkets);
+    } catch (error) {
+      notify(error.message || 'VIP market package could not be deleted.', true);
+    } finally {
+      setDeletingMarketId(null);
+    }
   };
 
   const openSubscriptionModal = (subscription = null) => {
@@ -239,45 +354,107 @@ const AdminVipManagement = () => {
     setSubscriptionForm(createSubscriptionForm(null, markets));
   };
 
-  const handleSaveSubscription = (event) => {
+  const handleSaveSubscription = async (event) => {
     event.preventDefault();
     const market = markets.find((item) => item.id === subscriptionForm.marketId);
     if (!market) {
       notify('Select an available VIP market', true);
       return;
     }
-    if (!subscriptionForm.plan.trim() || !subscriptionForm.price.trim() || !subscriptionForm.startDate.trim()) {
-      notify('Complete the plan, price, and subscribed date', true);
+    if (!subscriptionForm.plan.trim() || !subscriptionForm.price.trim()) {
+      notify('Complete the plan and price', true);
+      return;
+    }
+
+    if (!editingSubscriptionId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subscriptionForm.customerEmail.trim())) {
+      notify('Enter the registered customer email address', true);
       return;
     }
 
     const existingSubscription = vipSubscriptions.find((item) => item.id === editingSubscriptionId);
     const savedSubscription = {
-      id: existingSubscription?.id || `sub_${market.id}_${Date.now()}`,
       marketId: market.id,
-      marketName: market.name,
-      badge: market.badge,
       plan: subscriptionForm.plan.trim(),
       price: subscriptionForm.price.trim(),
-      startDate: subscriptionForm.startDate.trim(),
+      startDate: subscriptionForm.startDate.trim() || null,
       expiryDate: subscriptionForm.expiryDate.trim() || null,
       status: subscriptionForm.status,
       accessLink: subscriptionForm.accessLink.trim() || null,
       features: subscriptionForm.features.split('\n').map((feature) => feature.trim()).filter(Boolean)
     };
-    const updatedSubscriptions = existingSubscription
-      ? vipSubscriptions.map((item) => (item.id === existingSubscription.id ? savedSubscription : item))
-      : [...vipSubscriptions, savedSubscription];
-
-    setVipSubscriptions(updatedSubscriptions);
-    closeSubscriptionModal();
-    notify(existingSubscription ? 'VIP subscription updated' : 'VIP subscription added');
+    setSubscriptionSaving(true);
+    try {
+      const response = await fetch(
+        existingSubscription
+          ? `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(existingSubscription.id)}`
+          : `${API_BASE_URL}/api/products/vip-subscriptions`,
+        {
+          method: existingSubscription ? 'PATCH' : 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...savedSubscription,
+            ...(existingSubscription ? {} : { customerEmail: subscriptionForm.customerEmail.trim() })
+          })
+        }
+      );
+      const result = await response.json();
+      if (result.subscription) {
+        setVipSubscriptions((current) => existingSubscription
+          ? current.map((item) => item.id === result.subscription.id ? result.subscription : item)
+          : [result.subscription, ...current]);
+      }
+      if (!response.ok || !result.success || !result.subscription) {
+        throw new Error(result.message || 'VIP subscription could not be saved.');
+      }
+      closeSubscriptionModal();
+      notify(existingSubscription ? 'VIP subscription updated' : 'VIP subscription added');
+    } catch (error) {
+      notify(error.message || 'VIP subscription could not be saved.', true);
+    } finally {
+      setSubscriptionSaving(false);
+    }
   };
 
-  const handleDeleteSubscription = (subscription) => {
+  const handleDeleteSubscription = async (subscription) => {
     if (!window.confirm(`Delete the ${subscription.marketName} subscription?`)) return;
-    setVipSubscriptions((current) => current.filter((item) => item.id !== subscription.id));
-    notify('VIP subscription deleted');
+    setDeletingSubscriptionId(subscription.id);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(subscription.id)}`,
+        { method: 'DELETE', credentials: 'include' }
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'VIP subscription could not be deleted.');
+      setVipSubscriptions((current) => current.filter((item) => item.id !== subscription.id));
+      notify('VIP subscription deleted');
+    } catch (error) {
+      notify(error.message || 'VIP subscription could not be deleted.', true);
+    } finally {
+      setDeletingSubscriptionId(null);
+    }
+  };
+
+  const handleResendReceipt = async (subscription) => {
+    setResendingReceiptId(subscription.id);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(subscription.id)}/receipt`,
+        { method: 'POST', credentials: 'include' }
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.subscription) {
+        throw new Error(result.message || 'Payment receipt could not be sent.');
+      }
+      setVipSubscriptions((current) => current.map((item) => (
+        item.id === result.subscription.id ? result.subscription : item
+      )));
+      notify('Payment receipt sent');
+    } catch (error) {
+      notify(error.message || 'Payment receipt could not be sent.', true);
+    } finally {
+      setResendingReceiptId(null);
+    }
   };
 
   return (
@@ -314,16 +491,34 @@ const AdminVipManagement = () => {
           )}
         </header>
 
+        {vipMarketsError && (
+          <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.06] px-4 py-3 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+            <p>{vipMarketsError}</p>
+            <button
+              type="button"
+              onClick={() => void refreshVipMarkets()}
+              disabled={vipMarketsLoading}
+              className="min-h-9 rounded-lg border border-rose-200/20 px-3 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-400/10 disabled:opacity-50"
+            >
+              {vipMarketsLoading ? 'Retrying…' : 'Retry loading'}
+            </button>
+          </div>
+        )}
+
+        {vipMarketsLoading && (
+          <p role="status" className="text-sm text-gray-400">Loading VIP groups from the database…</p>
+        )}
+
         <nav aria-label="VIP management views" className="grid w-full max-w-lg grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1 sm:rounded-2xl">
-          <button type="button" onClick={() => setActiveTab('packages')} aria-pressed={activeTab === 'packages'} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${activeTab === 'packages' ? 'bg-amber-300 text-black' : 'text-gray-400 hover:bg-white/[0.05] hover:text-white'}`}>
+          <button type="button" onClick={() => { setActiveTab('packages'); setSearchParams({ tab: 'packages' }); }} aria-pressed={activeTab === 'packages'} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${activeTab === 'packages' ? 'bg-amber-300 text-black' : 'text-gray-400 hover:bg-white/[0.05] hover:text-white'}`}>
             <Crown className="h-4 w-4" aria-hidden="true" /> Packages
           </button>
-          <button type="button" onClick={() => setActiveTab('subscriptions')} aria-pressed={activeTab === 'subscriptions'} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${activeTab === 'subscriptions' ? 'bg-amber-300 text-black' : 'text-gray-400 hover:bg-white/[0.05] hover:text-white'}`}>
+          <button type="button" onClick={() => { setSubscriptionsLoading(true); setSearchParams({ tab: 'subscriptions' }); if (activeTab === 'subscriptions') void loadVipSubscriptions(); else setActiveTab('subscriptions'); }} aria-pressed={activeTab === 'subscriptions'} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${activeTab === 'subscriptions' ? 'bg-amber-300 text-black' : 'text-gray-400 hover:bg-white/[0.05] hover:text-white'}`}>
             <Users className="h-4 w-4" aria-hidden="true" /> Subscriptions ({vipSubscriptions.length})
           </button>
         </nav>
 
-        {activeTab === 'packages' && (markets.length > 0 ? (
+        {activeTab === 'packages' && (vipMarketsLoading ? null : markets.length > 0 ? (
           <>
             <nav aria-label="VIP markets" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {markets.map((market) => {
@@ -367,7 +562,7 @@ const AdminVipManagement = () => {
                     <button type="button" onClick={() => openMarketModal(selectedMarket)} aria-label="Edit selected market" title="Edit market" className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-amber-300/20 bg-amber-300/[0.06] text-amber-200 transition-colors hover:bg-amber-300/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">
                       <Edit className="h-4 w-4" aria-hidden="true" />
                     </button>
-                    <button type="button" onClick={() => handleDeleteMarket(selectedMarket)} aria-label="Delete selected market" title="Delete market" className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-300/20 bg-rose-400/[0.06] text-rose-300 transition-colors hover:bg-rose-400/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+                    <button type="button" onClick={() => void handleDeleteMarket(selectedMarket)} disabled={markets.length <= 1 || deletingMarketId === selectedMarket.id} aria-label="Delete selected market" title={markets.length <= 1 ? 'At least one group must remain' : 'Delete market'} className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-300/20 bg-rose-400/[0.06] text-rose-300 transition-colors hover:bg-rose-400/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-40">
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
@@ -435,8 +630,10 @@ const AdminVipManagement = () => {
                 Status
                 <select value={subscriptionStatusFilter} onChange={(event) => setSubscriptionStatusFilter(event.target.value)} className="min-h-10 w-full rounded-lg border border-white/[0.1] bg-[#10140f] px-3 py-2 text-sm font-normal text-white outline-none focus:border-amber-300/40">
                   <option value="all">All statuses</option>
+                  <option value="Pending">Pending</option>
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
+                  <option value="Rejected">Rejected</option>
                   <option value="Expired">Expired</option>
                 </select>
               </label>
@@ -450,7 +647,16 @@ const AdminVipManagement = () => {
               <span>Showing {filteredSubscriptions.length} of {vipSubscriptions.length} subscriptions</span>
             </div>
 
-            {filteredSubscriptions.length > 0 ? filteredSubscriptions.map((subscription) => {
+            {subscriptionError && (
+              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.06] px-4 py-3 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                <p>{subscriptionError}</p>
+                <button type="button" onClick={() => { setSubscriptionsLoading(true); void loadVipSubscriptions(); }} className="min-h-9 rounded-lg border border-rose-200/20 px-3 text-xs font-semibold">Retry</button>
+              </div>
+            )}
+
+            {subscriptionsLoading ? (
+              <p role="status" className="rounded-xl border border-white/[0.08] p-6 text-center text-sm text-gray-400">Loading subscription records from the database…</p>
+            ) : filteredSubscriptions.length > 0 ? filteredSubscriptions.map((subscription) => {
               const effectiveStatus = getSubscriptionStatus(subscription);
 
               return (
@@ -458,15 +664,15 @@ const AdminVipManagement = () => {
                 <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="mb-3 flex min-w-0 items-center gap-3">
-                      <img src={profileAvatar} alt={clientProfile.name} className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover" />
+                      <img src={profileAvatar} alt={subscription.customerName || 'VIP client'} className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover" />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">{clientProfile.name}</p>
-                        <p className="truncate text-xs text-gray-400">{clientProfile.email}</p>
+                        <p className="truncate text-sm font-semibold text-white">{subscription.customerName || 'VIP client'}</p>
+                        <p className="truncate text-xs text-gray-400">{subscription.customerEmail || 'No email recorded'}</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="break-words text-base font-semibold text-white">{subscription.marketName}</h2>
-                      <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase ${effectiveStatus === 'Active' ? 'border-emerald-300/20 bg-emerald-400/10 text-emerald-200' : effectiveStatus === 'Expired' ? 'border-rose-300/20 bg-rose-400/10 text-rose-200' : 'border-gray-400/20 bg-gray-400/10 text-gray-300'}`}>{effectiveStatus}</span>
+                      <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase ${effectiveStatus === 'Active' ? 'border-emerald-300/20 bg-emerald-400/10 text-emerald-200' : ['Expired', 'Rejected'].includes(effectiveStatus) ? 'border-rose-300/20 bg-rose-400/10 text-rose-200' : effectiveStatus === 'Pending' ? 'border-amber-300/20 bg-amber-400/10 text-amber-200' : 'border-gray-400/20 bg-gray-400/10 text-gray-300'}`}>{effectiveStatus}</span>
                     </div>
                     <p className="mt-1 text-xs text-gray-400">{subscription.badge} <span className="px-1 text-gray-600">·</span> {subscription.marketId}</p>
                     <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-amber-200">
@@ -478,7 +684,12 @@ const AdminVipManagement = () => {
                     <button type="button" onClick={() => openSubscriptionModal(subscription)} aria-label={`Edit ${subscription.marketName} subscription`} title="Edit subscription" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300/20 bg-amber-300/[0.06] text-amber-200 transition-colors hover:bg-amber-300/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">
                       <Edit className="h-4 w-4" aria-hidden="true" />
                     </button>
-                    <button type="button" onClick={() => handleDeleteSubscription(subscription)} aria-label={`Delete ${subscription.marketName} subscription`} title="Delete subscription" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-300/20 bg-rose-400/[0.06] text-rose-300 transition-colors hover:bg-rose-400/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+                    {subscription.status === 'Active' && (
+                      <button type="button" onClick={() => void handleResendReceipt(subscription)} disabled={resendingReceiptId === subscription.id} aria-label={`Resend receipt for ${subscription.marketName}`} title="Resend payment receipt" className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-400/[0.06] px-3 text-xs text-emerald-200 transition-colors hover:bg-emerald-400/15 disabled:opacity-50">
+                        {resendingReceiptId === subscription.id ? 'Sending…' : 'Resend receipt'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => void handleDeleteSubscription(subscription)} disabled={deletingSubscriptionId === subscription.id} aria-label={`Delete ${subscription.marketName} subscription`} title="Delete subscription" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-300/20 bg-rose-400/[0.06] text-rose-300 transition-colors hover:bg-rose-400/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-50">
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
@@ -488,6 +699,12 @@ const AdminVipManagement = () => {
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Plan</dt><dd className="mt-1 text-sm font-medium text-white">{subscription.plan}</dd></div>
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Price</dt><dd className="mt-1 text-sm font-semibold text-amber-200">{subscription.price}</dd></div>
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Start / Expiry</dt><dd className="mt-1 break-words text-xs text-gray-200">{subscription.startDate} <span className="text-gray-600">/</span> {subscription.expiryDate || 'N/A'}</dd></div>
+                </dl>
+                <dl className="grid gap-x-6 gap-y-4 border-t border-white/[0.06] py-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentMethod === 'qr' ? 'QR / bank transfer' : 'Card (demo)'}</dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment status</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentStatus || 'Pending'}</dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Receipt</dt><dd className="mt-1 text-xs text-gray-200">{subscription.receiptSentAt ? 'Sent' : 'Not sent'}</dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment proof</dt><dd className="mt-1 text-xs">{subscription.paymentProofUrl ? <a href={subscription.paymentProofUrl} target="_blank" rel="noreferrer" className="text-sky-300 underline">View proof</a> : <span className="text-gray-500">Not provided</span>}</dd></div>
                 </dl>
                 <div className="grid gap-4 border-t border-white/[0.06] pt-4 lg:grid-cols-2">
                   <div>
@@ -575,8 +792,8 @@ const AdminVipManagement = () => {
 
               <footer className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
                 <button type="button" onClick={closeMarketModal} className="min-h-10 rounded-lg border border-white/[0.1] px-4 text-sm font-medium text-gray-300 transition-colors hover:bg-white/[0.05]">Cancel</button>
-                <button type="submit" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200">
-                  <Save className="h-4 w-4" aria-hidden="true" /> Save package
+                <button type="submit" disabled={isMarketSaving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200 disabled:cursor-wait disabled:opacity-60">
+                  <Save className="h-4 w-4" aria-hidden="true" /> {isMarketSaving ? 'Saving…' : 'Save package'}
                 </button>
               </footer>
             </form>
@@ -598,6 +815,12 @@ const AdminVipManagement = () => {
             </header>
 
             <form onSubmit={handleSaveSubscription} className="space-y-4">
+              {!editingSubscriptionId && (
+                <label className="block space-y-1.5 text-xs font-medium text-gray-300">
+                  Registered customer email
+                  <input required type="email" autoComplete="email" value={subscriptionForm.customerEmail} onChange={(event) => setSubscriptionForm((current) => ({ ...current, customerEmail: event.target.value }))} placeholder="client@example.com" className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" />
+                </label>
+              )}
               <label className="block space-y-1.5 text-xs font-medium text-gray-300">
                 Market
                 <select required value={subscriptionForm.marketId} onChange={(event) => setSubscriptionForm((current) => ({ ...current, marketId: event.target.value }))} className="w-full rounded-lg border border-white/[0.1] bg-[#10140f] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50">
@@ -608,15 +831,17 @@ const AdminVipManagement = () => {
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5 text-xs font-medium text-gray-300">Plan<input required value={subscriptionForm.plan} onChange={(event) => setSubscriptionForm((current) => ({ ...current, plan: event.target.value }))} className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" /></label>
                 <label className="space-y-1.5 text-xs font-medium text-gray-300">Price<input required value={subscriptionForm.price} onChange={(event) => setSubscriptionForm((current) => ({ ...current, price: event.target.value }))} className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" /></label>
-                <label className="space-y-1.5 text-xs font-medium text-gray-300">Start date<input required value={subscriptionForm.startDate} onChange={(event) => setSubscriptionForm((current) => ({ ...current, startDate: event.target.value }))} placeholder="YYYY-MM-DD or N/A" className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" /></label>
+                <label className="space-y-1.5 text-xs font-medium text-gray-300">Start date<input value={subscriptionForm.startDate} onChange={(event) => setSubscriptionForm((current) => ({ ...current, startDate: event.target.value }))} placeholder="YYYY-MM-DD or blank" className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" /></label>
                 <label className="space-y-1.5 text-xs font-medium text-gray-300">Expiry date<input value={subscriptionForm.expiryDate} onChange={(event) => setSubscriptionForm((current) => ({ ...current, expiryDate: event.target.value }))} placeholder="YYYY-MM-DD or blank" className="w-full rounded-lg border border-white/[0.1] bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50" /></label>
               </div>
 
               <label className="block space-y-1.5 text-xs font-medium text-gray-300">
                 Status
                 <select value={subscriptionForm.status} onChange={(event) => setSubscriptionForm((current) => ({ ...current, status: event.target.value }))} className="w-full rounded-lg border border-white/[0.1] bg-[#10140f] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-300/50">
+                  <option value="Pending">Pending</option>
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
+                  <option value="Rejected">Rejected</option>
                 </select>
               </label>
 
@@ -629,8 +854,8 @@ const AdminVipManagement = () => {
 
               <footer className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
                 <button type="button" onClick={closeSubscriptionModal} className="min-h-10 rounded-lg border border-white/[0.1] px-4 text-sm font-medium text-gray-300 transition-colors hover:bg-white/[0.05]">Cancel</button>
-                <button type="submit" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200">
-                  <Save className="h-4 w-4" aria-hidden="true" /> Save subscription
+                <button type="submit" disabled={subscriptionSaving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200 disabled:cursor-wait disabled:opacity-60">
+                  <Save className="h-4 w-4" aria-hidden="true" /> {subscriptionSaving ? 'Saving…' : 'Save subscription'}
                 </button>
               </footer>
             </form>

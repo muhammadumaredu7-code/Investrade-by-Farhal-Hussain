@@ -2,15 +2,20 @@ import express from "express";
 import multer from "multer";
 import {
     createAccount,
+    createAdminAccount,
     createForexAccount,
     completeForexAccount,
     deleteAccount,
+    deleteMyAccount,
     deleteMyForexAccount,
+    downloadAllAccountDocuments,
     getAccountById,
     getForexAccountForCompletion,
     getMyForexAccountById,
+    listMyAccounts,
     listMyForexAccounts,
     listAccounts,
+    updateMyAccount,
     updateAccount
 } from "../controller/accountController.js";
 import { adminAuth, protect } from "../middleware/Auth.js";
@@ -60,9 +65,13 @@ const forexScreenshot = (req, res, next) => forexScreenshotUpload.single("screen
 
 const router = express.Router();
 
-router.post("/", accountDocuments, createAccount);
+router.post("/admin-intake", protect, adminAuth, createAdminAccount);
+router.post("/", protect, accountDocuments, createAccount);
 router.post("/forex", protect, createForexAccount);
 router.get("/forex/complete/:accountId", getForexAccountForCompletion);
+router.get("/mine", protect, listMyAccounts);
+router.patch("/mine/:accountId", protect, accountDocuments, updateMyAccount);
+router.delete("/mine/:accountId", protect, deleteMyAccount);
 router.get("/forex/mine", protect, listMyForexAccounts);
 router.get("/forex/mine/:accountId", protect, getMyForexAccountById);
 router.patch("/forex/:accountId/complete", forexScreenshot, completeForexAccount);
@@ -71,6 +80,7 @@ router.delete("/forex/mine/:accountId", protect, deleteMyForexAccount);
 router.use(protect);
 router.use(adminAuth);
 router.get("/", listAccounts);
+router.get("/:accountId/documents/download-all", downloadAllAccountDocuments);
 router.get("/:accountId", getAccountById);
 router.patch("/:accountId", accountDocuments, updateAccount);
 router.put("/:accountId", accountDocuments, updateAccount);

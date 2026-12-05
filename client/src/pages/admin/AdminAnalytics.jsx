@@ -324,6 +324,8 @@ const AdminAnalytics = () => {
   const {
     siteContent,
     updateSiteContent,
+    accountOpeningContentLoading,
+    saveAccountOpeningPage,
     accountManagementPdf,
     accountManagementPdfLoaded,
     accountManagementPdfError,
@@ -361,12 +363,20 @@ const AdminAnalytics = () => {
     setContentDraft(null);
   };
 
-  const commitSource = (nextValue) => {
+  const commitSource = async (nextValue) => {
     try {
       const contentToSave = activeSource.key === 'reviewsData' && !Array.isArray(nextValue)
         ? { ...nextValue, totalCount: nextValue.testimonials?.length || 0 }
         : nextValue;
-      updateSiteContent(activeSource.key, contentToSave);
+      if (activeSource.key === 'accountOpeningPage') {
+        if (accountOpeningContentLoading) {
+          toast.error('Account-opening content is still loading. Please try again in a moment.');
+          return false;
+        }
+        await saveAccountOpeningPage(contentToSave);
+      } else {
+        updateSiteContent(activeSource.key, contentToSave);
+      }
       return true;
     } catch (error) {
       console.error('Unable to save managed site content.', error);
@@ -375,9 +385,9 @@ const AdminAnalytics = () => {
     }
   };
 
-  const saveContentFields = (event) => {
+  const saveContentFields = async (event) => {
     event.preventDefault();
-    if (commitSource(contentDraft)) {
+    if (await commitSource(contentDraft)) {
       setContentDraft(null);
       toast.success(`${activeSource.label} updated.`);
     }
@@ -653,7 +663,7 @@ const AdminAnalytics = () => {
 
       const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
       if (!Array.isArray(currentData)) setAtPath(nextSource, collectionPath, nextCollection);
-      if (commitSource(nextSource)) {
+      if (await commitSource(nextSource)) {
         if (isLegalLink) {
           const previousFileId = editingRecordIndex === null ? null : records[editingRecordIndex]?.fileId;
           if (previousFileId && previousFileId !== nextRecord.fileId) {
@@ -676,7 +686,7 @@ const AdminAnalytics = () => {
     else nextCollection[editingRecordIndex] = nextRecord;
     const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
     if (!Array.isArray(currentData)) setAtPath(nextSource, collectionPath, nextCollection);
-    if (commitSource(nextSource)) {
+    if (await commitSource(nextSource)) {
       setRecordDraft(null);
       toast.success(editingRecordIndex === null ? 'Item created.' : 'Item updated.');
     }
@@ -715,7 +725,7 @@ const AdminAnalytics = () => {
     const nextCollection = records.filter((_, index) => index !== deleteRecordIndex);
     const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
     if (!Array.isArray(currentData)) setAtPath(nextSource, collectionPath, nextCollection);
-    if (commitSource(nextSource)) {
+    if (await commitSource(nextSource)) {
       if (activeSource.key === 'footerData' && currentCollection === 'legalLinks' && deletedRecord?.fileId) {
         try {
           await deleteLegalLinkFile(deletedRecord.fileId);

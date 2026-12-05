@@ -7,22 +7,24 @@
   "scripts": {
     "server": "nodemon server.js",
     "start": "node server.js",
-    "test": "node --test controller/userController.test.js"
+    "test": "node --test controller/accountManagmentController.test.js controller/authController.test.js controller/courseController.test.js services/accountManagementSecurity.test.js services/emailVerification.test.js controller/userController.test.js middleware/Auth.test.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@clerk/express": "^2.1.84",
     "bcrypt": "^6.0.0",
     "cloudinary": "^2.11.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
+    "google-auth-library": "^11.3.4",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
-    "svix": "^2.9.1"
+    "nodemailer": "^10.6.1",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.14",

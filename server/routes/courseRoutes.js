@@ -2,12 +2,15 @@ import express from "express";
 import multer from "multer";
 import {
     createCourse,
+    addCourseComment,
     deleteCourse,
     getCourseById,
+    getCourseInteractions,
     listCourses,
+    setCourseLike,
     updateCourse
 } from "../controller/courseController.js";
-import { adminAuth, protect } from "../middleware/Auth.js";
+import { adminAuth, optionalProtect, protect } from "../middleware/Auth.js";
 
 const router = express.Router();
 const upload = multer({
@@ -31,6 +34,9 @@ const courseImages = (req, res, next) => upload.fields([
 });
 
 router.get("/", listCourses);
+router.get("/:courseId/interactions", optionalProtect, getCourseInteractions);
+router.put("/:courseId/like", protect, setCourseLike);
+router.post("/:courseId/comments", protect, addCourseComment);
 router.get("/:courseId", getCourseById);
 
 router.use(protect);

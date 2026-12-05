@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   FileText,
@@ -13,6 +13,8 @@ import {
   X
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
+import { useAuth } from '../../../context/authContext.js';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const NOMINEE_RELATION_OPTIONS = [
   'Father',
@@ -46,7 +48,9 @@ const DEFAULT_NOMINEE_RELATION_FIELD = {
 };
 
 const PsxRegistration = () => {
-  const { addAccountRequest, siteContent } = useAppContext();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { siteContent } = useAppContext();
   const registrationConfig = siteContent.accountOpeningPage.psxRegistration;
   const documentUploadGuidelines = registrationConfig.documentUploadGuidelines;
   const configuredRegistrationFields = registrationConfig.formFields || [];
@@ -90,44 +94,71 @@ const PsxRegistration = () => {
 
   const getRegistrationValue = (fieldId) => {
     const field = registrationFields.find((item) => item.id === fieldId);
-    return field ? formData[field.key] || '' : '';
+    if (!field) return '';
+    const profileValue = {
+      fullName: user?.name || user?.fullName,
+      email: user?.email,
+      mobileNumber: user?.phone || user?.phoneNumber
+    }[field.key];
+    return formData[field.key] || profileValue || '';
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setIsSubmitting(true);
+    if (!user?._id) {
+      toast.error('Please sign in before submitting your PSX application.');
+      navigate('/login');
+      return;
+    }
 
-    setTimeout(() => {
-      try {
-        const getSectionDetails = (section) => Object.fromEntries(
-          registrationFields
-            .filter((field) => field.section === section && formData[field.key]?.trim())
-            .map((field) => [field.label, formData[field.key].trim()])
-        );
-        addAccountRequest({
-          market: 'Pakistan Stock Exchange (PSX)',
-          marketId: 'psx',
-          accountType: accountType === 'sahulat' ? 'PSX Saahulat' : 'PSX Normal / Standard',
-          fullName: getRegistrationValue('fullName').trim(),
-          email: getRegistrationValue('email').trim(),
-          phone: getRegistrationValue('mobileNumber').trim(),
-          occupation: getRegistrationValue('occupation') || 'Not provided',
-          source: 'PSX registration form',
-          formResponses: { ...formData },
-          details: {
-            applicant: getSectionDetails('applicant'),
-            nominee: getSectionDetails('nominee')
-          }
-        });
-        setIsSubmitted(true);
-        toast.success('Application received. Our team will contact you.');
-      } catch (error) {
-        console.error('Unable to submit PSX account request.', error);
-        toast.error('Your application could not be saved. Please try again.');
-      } finally {
-        setIsSubmitting(false);
+    setIsSubmitting(true);
+    try {
+      const submittedFormData = {
+        ...formData,
+        fullName: getRegistrationValue('fullName').trim(),
+        email: getRegistrationValue('email').trim(),
+        mobileNumber: getRegistrationValue('mobileNumber').trim()
+      };
+      const getSectionDetails = (section) => Object.fromEntries(
+        registrationFields
+          .filter((field) => field.section === section && submittedFormData[field.key]?.trim())
+          .map((field) => [field.label, submittedFormData[field.key].trim()])
+      );
+      const requestBody = new FormData();
+      requestBody.append('marketId', 'psx');
+      requestBody.append('accountType', accountType === 'sahulat' ? 'PSX Saahulat' : 'PSX Normal / Standard');
+      requestBody.append('fullName', submittedFormData.fullName);
+      requestBody.append('email', submittedFormData.email);
+      requestBody.append('phone', submittedFormData.mobileNumber);
+      requestBody.append('occupation', submittedFormData.occupation || '');
+      requestBody.append('source', 'PSX registration form');
+      requestBody.append('formResponses', JSON.stringify(submittedFormData));
+      requestBody.append('details', JSON.stringify({
+        applicant: getSectionDetails('applicant'),
+        nominee: getSectionDetails('nominee')
+      }));
+      Object.entries(files).forEach(([key, file]) => {
+        if (file) requestBody.append(key, file);
+      });
+
+      const response = await fetch(`${API_BASE_URL}/api/accounts`, {
+        method: 'POST',
+        credentials: 'include',
+        body: requestBody
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.account?.id) {
+        throw new Error(result.message || 'Your PSX application could not be saved.');
       }
-    }, 2500);
+
+      setIsSubmitted(true);
+      toast.success('Your PSX application has been securely submitted for review.');
+    } catch (error) {
+      console.error('Unable to submit PSX account request.', error);
+      toast.error(error.message || 'Your application could not be saved. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -187,10 +218,10 @@ const PsxRegistration = () => {
               </p>
               <div className="pt-4">
                 <Link
-                  to="/home"
+                  to="/account-opening?track=true"
                   className="px-8 py-3 rounded-2xl bg-[#a3e635] text-black font-black text-xs inline-flex items-center gap-2 hover:bg-[#84cc16] transition-colors"
                 >
-                  <span>Return to Homepage</span>
+                  <span>Track your application</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -212,7 +243,7 @@ const PsxRegistration = () => {
                       {field.type === 'select' ? (
                         <select
                           required={field.required}
-                          value={formData[field.key] || ''}
+                          value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
                           className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
                         >
@@ -224,7 +255,7 @@ const PsxRegistration = () => {
                           type={['text', 'email', 'tel', 'date'].includes(field.type) ? field.type : 'text'}
                           required={field.required}
                           placeholder={field.placeholder}
-                          value={formData[field.key] || ''}
+                          value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
                           className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
                         />
@@ -248,7 +279,7 @@ const PsxRegistration = () => {
                       {field.type === 'select' ? (
                         <select
                           required={field.required}
-                          value={formData[field.key] || ''}
+                          value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
                           className="w-full bg-[#081806] border border-violet-300/20 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-violet-300 transition-colors"
                         >
@@ -261,7 +292,7 @@ const PsxRegistration = () => {
                           required={field.required}
                           autoComplete="off"
                           placeholder={field.placeholder}
-                          value={formData[field.key] || ''}
+                          value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
                           className="w-full bg-[#081806] border border-violet-300/20 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-violet-300 transition-colors"
                         />

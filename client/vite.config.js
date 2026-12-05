@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss()
   ],
   server: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups'
+    },
     proxy: {
       '/api/accounts': {
         target: 'http://localhost:5000',

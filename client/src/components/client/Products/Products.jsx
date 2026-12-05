@@ -13,7 +13,7 @@ import { useAppContext } from '../../../context/AppContext.jsx';
 const Products = () => {
   const data = dummyData.productsPage;
   const [activeCategory, setActiveCategory] = useState('All');
-  const { products } = useAppContext();
+  const { products, productsLoading, productsError, refreshProducts } = useAppContext();
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -23,9 +23,10 @@ const Products = () => {
 
   const categories = ['All', 'Bots & Signals', 'Copy Trading', 'Staking & Earn'];
 
+  const activeProducts = products.filter((product) => product.isActive !== false);
   const filteredProducts = activeCategory === 'All'
-    ? products
-    : products.filter((p) => p.category === activeCategory);
+    ? activeProducts
+    : activeProducts.filter((product) => product.category === activeCategory);
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
@@ -84,6 +85,23 @@ const Products = () => {
             ))}
           </div>
 
+          {productsError && (
+            <div role="alert" className="mx-auto flex max-w-2xl flex-col items-center gap-3 rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-5 text-center sm:flex-row sm:justify-between sm:text-left">
+              <p className="text-sm text-rose-100">{productsError}</p>
+              <button
+                type="button"
+                onClick={() => void refreshProducts()}
+                className="min-h-10 shrink-0 rounded-lg border border-rose-200/20 px-4 text-xs font-bold text-rose-100 transition hover:bg-rose-200/10"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {productsLoading && products.length === 0 && (
+            <p role="status" className="text-center text-sm text-gray-400">Loading the product catalog...</p>
+          )}
+
           {/* ---------------- 3. PRODUCTS GRID ---------------- */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             {filteredProducts.map((product) => (
@@ -125,7 +143,7 @@ const Products = () => {
 
                     {/* Features List */}
                     <div className="space-y-2 pt-2 border-t border-[#a3e635]/15">
-                      {product.features.slice(0, 3).map((feat, idx) => (
+                      {(product.features || []).slice(0, 3).map((feat, idx) => (
                         <div key={idx} className="flex items-center gap-2 text-xs text-gray-300">
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#a3e635] shrink-0" />
                           <span className="truncate">{feat}</span>
@@ -158,6 +176,16 @@ const Products = () => {
               </Link>
             ))}
           </div>
+
+          {!productsLoading && !productsError && filteredProducts.length === 0 && (
+            <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-[#040e04]/80 p-8 text-center">
+              <Package className="mx-auto h-8 w-8 text-[#a3e635]" />
+              <h2 className="mt-3 text-lg font-bold text-white">No products available yet</h2>
+              <p className="mt-1 text-sm text-gray-400">
+                Products published by our team will appear here.
+              </p>
+            </div>
+          )}
 
         </div>
       </main>

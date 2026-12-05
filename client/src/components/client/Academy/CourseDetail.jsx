@@ -5,10 +5,7 @@ import {
   PlayCircle,
   Lock,
   Unlock,
-  CreditCard,
-  QrCode,
   X,
-  Upload,
   Heart,
   MessageSquare,
   Send,
@@ -20,92 +17,205 @@ import {
 
 
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { useAuth } from '../../../context/authContext.js';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const CourseDetail = () => {
   const { id } = useParams();
-  const { academyCourses } = useAppContext();
+  const {
+    academyCourses,
+    academyCoursesLoading,
+    academyCoursesError,
+    refreshAcademyCourses,
+    courseEnrollments,
+    courseEnrollmentsLoading,
+    courseEnrollmentsError,
+    refreshCourseEnrollments
+  } = useAppContext();
+  const { user, isLoading: authLoading } = useAuth();
   const course = academyCourses.find((item) => item.id === id);
-  
-  // Interactive States
-  const [isPurchased, setIsPurchased] = useState(false);
+  const courseEnrollment = courseEnrollments.find((enrollment) => enrollment.courseId === course?.id);
+  const hasAccess = courseEnrollment && ['ACTIVE', 'COMPLETED'].includes(courseEnrollment.status);
+  const enrollmentPending = courseEnrollment?.status === 'PENDING';
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('card');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isProofStep, setIsProofStep] = useState(false);
-  const [paymentProof, setPaymentProof] = useState(null);
-  const [cardDetails, setCardDetails] = useState({
-    name: '',
-    cardNumber: '',
-    expiry: '',
-    cvv: ''
-  });
+  const [checkoutError, setCheckoutError] = useState('');
   const [activeModuleIndex, setActiveModuleIndex] = useState(0);
-  const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(() => course?.likesCount || 0);
-
-  // Comments Engine State
-  const [comments, setComments] = useState(() => course?.comments || []);
-  const [userName, setUserName] = useState('');
+  const [courseInteraction, setCourseInteraction] = useState(null);
+  const [interactionRetryKey, setInteractionRetryKey] = useState(0);
+  const [interactionErrorState, setInteractionErrorState] = useState(null);
+  const [isLiking, setIsLiking] = useState(false);
+  const [isPostingComment, setIsPostingComment] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const currentUserId = user?.id || null;
+  const currentInteraction = courseInteraction?.courseId === course?.id
+    && courseInteraction?.userId === currentUserId ? courseInteraction : null;
+  const interactionError = interactionErrorState?.courseId === course?.id
+    && interactionErrorState?.userId === currentUserId ? interactionErrorState.message : '';
+  const interactionLoading = Boolean(course && !currentInteraction && !interactionError);
+  const liked = Boolean(currentInteraction?.likedByMe);
+  const likeCount = Number(currentInteraction?.likesCount ?? course?.likesCount) || 0;
+  const comments = Array.isArray(currentInteraction?.comments)
+    ? currentInteraction.comments
+    : Array.isArray(course?.comments) ? course.comments : [];
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id]);
 
-  if (!course) return null;
+  useEffect(() => {
+    if (!course?.id) return undefined;
+    let active = true;
+    const courseId = course.id;
+
+    const loadInteractions = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(courseId)}/interactions`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.interaction) {
+          throw new Error(result.message || 'Course feedback could not be loaded.');
+        }
+        if (active) {
+          setCourseInteraction({ courseId, userId: currentUserId, ...result.interaction });
+        }
+      } catch (error) {
+        if (active) {
+          setInteractionErrorState({
+            courseId,
+            userId: currentUserId,
+            message: error.message || 'Course feedback could not be loaded.'
+          });
+        }
+      }
+    };
+
+    void loadInteractions();
+    return () => {
+      active = false;
+    };
+  }, [course?.id, currentUserId, interactionRetryKey]);
+
+  if (!course) {
+    return (
+      <main className="min-h-screen bg-[#020602] px-4 pb-20 pt-32 text-white">
+        <section className="mx-auto max-w-2xl rounded-3xl border border-[#a3e635]/20 bg-[#040e04]/90 p-8 text-center">
+          <h1 className="text-xl font-bold">
+            {academyCoursesLoading ? 'Loading course…' : academyCoursesError ? 'Academy is unavailable' : 'Course not found'}
+          </h1>
+          <p className="mt-3 text-sm text-gray-400">
+            {academyCoursesLoading
+              ? 'Please wait while course details are loaded.'
+              : academyCoursesError || 'This course may have been removed from the catalog.'}
+          </p>
+          {academyCoursesError && (
+            <button type="button" onClick={() => void refreshAcademyCourses()} className="mt-5 min-h-10 rounded-xl border border-rose-200/20 px-4 text-xs font-bold text-rose-100 hover:bg-rose-300/10">
+              Retry loading course
+            </button>
+          )}
+          <Link to="/academy" className="mt-5 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#a3e635] px-4 text-xs font-bold text-black">
+            Back to Academy
+          </Link>
+        </section>
+      </main>
+    );
+  }
 
   const openPaymentModal = () => {
-    setIsProofStep(false);
-    setPaymentProof(null);
+    setCheckoutError('');
     setIsPaymentModalOpen(true);
   };
 
-  const handlePaymentSubmit = (e) => {
+  const handlePaymentSubmit = async (e) => {
     e.preventDefault();
-    if (paymentMethod === 'qr' && !paymentProof) {
-      toast.error('Please upload your payment screenshot or slip to continue.');
+    if (!user) {
+      setCheckoutError('Sign in to create your Academy enrollment.');
       return;
     }
 
+    setCheckoutError('');
     setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      setIsPaymentModalOpen(false);
-      setIsPurchased(true);
-      setCardDetails({ name: '', cardNumber: '', expiry: '', cvv: '' });
-      setPaymentProof(null);
-      setIsProofStep(false);
-      toast.success(`Payment successful! You are enrolled in ${course.title}.`);
-    }, 2000);
-  };
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/course-enrollments/checkout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courseId: course.id, paymentMethod: 'demo' })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.enrollment) {
+        throw new Error(result.message || 'Course enrollment could not be saved.');
+      }
 
-  // Like Toggle Handler
-  const handleLikeToggle = () => {
-    if (liked) {
-      setLikeCount((prev) => prev - 1);
-      setLiked(false);
-    } else {
-      setLikeCount((prev) => prev + 1);
-      setLiked(true);
+      await refreshCourseEnrollments();
+      setIsPaymentModalOpen(false);
+      toast.success(
+        `Demo enrollment confirmed. No real payment was charged.${result.emailDelivery?.customer ? ' Receipt emailed.' : ''}`,
+        { duration: 5000 }
+      );
+      if (result.warnings?.length) {
+        toast.error(result.warnings.join(' '), { duration: 6000 });
+      }
+    } catch (error) {
+      setCheckoutError(error.message || 'Course enrollment could not be saved.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
-  // Add Comment Handler
-  const handleCommentSubmit = (e) => {
+  const handleLikeToggle = async () => {
+    if (!user) {
+      toast.error('Sign in to like this course.');
+      return;
+    }
+    if (isLiking) return;
+
+    setIsLiking(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/like`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ liked: !liked })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.interaction) {
+        throw new Error(result.message || 'Your course like could not be saved.');
+      }
+      setCourseInteraction({ courseId: course.id, userId: currentUserId, ...result.interaction });
+    } catch (error) {
+      toast.error(error.message || 'Your course like could not be saved.');
+    } finally {
+      setIsLiking(false);
+    }
+  };
+
+  const handleCommentSubmit = async (e) => {
     e.preventDefault();
-    if (!userName.trim() || !commentText.trim()) return;
+    const trimmedComment = commentText.trim();
+    if (!trimmedComment || isPostingComment) return;
 
-    const newComment = {
-      id: `c_${Date.now()}`,
-      userName: userName,
-      userAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=100',
-      date: 'Just now',
-      comment: commentText
-    };
-
-    setComments([newComment, ...comments]);
-    setUserName('');
-    setCommentText('');
+    setIsPostingComment(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/comments`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: trimmedComment })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.interaction) {
+        throw new Error(result.message || 'Your comment could not be posted.');
+      }
+      setCourseInteraction({ courseId: course.id, userId: currentUserId, ...result.interaction });
+      setCommentText('');
+      toast.success('Your comment has been posted.');
+    } catch (error) {
+      toast.error(error.message || 'Your comment could not be posted.');
+    } finally {
+      setIsPostingComment(false);
+    }
   };
 
   // Helper function to render embed frame for YouTube, Drive, Instagram, TikTok
@@ -179,19 +289,43 @@ const CourseDetail = () => {
                 <div className="text-xs text-gray-400 font-bold">({course.priceUSD})</div>
               </div>
 
-              {isPurchased ? (
+              {hasAccess ? (
                 <div className="px-6 py-3 rounded-xl bg-[#a3e635]/20 text-[#a3e635] border border-[#a3e635]/40 text-xs font-extrabold flex items-center gap-2">
                   <Unlock className="w-4 h-4" />
                   <span>UNLOCKED & ENROLLED</span>
                 </div>
-              ) : (
+              ) : enrollmentPending ? (
+                <div role="status" className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 py-3 text-xs font-bold text-amber-100">
+                  Enrollment awaiting review
+                </div>
+              ) : courseEnrollmentsLoading || authLoading ? (
+                <div role="status" className="rounded-xl border border-white/10 px-5 py-3 text-xs text-gray-400">
+                  Checking enrollment…
+                </div>
+              ) : courseEnrollmentsError ? (
+                <div role="alert" className="space-y-2 text-xs text-rose-200">
+                  <p>{courseEnrollmentsError}</p>
+                  <button type="button" onClick={() => void refreshCourseEnrollments()} className="rounded-lg border border-rose-200/20 px-3 py-2 font-bold hover:bg-rose-300/10">
+                    Retry
+                  </button>
+                </div>
+              ) : user ? (
                 <button
+                  type="button"
                   onClick={openPaymentModal}
                   className="w-full px-8 py-3.5 rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs shadow-[0_0_20px_rgba(163,230,53,0.5)] hover:scale-105 transition-all cursor-pointer"
                 >
-                  ENROLL & UNLOCK COURSE
+                  ENROLL IN DEMO MODE
                 </button>
+              ) : (
+                <Link
+                  to="/login"
+                  className="block w-full rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] px-8 py-3.5 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(163,230,53,0.5)] transition-all hover:scale-105"
+                >
+                  SIGN IN TO ENROLL
+                </Link>
               )}
+              <p className="text-[10px] text-gray-500">Demo enrollment only. No real payment is processed.</p>
             </div>
           </div>
 
@@ -200,7 +334,7 @@ const CourseDetail = () => {
             
             {/* Left: Video Player */}
             <div className="lg:col-span-8 space-y-4">
-              {isPurchased ? (
+              {hasAccess ? (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-2xl bg-[#040e04] border border-[#a3e635]/30 flex items-center justify-between text-xs font-extrabold text-white">
                     <span className="flex items-center gap-2">
@@ -238,20 +372,29 @@ const CourseDetail = () => {
               )}
 
               {/* Like Button & Interactive Counter */}
-              <div className="p-4 rounded-2xl bg-[#040e04] border border-[#a3e635]/20 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-[#040e04] border border-[#a3e635]/20 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <button
+                  type="button"
+                  aria-pressed={liked}
+                  disabled={!user || authLoading || isLiking}
                   onClick={handleLikeToggle}
                   className={`flex items-center gap-2 px-5 py-2.5 rounded-xl border text-xs font-extrabold transition-all cursor-pointer ${
                     liked
                       ? 'bg-[#a3e635] text-black border-[#a3e635] shadow-[0_0_15px_rgba(163,230,53,0.5)]'
                       : 'bg-[#081806] text-gray-300 border-[#a3e635]/30 hover:border-[#a3e635] hover:text-[#a3e635]'
-                  }`}
+                  } disabled:cursor-not-allowed disabled:opacity-50`}
                 >
                   <Heart className={`w-4 h-4 ${liked ? 'fill-black' : ''}`} />
-                  <span>{likeCount} Likes</span>
+                  <span>{isLiking ? 'Saving…' : `${likeCount} Likes`}</span>
                 </button>
 
-                <div className="text-xs text-gray-400 font-bold">
+                {!authLoading && !user && (
+                  <Link to="/login" className="text-xs font-semibold text-[#a3e635] hover:underline">
+                    Sign in to like or comment
+                  </Link>
+                )}
+
+                <div className="text-xs text-gray-400 font-bold sm:text-right">
                   {comments.length} Discussion Comments
                 </div>
               </div>
@@ -269,20 +412,20 @@ const CourseDetail = () => {
                   {course.modules.map((mod, idx) => (
                     <button
                       key={idx}
-                      onClick={() => isPurchased && setActiveModuleIndex(idx)}
-                      disabled={!isPurchased}
+                      onClick={() => hasAccess && setActiveModuleIndex(idx)}
+                      disabled={!hasAccess}
                       className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
-                        activeModuleIndex === idx && isPurchased
+                        activeModuleIndex === idx && hasAccess
                           ? 'bg-[#a3e635]/20 border-[#a3e635] text-white shadow-md'
                           : 'bg-[#081806] border-[#a3e635]/20 text-gray-300 hover:border-[#a3e635]/40'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
-                        <PlayCircle className={`w-4 h-4 ${activeModuleIndex === idx && isPurchased ? 'text-[#a3e635]' : 'text-gray-500'}`} />
+                        <PlayCircle className={`w-4 h-4 ${activeModuleIndex === idx && hasAccess ? 'text-[#a3e635]' : 'text-gray-500'}`} />
                         <span className="text-xs font-extrabold line-clamp-1">{mod.title}</span>
                       </div>
 
-                      {isPurchased ? (
+                      {hasAccess ? (
                         <Unlock className="w-3.5 h-3.5 text-[#a3e635] shrink-0" />
                       ) : (
                         <Lock className="w-3.5 h-3.5 text-gray-600 shrink-0" />
@@ -302,48 +445,98 @@ const CourseDetail = () => {
               Student Feedback & Discussion ({comments.length})
             </h3>
 
-            {/* Comment Post Form */}
-            <form onSubmit={handleCommentSubmit} className="space-y-4 bg-[#020602] p-5 rounded-2xl border border-[#a3e635]/20">
-              <input
-                type="text"
-                required
-                placeholder="Your Full Name"
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-              />
+            {interactionError && (
+              <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-400/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-rose-200">{interactionError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourseInteraction(null);
+                    setInteractionErrorState(null);
+                    setInteractionRetryKey((current) => current + 1);
+                  }}
+                  className="min-h-10 shrink-0 rounded-lg border border-rose-200/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-300/10"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {interactionLoading && (
+              <p role="status" className="text-xs text-gray-400">Refreshing course feedback…</p>
+            )}
 
-              <textarea
-                rows="3"
-                required
-                placeholder="Ask a question or leave your course review..."
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-              ></textarea>
+            {authLoading ? (
+              <p role="status" className="text-xs text-gray-400">Checking your account…</p>
+            ) : user ? (
+              <form onSubmit={handleCommentSubmit} className="space-y-4 bg-[#020602] p-5 rounded-2xl border border-[#a3e635]/20">
+                <div className="flex items-center gap-3">
+                  {user.image ? (
+                    <img src={user.image} alt="" className="h-9 w-9 rounded-xl border border-[#a3e635]/30 object-cover" />
+                  ) : (
+                    <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-xs font-bold text-[#a3e635]">
+                      {(user.name || user.username || 'S').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <p className="text-xs text-gray-400">
+                    Commenting as <span className="font-bold text-white">{user.name || user.username || 'Student'}</span>
+                  </p>
+                </div>
 
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#a3e635] hover:bg-[#84cc16] text-black font-extrabold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-[0_0_15px_rgba(163,230,53,0.4)]"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Post Comment</span>
-              </button>
-            </form>
+                <label htmlFor="course-comment" className="sr-only">Your course comment</label>
+                <textarea
+                  id="course-comment"
+                  rows="3"
+                  required
+                  maxLength={2000}
+                  placeholder="Ask a question or share your course feedback…"
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
+                />
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-[11px] text-gray-500">{commentText.length}/2,000 characters</span>
+                  <button
+                    type="submit"
+                    disabled={isPostingComment || !commentText.trim()}
+                    className="min-h-10 px-6 py-2.5 rounded-xl bg-[#a3e635] hover:bg-[#84cc16] text-black font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_0_15px_rgba(163,230,53,0.4)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{isPostingComment ? 'Posting…' : 'Post comment'}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex flex-col gap-3 rounded-2xl border border-[#a3e635]/20 bg-[#020602] p-5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-gray-300">Sign in to join the course discussion.</p>
+                <Link to="/login" className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#a3e635] px-5 text-xs font-extrabold text-black hover:bg-[#84cc16]">
+                  Sign in
+                </Link>
+              </div>
+            )}
 
             {/* Comments List */}
             <div className="space-y-4">
-              {comments.map((c) => (
+              {comments.length === 0 ? (
+                <p className="rounded-2xl border border-white/[0.08] bg-[#081806]/40 px-4 py-8 text-center text-sm text-gray-500">
+                  No comments yet. Start the conversation.
+                </p>
+              ) : comments.map((c) => (
                 <div key={c.id} className="p-4 rounded-2xl bg-[#081806]/60 border border-[#a3e635]/15 flex items-start gap-3">
-                  <img
-                    src={c.userAvatar}
-                    alt={c.userName}
-                    className="w-10 h-10 rounded-xl object-cover border border-[#a3e635]/30 shrink-0"
-                  />
+                  {c.userAvatar ? (
+                    <img src={c.userAvatar} alt="" className="w-10 h-10 rounded-xl object-cover border border-[#a3e635]/30 shrink-0" />
+                  ) : (
+                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-xs font-bold text-[#a3e635]">
+                      {(c.userName || 'S').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
                   <div className="flex-1 space-y-1">
                     <div className="flex items-center justify-between">
                       <h5 className="text-xs font-extrabold text-white">{c.userName}</h5>
-                      <span className="text-[10px] text-gray-500 font-bold">{c.date}</span>
+                      <time dateTime={c.createdAt || undefined} className="text-[10px] text-gray-500 font-bold">
+                        {c.createdAt && !Number.isNaN(new Date(c.createdAt).getTime())
+                          ? new Date(c.createdAt).toLocaleString()
+                          : c.date || 'Recently'}
+                      </time>
                     </div>
                     <p className="text-xs text-gray-300 leading-relaxed">{c.comment}</p>
                   </div>
@@ -357,14 +550,14 @@ const CourseDetail = () => {
 
       {isPaymentModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="relative w-full max-w-lg rounded-3xl bg-[#040e04] border border-[#a3e635]/40 p-6 sm:p-8 shadow-[0_0_60px_rgba(163,230,53,0.3)] space-y-6 max-h-[90vh] overflow-y-auto">
+          <div className="relative w-full max-w-lg rounded-3xl bg-[#040e04] border border-[#a3e635]/40 p-6 sm:p-8 shadow-[0_0_60px_rgba(163,230,53,0.3)] space-y-6">
             <div className="flex items-center justify-between border-b border-[#a3e635]/20 pb-4">
               <div>
                 <span className="px-3 py-1 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-[10px] font-black uppercase">
-                  Course Checkout
+                  Demo Enrollment
                 </span>
                 <h3 className="text-xl font-black text-white mt-1">{course.title}</h3>
-                <p className="text-sm font-bold text-[#a3e635] mt-1">{course.pricePKR}</p>
+                <p className="text-sm font-bold text-[#a3e635] mt-1">Listed price: {course.pricePKR} ({course.priceUSD})</p>
               </div>
               <button
                 type="button"
@@ -376,154 +569,26 @@ const CourseDetail = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`p-3.5 rounded-2xl border text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                  paymentMethod === 'card'
-                    ? 'bg-[#a3e635] text-black border-[#a3e635] shadow-[0_0_15px_rgba(163,230,53,0.4)]'
-                    : 'bg-[#081806] text-gray-300 border-[#a3e635]/20 hover:border-[#a3e635]/40'
-                }`}
-              >
-                <CreditCard className="w-4 h-4" />
-                <span>Credit / Debit Card</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentMethod('qr');
-                  setIsProofStep(false);
-                }}
-                className={`p-3.5 rounded-2xl border text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                  paymentMethod === 'qr'
-                    ? 'bg-[#a3e635] text-black border-[#a3e635] shadow-[0_0_15px_rgba(163,230,53,0.4)]'
-                    : 'bg-[#081806] text-gray-300 border-[#a3e635]/20 hover:border-[#a3e635]/40'
-                }`}
-              >
-                <QrCode className="w-4 h-4" />
-                <span>Scan QR Code</span>
-              </button>
+            <div className="rounded-2xl border border-amber-300/25 bg-amber-300/[0.06] p-4">
+              <p className="text-sm font-bold text-amber-100">Demo checkout — no real payment</p>
+              <p className="mt-2 text-xs leading-relaxed text-gray-300">
+                This project does not have a live payment gateway configured. Confirming creates a database enrollment and a demo receipt; it does not charge a card or transfer money.
+              </p>
             </div>
-
-            {paymentMethod === 'card' && (
-              <form onSubmit={handlePaymentSubmit} className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-300">Cardholder Name *</label>
-                  <input
-                    type="text"
-                    required
-                    autoComplete="cc-name"
-                    placeholder="Muhammad Ali"
-                    value={cardDetails.name}
-                    onChange={(e) => setCardDetails({ ...cardDetails, name: e.target.value })}
-                    className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-gray-300">Card Number *</label>
-                  <input
-                    type="text"
-                    required
-                    autoComplete="cc-number"
-                    maxLength="19"
-                    placeholder="4532 •••• •••• 8901"
-                    value={cardDetails.cardNumber}
-                    onChange={(e) => setCardDetails({ ...cardDetails, cardNumber: e.target.value })}
-                    className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-gray-300">Expiry Date *</label>
-                    <input
-                      type="text"
-                      required
-                      autoComplete="cc-exp"
-                      placeholder="MM/YY"
-                      value={cardDetails.expiry}
-                      onChange={(e) => setCardDetails({ ...cardDetails, expiry: e.target.value })}
-                      className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-gray-300">CVV / CVC *</label>
-                    <input
-                      type="password"
-                      required
-                      autoComplete="cc-csc"
-                      maxLength="4"
-                      placeholder="•••"
-                      value={cardDetails.cvv}
-                      onChange={(e) => setCardDetails({ ...cardDetails, cvv: e.target.value })}
-                      className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635]"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={isProcessing}
-                  className="w-full py-3.5 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs shadow-[0_0_20px_rgba(163,230,53,0.5)] hover:bg-[#84cc16] transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>{isProcessing ? 'Processing Payment...' : `Pay ${course.pricePKR} Securely`}</span>
-                </button>
-              </form>
+            {checkoutError && (
+              <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">
+                {checkoutError}
+              </p>
             )}
-
-            {paymentMethod === 'qr' && (
-              isProofStep ? (
-                <form onSubmit={handlePaymentSubmit} className="space-y-4">
-                  <div className="space-y-1 text-center">
-                    <h4 className="text-sm font-extrabold text-white">Upload Payment Proof</h4>
-                    <p className="text-xs text-gray-400">Please attach a screenshot or bank payment slip.</p>
-                  </div>
-                  <label className="p-5 rounded-2xl bg-[#081806] border border-dashed border-[#a3e635]/40 hover:border-[#a3e635] flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors">
-                    <Upload className="w-6 h-6 text-[#a3e635]" />
-                    <span className="text-xs font-bold text-gray-200">
-                      {paymentProof ? paymentProof.name : 'Choose screenshot or payment slip'}
-                    </span>
-                    <span className="text-[10px] text-gray-400">Image or PDF</span>
-                    <input
-                      type="file"
-                      required
-                      accept="image/*,.pdf"
-                      onChange={(e) => setPaymentProof(e.target.files?.[0] || null)}
-                      className="sr-only"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={isProcessing}
-                    className="w-full py-3.5 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs shadow-[0_0_20px_rgba(163,230,53,0.5)] hover:bg-[#84cc16] transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {isProcessing ? 'Confirming Payment...' : 'Submit Payment Proof'}
-                  </button>
-                </form>
-              ) : (
-                <div className="space-y-4 text-center">
-                  <div className="p-4 rounded-2xl bg-white border border-[#a3e635] inline-block shadow-[0_0_25px_rgba(163,230,53,0.3)]">
-                    <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=Investrade_Academy_${course.id}_${course.pricePKR}`}
-                      alt="Course payment QR code"
-                      className="w-44 h-44 object-contain mx-auto"
-                    />
-                  </div>
-                  <div className="space-y-1 text-xs text-gray-300">
-                    <p className="font-extrabold text-white">Scan with Raast or Any Banking App</p>
-                    <p className="text-[11px] text-gray-400">Title: Investrade Financial Services | Meezan Bank</p>
-                    <p className="text-xs font-mono text-[#a3e635] font-black">Account: 0102030405060708</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsProofStep(true)}
-                    className="w-full py-3.5 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs shadow-[0_0_20px_rgba(163,230,53,0.5)] hover:bg-[#84cc16] transition-all cursor-pointer"
-                  >
-                    I Have Completed The Transfer
-                  </button>
-                </div>
-              )
-            )}
+            <form onSubmit={handlePaymentSubmit}>
+              <button
+                type="submit"
+                disabled={isProcessing}
+                className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(163,230,53,0.3)] transition hover:bg-[#84cc16] disabled:cursor-wait disabled:opacity-60"
+              >
+                {isProcessing ? 'Saving enrollment…' : 'Confirm demo enrollment'}
+              </button>
+            </form>
           </div>
         </div>
       )}

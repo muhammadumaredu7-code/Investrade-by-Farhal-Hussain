@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { SignInButton, SignUpButton, UserButton, useUser } from '@clerk/react';
+import { useAuth } from '../../context/authContext.js';
+import toast from 'react-hot-toast';
 import {
   Search,
   Globe,
@@ -11,14 +12,42 @@ import {
   Sparkles,
   ArrowRight,
   UserRound,
-  ShieldCheck,
-  LayoutDashboard
 } from 'lucide-react';
 
 import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
 
+const getUserInitials = (user) => {
+  const nameParts = (user?.name || user?.email || 'Investrade User')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  return nameParts.slice(0, 2).map((part) => part[0].toUpperCase()).join('');
+};
+
+const getDashboardPath = (user) => {
+  const userId = user?._id || user?.id;
+  return userId ? `/dashboard/${encodeURIComponent(userId)}` : '/dashboard';
+};
+
+const ProfileAvatar = ({ user, onImageError, className }) => (
+  user.image ? (
+    <img
+      src={user.image}
+      alt=""
+      referrerPolicy="no-referrer"
+      onError={onImageError}
+      className={`${className} rounded-full border border-[#a3e635]/40 object-cover shadow-[0_0_16px_rgba(163,230,53,0.16)]`}
+    />
+  ) : (
+    <span className={`${className} flex items-center justify-center rounded-full border border-[#a3e635]/40 bg-[#a3e635]/10 font-bold text-[#bef264]`}>
+      {getUserInitials(user)}
+    </span>
+  )
+);
+
 const Header = () => {
+  const { user, isLoading, signOut } = useAuth();
   const { siteContent } = useAppContext();
   const headerData = siteContent.headerData || {};
   const navigation = (siteContent.navigation || []).filter((item) => (
@@ -26,14 +55,29 @@ const Header = () => {
     && item.name?.trim().toLowerCase() !== 'my products'
   ));
   const logoSource = headerData.logoUrl || logo;
-  const { isLoaded, isSignedIn, user } = useUser();
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [failedLogoSource, setFailedLogoSource] = useState('');
+  const [failedProfileImage, setFailedProfileImage] = useState('');
   const logoError = failedLogoSource === logoSource;
+  const profileImageFailed = failedProfileImage === user?.image;
+
+  const handleProfileImageError = () => {
+    if (user?.image) setFailedProfileImage(user.image);
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      setMobileMenuOpen(false);
+    } catch (error) {
+      console.error('Unable to sign out.', error);
+      toast.error(error.message || 'Could not sign out. Please try again.');
+    }
+  };
 
   // Scroll handler
   useEffect(() => {
@@ -242,48 +286,67 @@ const Header = () => {
               <Globe className="w-4 h-4 text-sky-400" />
             </button>
 
-            {isLoaded && (isSignedIn ? (
-              <UserButton
-                appearance={{
-                  elements: {
-                    avatarBox: 'h-10 w-10 border border-[#a3e635]/30',
-                    userButtonPopoverCard: 'border border-emerald-900/50 bg-[#07100b]'
-                  }
-                }}
-              />
-            ) : (
-              <div className="flex items-center gap-2">
-                <SignInButton mode="modal" fallbackRedirectUrl="/home">
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-900/50 px-3 py-2 text-xs font-semibold text-gray-300 transition-colors hover:border-[#a3e635]/60 hover:text-[#a3e635]"
+            {!isLoading && (
+              user ? (
+                <div className="hidden sm:flex items-center gap-2">
+                  <Link
+                    to="/edit-profile"
+                    aria-label={`Edit profile for ${user.name || user.email}`}
+                    className="flex min-w-0 max-w-[190px] items-center gap-2 rounded-xl border border-emerald-900/50 bg-[#07130c]/80 px-2 py-1.5 transition-colors hover:border-[#a3e635]/40"
                   >
-                    <UserRound className="h-4 w-4" aria-hidden="true" />
-                    Sign In
-                  </button>
-                </SignInButton>
-                <SignUpButton mode="modal" fallbackRedirectUrl="/home">
+                    {profileImageFailed ? (
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#a3e635]/40 bg-[#a3e635]/10 text-xs font-bold text-[#bef264]">
+                        {getUserInitials(user)}
+                      </span>
+                    ) : (
+                      <ProfileAvatar
+                        user={user}
+                        onImageError={handleProfileImageError}
+                        className="h-9 w-9 shrink-0"
+                      />
+                    )}
+                    <span className="min-w-0 text-left leading-tight">
+                      <span className="block truncate text-xs font-bold text-white">
+                        {user.name || 'Investrade member'}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] text-gray-400">
+                        {user.email}
+                      </span>
+                    </span>
+                  </Link>
+                  <Link
+                    to={user.role === 'admin' ? '/admin/dashboard' : getDashboardPath(user)}
+                    className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3.5 py-2 text-xs font-black text-black"
+                  >
+                    {user.role === 'admin' ? 'Admin Panel' : 'Dashboard'}
+                  </Link>
                   <button
                     type="button"
-                    className="rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3 py-2 text-xs font-bold text-black transition-transform hover:-translate-y-0.5"
+                    onClick={() => void handleSignOut()}
+                    className="rounded-lg border border-emerald-800/60 px-3.5 py-2 text-xs font-bold text-gray-200 transition-colors hover:border-rose-400/50 hover:text-rose-300"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              ) : (
+                <div className="hidden sm:flex items-center gap-2">
+                  <Link
+                    to="/login"
+                    aria-label="Open login page"
+                    className="inline-flex items-center justify-center rounded-lg border border-emerald-800/60 bg-[#07130c] px-3.5 py-2 text-xs font-bold text-gray-200 transition-all duration-200 hover:border-[#a3e635]/60 hover:text-[#a3e635]"
+                  >
+                    <UserRound className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                    Login
+                  </Link>
+                  <Link
+                    to="/signup"
+                    aria-label="Open sign up page"
+                    className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3.5 py-2 text-xs font-black text-black shadow-[0_8px_24px_rgba(163,230,53,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(163,230,53,0.32)]"
                   >
                     Sign Up
-                  </button>
-                </SignUpButton>
-              </div>
-            ))}
-
-            {isSignedIn && ['admin', 'client'].includes(user?.publicMetadata?.role) && (
-              <Link
-                to={user.publicMetadata.role === 'admin' ? '/admin/dashboard' : '/dashboard'}
-                aria-label={user.publicMetadata.role === 'admin' ? 'Open Admin Panel' : 'Open Dashboard'}
-                className="relative inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-black rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] transition-all duration-300 shadow-md shadow-emerald-500/20 hover:shadow-[0_0_22px_rgba(163,230,53,0.45)] hover:-translate-y-0.5"
-              >
-                {user.publicMetadata.role === 'admin'
-                  ? <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  : <LayoutDashboard className="w-3.5 h-3.5" aria-hidden="true" />}
-                {user.publicMetadata.role === 'admin' ? 'Admin Panel' : 'Dashboard'}
-              </Link>
+                  </Link>
+                </div>
+              )
             )}
 
             {/* Mobile Hamburger Menu Toggle */}
@@ -302,6 +365,68 @@ const Header = () => {
       {/* ---------------- MOBILE RESPONSIVE DRAWER ---------------- */}
       {mobileMenuOpen && (
         <div className="lg:hidden bg-[#030706] border-b border-emerald-900/40 px-4 pt-2 pb-6 space-y-3 animate-in fade-in duration-200">
+          {!isLoading && user ? (
+            <div className="space-y-3">
+              <Link
+                to="/edit-profile"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 rounded-xl border border-emerald-900/50 bg-[#07130c]/80 p-3"
+              >
+                {profileImageFailed ? (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#a3e635]/40 bg-[#a3e635]/10 text-sm font-bold text-[#bef264]">
+                    {getUserInitials(user)}
+                  </span>
+                ) : (
+                  <ProfileAvatar
+                    user={user}
+                    onImageError={handleProfileImageError}
+                    className="h-11 w-11 shrink-0"
+                  />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-white">
+                    {user.name || 'Investrade member'}
+                  </span>
+                  <span className="block truncate text-xs text-gray-400">{user.email}</span>
+                </span>
+              </Link>
+              <div className="grid grid-cols-2 gap-2">
+              <Link
+                to={user.role === 'admin' ? '/admin/dashboard' : getDashboardPath(user)}
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#a3e635] to-[#bef264] px-4 py-2.5 text-sm font-black text-black"
+              >
+                {user.role === 'admin' ? 'Admin Panel' : 'Dashboard'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex items-center justify-center rounded-xl border border-emerald-800/60 px-4 py-2.5 text-sm font-bold text-gray-200"
+              >
+                Sign out
+              </button>
+              </div>
+            </div>
+          ) : !isLoading && (
+            <div className="grid grid-cols-2 gap-2">
+            <Link
+              to="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="inline-flex items-center justify-center rounded-xl border border-emerald-800/60 bg-[#07130c] px-4 py-2.5 text-sm font-bold text-gray-200 transition-colors hover:border-[#a3e635]/60 hover:text-[#a3e635]"
+            >
+              <UserRound className="mr-2 h-4 w-4" aria-hidden="true" />
+              Login
+            </Link>
+            <Link
+              to="/signup"
+              onClick={() => setMobileMenuOpen(false)}
+              className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#a3e635] to-[#bef264] px-4 py-2.5 text-sm font-black text-black"
+            >
+              Sign Up
+            </Link>
+            </div>
+          )}
+
           {/* Mobile Search Button */}
           <button
             onClick={() => {

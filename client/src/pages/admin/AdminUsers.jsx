@@ -18,10 +18,60 @@ import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
+import { API_BASE_URL } from '../../config/api.js';
+
+const roleToLabel = { admin: 'Admin', vip_client: 'VIP Client', client: 'Client', user: 'Client' };
+const roleToApi = { Admin: 'admin', 'VIP Client': 'vip_client', Client: 'client' };
+const statusToLabel = { active: 'Active', inactive: 'In-Active', suspended: 'Suspended', closed: 'Closed' };
+
+const normalizeUser = (user) => ({
+  ...user,
+  id: user.id || user._id,
+  name: user.name || 'Unnamed user',
+  email: user.email || 'No email',
+  image: user.image || user.avatar || '',
+  phone: user.contact || user.phone || '',
+  country: user.country || '',
+  role: roleToLabel[user.role] || user.role || 'Client',
+  status: statusToLabel[user.status] || user.status || 'Unknown'
+});
+
+const UserAvatar = ({ user }) => {
+  const [imageFailed, setImageFailed] = useState(false);
+  const initials = user.name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+
+  if (!user.image || imageFailed) {
+    return (
+      <span
+        aria-label={`No profile photo for ${user.name}`}
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/10 text-xs font-black text-amber-200"
+      >
+        {initials}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={user.image}
+      alt={`${user.name}'s profile`}
+      referrerPolicy="no-referrer"
+      onError={() => setImageFailed(true)}
+      className="h-10 w-10 shrink-0 rounded-xl border-2 border-amber-400/40 object-cover shadow-md"
+    />
+  );
+};
 
 const AdminUsers = () => {
   const data = dummyData.adminUserManagement;
-  const [users, setUsers] = useState(() => data?.usersList || []);
+  const [users, setUsers] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL'); // 'ALL', 'Client', 'Admin', 'VIP Client'
 
@@ -38,6 +88,21 @@ const AdminUsers = () => {
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    const loadUsers = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/users`, { credentials: 'include' });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'User records could not be loaded.');
+        }
+        setUsers(result.users.map(normalizeUser));
+      } catch (error) {
+        toast.error(error.message || 'User records could not be loaded.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    void loadUsers();
   }, []);
 
   const triggerToast = (msg) => {
@@ -62,14 +127,25 @@ const AdminUsers = () => {
   };
 
   // Toggle User Status (Active / Suspended)
-  const toggleUserStatus = (id) => {
+  const toggleUserStatus = async (id) => {
     const selectedUser = users.find((user) => user.id === id);
     if (!selectedUser) return;
 
     const nextStatus = selectedUser.status === 'Active' ? 'Suspended' : 'Active';
-    setUsers((prev) => prev.map((user) => (
-      user.id === id ? { ...user, status: nextStatus } : user
-    )));
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus.toLowerCase() })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'User status could not be updated.');
+      setUsers((prev) => prev.map((user) => user.id === id ? normalizeUser(result.user) : user));
+    } catch (error) {
+      toast.error(error.message || 'User status could not be updated.');
+      return;
+    }
     triggerToast(`User ${selectedUser.name} status updated to ${nextStatus}`);
   };
 
@@ -79,7 +155,7 @@ const AdminUsers = () => {
     setEditFormData({
       name: user.name,
       email: user.email,
-      phone: user.phone,
+      phone: user.phone || '',
       country: user.country,
       role: user.role,
       status: user.status
@@ -87,34 +163,50 @@ const AdminUsers = () => {
   };
 
   // Save Edit Form
-  const handleSaveUser = (e) => {
+  const handleSaveUser = async (e) => {
     e.preventDefault();
     if (!editingUser) return;
 
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === editingUser.id
-          ? {
-              ...u,
-              name: editFormData.name,
-              email: editFormData.email,
-              phone: editFormData.phone,
-              country: editFormData.country,
-              role: editFormData.role,
-              status: editFormData.status
-            }
-          : u
-      )
-    );
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(editingUser.id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editFormData.name,
+          contact: editFormData.phone,
+          country: editFormData.country,
+          role: roleToApi[editFormData.role],
+          status: editFormData.status.toLowerCase().replace('-', '')
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'User could not be updated.');
+      setUsers((prev) => prev.map((user) => user.id === editingUser.id ? normalizeUser(result.user) : user));
+    } catch (error) {
+      toast.error(error.message || 'User could not be updated.');
+      return;
+    }
 
     triggerToast(`User "${editFormData.name}" updated successfully`);
     setEditingUser(null);
   };
 
   // Delete User Handler
-  const handleDeleteUser = (id, name) => {
+  const handleDeleteUser = async (id, name) => {
     if (window.confirm(`Are you sure you want to permanently delete ${name}?`)) {
-      setUsers((prev) => prev.filter((u) => u.id !== id));
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'User could not be deleted.');
+        setUsers((prev) => prev.filter((user) => user.id !== id));
+      } catch (error) {
+        toast.error(error.message || 'User could not be deleted.');
+        return;
+      }
       triggerToast(`User "${name}" deleted from records`);
     }
   };
@@ -122,11 +214,10 @@ const AdminUsers = () => {
   if (!data) return null;
 
   // Filter Users
+  const query = searchQuery.trim().toLowerCase();
   const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.country.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = [u.name, u.email, u.country, u.phone]
+      .some((value) => value.toLowerCase().includes(query));
 
     const matchesRole = roleFilter === 'ALL' || u.role === roleFilter;
 
@@ -168,6 +259,9 @@ const AdminUsers = () => {
         </div>
 
         {/* ---------------- 4. SEARCH & ROLE FILTER BAR ---------------- */}
+        {isLoading && (
+          <p role="status" className="text-center text-sm text-gray-400">Loading user records from MongoDB…</p>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#080702]/90 border border-amber-400/30 shadow-xl backdrop-blur-xl">
           
           {/* Search Box */}
@@ -233,17 +327,15 @@ const AdminUsers = () => {
                       {/* Avatar & Name */}
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={user.avatar}
-                            alt={user.name}
-                            className="w-10 h-10 rounded-xl object-cover border-2 border-amber-400/40 shadow-md"
-                          />
-                          <div>
+                          <UserAvatar user={user} />
+                          <div className="min-w-0">
                             <div className="font-black text-white flex items-center gap-1.5">
                               {user.name}
                               {isAdmin && <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                             </div>
-                            <span className="text-[10px] text-amber-400 font-bold">{user.badge}</span>
+                            <span className="block max-w-48 truncate text-[10px] font-bold text-amber-400">
+                              {user.username ? `@${user.username}` : user.badge || user.email}
+                            </span>
                           </div>
                         </div>
                       </td>
@@ -256,14 +348,13 @@ const AdminUsers = () => {
                         </div>
                         <div className="text-gray-400 font-mono text-[11px] flex items-center gap-1.5">
                           <Phone className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          {user.phone}
+                          {user.phone || 'Not provided'}
                         </div>
                       </td>
 
                       {/* Country */}
                       <td className="py-4 px-4 font-extrabold text-white flex items-center gap-1.5 pt-6">
-                        <span>{user.flag}</span>
-                        <span>{user.country}</span>
+                        <span>{user.country || 'Not provided'}</span>
                       </td>
 
                       {/* System Role */}
@@ -380,7 +471,8 @@ const AdminUsers = () => {
                     type="email"
                     required
                     value={editFormData.email}
-                    onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
+                    readOnly
+                    aria-label="Verified Google email"
                     className="w-full bg-[#121003] border border-amber-400/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
                   />
                 </div>

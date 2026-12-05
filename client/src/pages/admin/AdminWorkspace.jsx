@@ -13,8 +13,8 @@ import {
   Users,
   Zap
 } from 'lucide-react';
-import { useUser } from '@clerk/react';
 import { Navigate, useLocation, Link } from 'react-router-dom';
+import { useAuth } from '../../context/authContext.js';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import AdminUsers from './AdminUsers.jsx';
@@ -23,6 +23,7 @@ import AdminSignals from './AdminSignals.jsx';
 import AdminCourses from './AdminCourses.jsx';
 import AdminProducts from './AdminProducts.jsx';
 import AdminAccountRequests from './AdminAccountRequests.jsx';
+import AdminAccountManagementRequests from './AdminAccountManagementRequests.jsx';
 import AdminAnalytics from './AdminAnalytics.jsx';
 
 const sectionVisuals = {
@@ -43,15 +44,12 @@ const getSectionVisual = (iconName) => sectionVisuals[iconName] || sectionVisual
 
 const AdminWorkspace = () => {
   const location = useLocation();
-  const { isLoaded, isSignedIn, user } = useUser();
+  const { user, isLoading } = useAuth();
   const navigation = dummyData.adminSidebar.navigation;
   const activeItem = navigation.find((item) => item.path === location.pathname);
-  const isDevelopmentMode = import.meta.env.DEV;
-
-  if (!isDevelopmentMode) {
-    if (!isLoaded) return null;
-    if (!isSignedIn || user?.publicMetadata?.role !== 'admin') return <Navigate to="/home" replace />;
-  }
+  if (isLoading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== 'admin') return <Navigate to="/dashboard" replace />;
   if (!activeItem) return <Navigate to="/admin/dashboard" replace />;
   if (activeItem.path === '/admin/users') return <AdminUsers />;
   if (activeItem.path === '/admin/vip-approvals') return <AdminVipManagement />;
@@ -59,6 +57,7 @@ const AdminWorkspace = () => {
   if (activeItem.path === '/admin/content') return <AdminCourses />;
   if (activeItem.path === '/admin/products') return <AdminProducts />;
   if (activeItem.path === '/admin/account-requests') return <AdminAccountRequests />;
+  if (activeItem.path === '/admin/managed-accounts') return <AdminAccountManagementRequests />;
   if (activeItem.path === '/admin/analytics') return <AdminAnalytics />;
 
   const isDashboard = activeItem.path === '/admin/dashboard';
@@ -82,13 +81,20 @@ const AdminWorkspace = () => {
                   {activeItem.label}
                 </h1>
                 <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-gray-400">
-                  {isDashboard ? 'Welcome back. Your administrative workspace is ready.' : `Manage ${activeItem.label.toLowerCase()} from this workspace.`}
+                  {isDashboard
+                    ? `Welcome back, ${user.name || user.email}. Your administrative workspace is ready.`
+                    : `Manage ${activeItem.label.toLowerCase()} from this workspace.`}
                 </p>
               </div>
             </div>
-            <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2 text-xs font-semibold text-amber-200">
+            <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2 text-xs font-semibold text-amber-200">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              Administrator access
+              <span className="min-w-0">
+                <span className="block">Administrator access</span>
+                <span className="block max-w-52 truncate text-[10px] font-medium text-amber-100/70">
+                  {user.email}
+                </span>
+              </span>
             </div>
           </header>
 

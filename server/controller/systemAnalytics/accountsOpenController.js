@@ -344,7 +344,7 @@ const getDocument = () => AccountsOpenContent.findById(SINGLETON_ID);
 export const getAccountsOpenContent = async (_req, res) => {
     try {
         const document = await getDocument();
-        if (!document) return res.status(404).json({ success: false, message: "Account opening content has not been created yet." });
+        if (!document) return res.status(204).end();
         const normalizedPage = ensureNomineeRelationField(document.accountOpeningPage);
         if (JSON.stringify(normalizedPage) !== JSON.stringify(document.accountOpeningPage)) {
             document.accountOpeningPage = normalizedPage;
