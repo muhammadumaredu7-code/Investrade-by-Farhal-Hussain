@@ -7,6 +7,7 @@
   "scripts": {
     "server": "nodemon server.js",
     "start": "node server.js",
+    "generate:jwt-secret": "node scripts/generateJwtSecret.js",
     "test": "node --test controller/accountManagmentController.test.js controller/authController.test.js controller/courseController.test.js services/accountManagementSecurity.test.js services/emailVerification.test.js controller/userController.test.js middleware/Auth.test.js"
   },
   "keywords": [],
