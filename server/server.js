@@ -23,10 +23,13 @@ import accountsOpenRoutes from "./routes/systemAnalytics/accountsOpenRoutes.js";
 
 const app = express()
 const clientOrigins = new Set(
-    (process.env.CLIENT_URL || "http://localhost:5173")
-        .split(",")
-        .map((origin) => origin.trim())
-        .filter(Boolean)
+    [
+        ...(process.env.CLIENT_URL || "http://localhost:5173")
+            .split(",")
+            .map((origin) => origin.trim())
+            .filter(Boolean),
+        "https://investrade-by-farhal-hussain.vercel.app"
+    ]
 );
 const isLocalClientOrigin = (origin) => {
     try {

@@ -71,7 +71,10 @@ const getEmailAuthErrorResponse = (res, error, action, failureMessage) => {
 };
 
 const cookieOptions = () => {
-    const sameSite = (process.env.COOKIE_SAME_SITE || "lax").toLowerCase();
+    const sameSite = (
+        process.env.COOKIE_SAME_SITE
+        || (process.env.NODE_ENV === "production" ? "none" : "lax")
+    ).toLowerCase();
     return {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production" || sameSite === "none",

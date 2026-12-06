@@ -10,6 +10,8 @@ import {
 } from "./authController.js";
 
 const originalJwtSecret = process.env.JWT_SECRET;
+const originalNodeEnv = process.env.NODE_ENV;
+const originalCookieSameSite = process.env.COOKIE_SAME_SITE;
 const smtpKeys = ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"];
 const originalSmtpValues = Object.fromEntries(smtpKeys.map((key) => [key, process.env[key]]));
 const originalMethods = new Map();
@@ -56,6 +58,10 @@ afterEach(() => {
     restoreUserMethods();
     if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = originalJwtSecret;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+    if (originalCookieSameSite === undefined) delete process.env.COOKIE_SAME_SITE;
+    else process.env.COOKIE_SAME_SITE = originalCookieSameSite;
     for (const key of smtpKeys) {
         if (originalSmtpValues[key] === undefined) delete process.env[key];
         else process.env[key] = originalSmtpValues[key];
@@ -207,4 +213,31 @@ test("email signin creates a session only for the correct password", async () =>
 
     assert.equal(response.statusCode, 401);
     assert.equal(response.body.message, "Invalid email or password.");
+});
+
+test("production sessions use cross-origin secure cookies by default", async () => {
+    process.env.NODE_ENV = "production";
+    delete process.env.COOKIE_SAME_SITE;
+    process.env.JWT_SECRET = "test-jwt-secret-that-is-long-enough-for-auth";
+    const passwordHash = await bcrypt.hash("correct-password", 4);
+    replaceMethod(User, "findOne", () => ({
+        select: async () => ({
+            _id: "test-user-id",
+            name: "Test Member",
+            email: "member@example.com",
+            username: "test-member",
+            status: "active",
+            passwordHash
+        })
+    }));
+
+    const response = createResponse();
+    await signInWithEmail({
+        body: { email: "member@example.com", password: "correct-password" }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.cookieOptions.sameSite, "none");
+    assert.equal(response.cookieOptions.secure, true);
+    assert.equal(response.cookieOptions.httpOnly, true);
 });
