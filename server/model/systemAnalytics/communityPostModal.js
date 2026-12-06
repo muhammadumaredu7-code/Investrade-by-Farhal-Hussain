@@ -32,6 +32,7 @@ const authorSchema = new mongoose.Schema({
 
 const commentSchema = new mongoose.Schema({
     id: { type: String, trim: true, default: () => randomUUID(), maxlength: 100 },
+    userId: { type: String, trim: true, default: "" },
     userName: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
     userAvatar: {
         type: String,
@@ -41,6 +42,7 @@ const commentSchema = new mongoose.Schema({
         validate: { validator: safeImageSource, message: "Comment avatar must be a secure image URL or supported image data URI." }
     },
     time: { type: String, trim: true, default: "Just now", maxlength: 100 },
+    date: { type: Date, default: Date.now },
     text: { type: String, required: true, trim: true, minlength: 1, maxlength: 5000 }
 }, { _id: false, strict: "throw" });
 
@@ -52,13 +54,13 @@ const communityPostSchema = new mongoose.Schema({
     content: { type: String, required: true, trim: true, minlength: 1, maxlength: 10000 },
     image: {
         type: String,
-        required: true,
         trim: true,
-        minlength: 1,
+        default: "",
         maxlength: MAX_IMAGE_LENGTH,
         validate: { validator: safeImageSource, message: "Post image must be a secure image URL or supported image data URI." }
     },
     likesCount: { type: Number, min: 0, max: 1_000_000_000, default: 0 },
+    likedBy: { type: [String], default: [] },
     isLiked: { type: Boolean, default: false },
     comments: {
         type: [commentSchema],

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Sparkles,
   Heart,
@@ -9,130 +10,251 @@ import {
   PlusCircle,
   Check
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { useAuth } from '../../../context/authContext.js';
+import { API_BASE_URL } from '../../../config/api.js';
+
+const requestCommunityApi = async (path, options = {}) => {
+  const response = await fetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
+    credentials: 'include',
+    ...options
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('The community service returned an unreadable response.');
+  }
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || 'The community request could not be completed.');
+  }
+  return result;
+};
+
+const normalizeCommunityPost = (post) => ({
+  ...post,
+  id: post.id || post._id,
+  author: post.author || {},
+  comments: Array.isArray(post.comments) ? post.comments : [],
+  likesCount: Number(post.likesCount) || 0,
+  isLiked: post.isLiked === true
+});
+
+const formatCommunityTime = (value, fallback = '') => {
+  const date = new Date(value || '');
+  if (!Number.isFinite(date.getTime())) return fallback || 'Recently';
+
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (elapsedSeconds < 60) return 'Just now';
+  if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)}m ago`;
+  if (elapsedSeconds < 86400) return `${Math.floor(elapsedSeconds / 3600)}h ago`;
+  if (elapsedSeconds < 604800) return `${Math.floor(elapsedSeconds / 86400)}d ago`;
+  return new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(date);
+};
 
 const Community = () => {
   const { siteContent } = useAppContext();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const data = siteContent.communityPage;
-  const [posts, setPosts] = useState(() => data.initialPosts || []);
+  const [posts, setPosts] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [postsError, setPostsError] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   
   // New Post Form State
   const [newPostContent, setNewPostContent] = useState('');
   const [newPostCategory, setNewPostCategory] = useState('Technical Analysis');
   const [newPostImage, setNewPostImage] = useState('');
-  const [authorName, setAuthorName] = useState('');
+  const [isCreatingPost, setIsCreatingPost] = useState(false);
 
   // Comment Input States (keyed by postId)
   const [commentInputs, setCommentInputs] = useState({});
-  const [commentNameInputs, setCommentNameInputs] = useState({});
 
   // Active Comment Box Toggle (keyed by postId)
   const [openCommentBox, setOpenCommentBox] = useState({});
 
   // Share Toast Notification State
   const [copiedPostId, setCopiedPostId] = useState(null);
+  const [pendingPostActions, setPendingPostActions] = useState({});
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  const fetchPosts = useCallback(async () => {
+    const result = await requestCommunityApi('/posts?limit=100');
+    if (!Array.isArray(result.initialPosts)) {
+      throw new Error('The community feed returned an invalid response.');
+    }
+    return result.initialPosts.map(normalizeCommunityPost);
+  }, []);
+
+  useEffect(() => {
+    if (isAuthLoading) return undefined;
+    let active = true;
+    fetchPosts()
+      .then((nextPosts) => {
+        if (active) {
+          setPosts(nextPosts);
+          setPostsError('');
+        }
+      })
+      .catch((error) => {
+        if (active) setPostsError(error.message || 'Community posts could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setPostsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthLoading, user?._id, fetchPosts]);
+
+  const refreshPosts = async () => {
+    setPostsLoading(true);
+    try {
+      setPosts(await fetchPosts());
+      setPostsError('');
+    } catch (error) {
+      setPostsError(error.message || 'Community posts could not be loaded.');
+    } finally {
+      setPostsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (postsLoading || !window.location.hash) return;
+    let postId = window.location.hash.slice(1);
+    try {
+      postId = decodeURIComponent(postId);
+    } catch {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      document.getElementById(postId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [posts, postsLoading]);
 
   if (!data) return null;
 
   const categories = ['All', 'Technical Analysis', 'PSX Discussion', 'Forex Signals', 'General Market'];
 
   // Handle New Post Creation
-  const handleCreatePost = (e) => {
+  const handleCreatePost = async (e) => {
     e.preventDefault();
-    if (!newPostContent.trim() || !authorName.trim()) return;
+    if (!user) {
+      toast.error('Sign in to publish a community post.');
+      return;
+    }
+    if (!newPostContent.trim()) return;
 
-    const createdPost = {
-      id: `post_${Date.now()}`,
-      author: {
-        name: authorName,
-        role: 'Verified Trader',
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=100',
-        isVerified: false
-      },
-      category: newPostCategory,
-      time: 'Just now',
-      content: newPostContent,
-      image: newPostImage.trim() || null,
-      likesCount: 0,
-      isLiked: false,
-      comments: []
-    };
-
-    setPosts([createdPost, ...posts]);
-    setNewPostContent('');
-    setNewPostImage('');
-    setAuthorName('');
+    setIsCreatingPost(true);
+    try {
+      const result = await requestCommunityApi('/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: newPostContent.trim(),
+          category: newPostCategory,
+          image: newPostImage.trim()
+        })
+      });
+      setPosts((current) => [normalizeCommunityPost(result.post), ...current]);
+      setNewPostContent('');
+      setNewPostImage('');
+      toast.success('Your post has been published.');
+    } catch (error) {
+      toast.error(error.message || 'Your post could not be published.');
+    } finally {
+      setIsCreatingPost(false);
+    }
   };
 
   // Toggle Like Handler
-  const handleToggleLike = (postId) => {
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post.id === postId) {
-          const isLiked = !post.isLiked;
-          return {
-            ...post,
-            isLiked: isLiked,
-            likesCount: isLiked ? post.likesCount + 1 : post.likesCount - 1
-          };
-        }
-        return post;
-      })
-    );
+  const handleToggleLike = async (post) => {
+    if (!user) {
+      toast.error('Sign in to like community posts.');
+      return;
+    }
+    if (pendingPostActions[post.id]) return;
+
+    setPendingPostActions((current) => ({ ...current, [post.id]: true }));
+    try {
+      const result = await requestCommunityApi(`/posts/${encodeURIComponent(post.id)}/like`, {
+        method: post.isLiked ? 'DELETE' : 'PUT'
+      });
+      const updatedPost = normalizeCommunityPost(result.post);
+      setPosts((current) => current.map((item) => item.id === updatedPost.id ? updatedPost : item));
+    } catch (error) {
+      toast.error(error.message || 'Your like could not be saved.');
+    } finally {
+      setPendingPostActions((current) => ({ ...current, [post.id]: false }));
+    }
   };
 
   // Add Comment Handler
-  const handleAddComment = (postId, e) => {
+  const handleAddComment = async (postId, e) => {
     e.preventDefault();
-    const commentText = commentInputs[postId];
-    const cName = commentNameInputs[postId] || 'Anonymous Trader';
+    if (!user) {
+      toast.error('Sign in to comment on community posts.');
+      return;
+    }
+    const text = commentInputs[postId]?.trim();
+    if (!text) return;
+    if (pendingPostActions[postId]) return;
 
-    if (!commentText || !commentText.trim()) return;
-
-    const newCommentObj = {
-      id: `c_${Date.now()}`,
-      userName: cName,
-      userAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=100',
-      time: 'Just now',
-      text: commentText
-    };
-
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post.id === postId) {
-          return {
-            ...post,
-            comments: [...post.comments, newCommentObj]
-          };
-        }
-        return post;
-      })
-    );
-
-    // Clear Inputs for this specific post
-    setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
-    setCommentNameInputs((prev) => ({ ...prev, [postId]: '' }));
+    setPendingPostActions((current) => ({ ...current, [postId]: true }));
+    try {
+      const result = await requestCommunityApi(`/posts/${encodeURIComponent(postId)}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const updatedPost = normalizeCommunityPost(result.post);
+      setPosts((current) => current.map((post) => post.id === updatedPost.id ? updatedPost : post));
+      setCommentInputs((current) => ({ ...current, [postId]: '' }));
+      toast.success('Your comment has been posted.');
+    } catch (error) {
+      toast.error(error.message || 'Your comment could not be posted.');
+    } finally {
+      setPendingPostActions((current) => ({ ...current, [postId]: false }));
+    }
   };
 
-  // Handle Share Post (Copy Link to Clipboard)
-  const handleSharePost = (postId) => {
-    navigator.clipboard.writeText(`${window.location.origin}/community#${postId}`);
-    setCopiedPostId(postId);
-    setTimeout(() => {
-      setCopiedPostId(null);
-    }, 3000);
+  const handleSharePost = async (post) => {
+    const shareUrl = `${window.location.origin}/community#${encodeURIComponent(post.id)}`;
+    try {
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Investrade Community',
+            text: post.content.slice(0, 180),
+            url: shareUrl
+          });
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+        }
+      }
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Sharing is unavailable in this browser.');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedPostId(post.id);
+      window.setTimeout(() => setCopiedPostId(null), 3000);
+      toast.success('Post link copied.');
+    } catch (error) {
+      toast.error(error.message || 'The post link could not be shared.');
+    }
   };
 
   // Filtered Posts
   const filteredPosts = activeCategory === 'All'
     ? posts
     : posts.filter((p) => p.category === activeCategory);
+  const currentUserName = user?.username?.trim() || user?.name?.trim() || user?.email || 'Community Member';
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
@@ -170,21 +292,24 @@ const Community = () => {
               <h3 className="text-base font-black text-white">Share Your Trade Setup or Question</h3>
             </div>
 
+            {user ? (
+              <p className="text-xs text-gray-400">
+                Posting as <span className="font-bold text-white">{currentUserName}</span>
+              </p>
+            ) : (
+              <p className="text-xs text-gray-400">
+                Sign in to publish posts and join the discussion.{' '}
+                <Link to="/login" className="font-bold text-[#a3e635] underline underline-offset-2">Sign in</Link>
+              </p>
+            )}
+
             <form onSubmit={handleCreatePost} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <input
-                  type="text"
-                  required
-                  placeholder="Your Name / Trader Handle *"
-                  value={authorName}
-                  onChange={(e) => setAuthorName(e.target.value)}
-                  className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-                />
-
                 <select
                   value={newPostCategory}
                   onChange={(e) => setNewPostCategory(e.target.value)}
-                  className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635] cursor-pointer"
+                  disabled={!user || isAuthLoading || isCreatingPost}
+                  className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#a3e635] cursor-pointer disabled:opacity-50"
                 >
                   <option value="Technical Analysis">Technical Analysis</option>
                   <option value="PSX Discussion">PSX Discussion</option>
@@ -196,27 +321,32 @@ const Community = () => {
               <textarea
                 rows="3"
                 required
+                maxLength={10000}
                 placeholder="What is your market bias today? Share entry levels, stop loss, or market news..."
                 value={newPostContent}
                 onChange={(e) => setNewPostContent(e.target.value)}
-                className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
+                disabled={!user || isAuthLoading || isCreatingPost}
+                className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] disabled:opacity-50"
               ></textarea>
 
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
                 <input
                   type="url"
+                  pattern="https://.*"
                   placeholder="Chart / Image URL (Optional)"
                   value={newPostImage}
                   onChange={(e) => setNewPostImage(e.target.value)}
-                  className="w-full sm:w-2/3 bg-[#081806] border border-[#a3e635]/20 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
+                  disabled={!user || isAuthLoading || isCreatingPost}
+                  className="w-full sm:w-2/3 bg-[#081806] border border-[#a3e635]/20 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] disabled:opacity-50"
                 />
 
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-8 py-2.5 rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:scale-105 transition-all shadow-[0_0_20px_rgba(163,230,53,0.4)] cursor-pointer"
+                  disabled={!user || isAuthLoading || isCreatingPost}
+                  className="w-full sm:w-auto px-8 py-2.5 rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:scale-105 transition-all shadow-[0_0_20px_rgba(163,230,53,0.4)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Publish Post</span>
+                  <span>{isCreatingPost ? 'Publishing...' : 'Publish Post'}</span>
                 </button>
               </div>
             </form>
@@ -241,6 +371,24 @@ const Community = () => {
 
           {/* ---------------- 4. COMMUNITY POSTS FEED ---------------- */}
           <div className="space-y-6">
+            {postsLoading && (
+              <p role="status" className="rounded-2xl border border-[#a3e635]/20 bg-[#040e04]/80 px-5 py-4 text-center text-sm text-gray-300">
+                Loading community posts...
+              </p>
+            )}
+            {postsError && (
+              <div role="alert" className="rounded-2xl border border-red-400/30 bg-red-400/10 px-5 py-4 text-center text-sm text-red-200">
+                <p>{postsError}</p>
+                <button type="button" onClick={() => void refreshPosts()} className="mt-3 font-bold underline underline-offset-2">
+                  Try again
+                </button>
+              </div>
+            )}
+            {!postsLoading && !postsError && filteredPosts.length === 0 && (
+              <p className="rounded-2xl border border-[#a3e635]/20 bg-[#040e04]/80 px-5 py-8 text-center text-sm text-gray-400">
+                No posts in this category yet. Be the first to share a setup.
+              </p>
+            )}
             {filteredPosts.map((post) => (
               <div
                 key={post.id}
@@ -250,14 +398,20 @@ const Community = () => {
                 {/* Author Info Bar */}
                 <div className="flex items-center justify-between border-b border-[#a3e635]/15 pb-4">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={post.author.avatar}
-                      alt={post.author.name}
-                      className="w-11 h-11 rounded-2xl object-cover border-2 border-[#a3e635]/40 shadow-md"
-                    />
+                    {post.author.avatar ? (
+                      <img
+                        src={post.author.avatar}
+                        alt={post.author.name}
+                        className="w-11 h-11 rounded-2xl object-cover border-2 border-[#a3e635]/40 shadow-md"
+                      />
+                    ) : (
+                      <div aria-hidden="true" className="flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#a3e635]/40 bg-[#a3e635]/10 font-black text-[#a3e635]">
+                        {post.author.name?.charAt(0)?.toUpperCase() || 'T'}
+                      </div>
+                    )}
                     <div>
                       <h4 className="text-sm font-extrabold text-white flex items-center gap-1.5">
-                        {post.author.name}
+                        {post.author.name || 'Community Member'}
                         {post.author.isVerified && (
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#a3e635] fill-black" />
                         )}
@@ -270,7 +424,9 @@ const Community = () => {
                     <span className="px-3 py-1 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-[10px] font-black uppercase">
                       {post.category}
                     </span>
-                    <div className="text-[10px] text-gray-500 font-bold mt-1">{post.time}</div>
+                    <div className="text-[10px] text-gray-500 font-bold mt-1">
+                      {formatCommunityTime(post.createdAt, post.time)}
+                    </div>
                   </div>
                 </div>
 
@@ -295,7 +451,11 @@ const Community = () => {
                   <div className="flex items-center gap-4">
                     {/* Like Button */}
                     <button
-                      onClick={() => handleToggleLike(post.id)}
+                      type="button"
+                      onClick={() => void handleToggleLike(post)}
+                      disabled={pendingPostActions[post.id]}
+                      aria-pressed={post.isLiked}
+                      title={user ? (post.isLiked ? 'Unlike post' : 'Like post') : 'Sign in to like this post'}
                       className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all cursor-pointer ${
                         post.isLiked
                           ? 'bg-[#a3e635] text-black border-[#a3e635] shadow-[0_0_15px_rgba(163,230,53,0.5)]'
@@ -323,7 +483,8 @@ const Community = () => {
 
                   {/* Share Button */}
                   <button
-                    onClick={() => handleSharePost(post.id)}
+                    type="button"
+                    onClick={() => void handleSharePost(post)}
                     className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#081806] border border-[#a3e635]/30 hover:border-[#a3e635] hover:text-[#a3e635] transition-all cursor-pointer"
                   >
                     {copiedPostId === post.id ? (
@@ -349,42 +510,43 @@ const Community = () => {
                       onSubmit={(e) => handleAddComment(post.id, e)}
                       className="space-y-3 bg-[#020602] p-4 rounded-2xl border border-[#a3e635]/20"
                     >
-                      <input
-                        type="text"
-                        placeholder="Your Name (e.g. Ali)"
-                        value={commentNameInputs[post.id] || ''}
-                        onChange={(e) =>
-                          setCommentNameInputs({
-                            ...commentNameInputs,
-                            [post.id]: e.target.value
-                          })
-                        }
-                        className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-                      />
+                      {user ? (
+                        <>
+                          <p className="text-[11px] text-gray-400">
+                            Commenting as <span className="font-bold text-white">{currentUserName}</span>
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              required
+                              maxLength={5000}
+                              placeholder="Write a comment..."
+                              value={commentInputs[post.id] || ''}
+                              onChange={(e) =>
+                                setCommentInputs((current) => ({
+                                  ...current,
+                                  [post.id]: e.target.value
+                                }))
+                              }
+                              className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
+                            />
 
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          required
-                          placeholder="Write a comment..."
-                          value={commentInputs[post.id] || ''}
-                          onChange={(e) =>
-                            setCommentInputs({
-                              ...commentInputs,
-                              [post.id]: e.target.value
-                            })
-                          }
-                          className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-                        />
-
-                        <button
-                          type="submit"
-                          className="px-4 py-2 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center gap-1.5 hover:bg-[#84cc16] transition-colors cursor-pointer shrink-0"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Reply</span>
-                        </button>
-                      </div>
+                            <button
+                              type="submit"
+                              disabled={pendingPostActions[post.id]}
+                              className="px-4 py-2 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center gap-1.5 hover:bg-[#84cc16] transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{pendingPostActions[post.id] ? 'Sending...' : 'Reply'}</span>
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-gray-400">
+                          Sign in to join the discussion.{' '}
+                          <Link to="/login" className="font-bold text-[#a3e635] underline underline-offset-2">Sign in</Link>
+                        </p>
+                      )}
                     </form>
 
                     {/* Comments List */}
@@ -394,15 +556,23 @@ const Community = () => {
                           key={comment.id}
                           className="p-3.5 rounded-2xl bg-[#081806]/80 border border-[#a3e635]/15 flex items-start gap-3"
                         >
-                          <img
-                            src={comment.userAvatar}
-                            alt={comment.userName}
-                            className="w-8 h-8 rounded-xl object-cover border border-[#a3e635]/30 shrink-0"
-                          />
+                          {comment.userAvatar ? (
+                            <img
+                              src={comment.userAvatar}
+                              alt={comment.userName}
+                              className="w-8 h-8 rounded-xl object-cover border border-[#a3e635]/30 shrink-0"
+                            />
+                          ) : (
+                            <div aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-xs font-black text-[#a3e635]">
+                              {comment.userName?.charAt(0)?.toUpperCase() || 'T'}
+                            </div>
+                          )}
                           <div className="flex-1 space-y-0.5">
                             <div className="flex items-center justify-between">
                               <h5 className="text-xs font-black text-white">{comment.userName}</h5>
-                              <span className="text-[10px] text-gray-500">{comment.time}</span>
+                              <span className="text-[10px] text-gray-500">
+                                {formatCommunityTime(comment.date, comment.time)}
+                              </span>
                             </div>
                             <p className="text-xs text-gray-300 leading-relaxed">{comment.text}</p>
                           </div>

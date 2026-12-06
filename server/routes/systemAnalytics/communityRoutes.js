@@ -1,18 +1,21 @@
 import express from "express";
 import multer from "multer";
 import {
+    addCommunityPostComment,
     createCommunityContent,
     createCommunityPost,
+    createPublicCommunityPost,
     deleteCommunityContent,
     deleteCommunityPost,
     getCommunityContent,
     getCommunityPost,
     listCommunityPosts,
     replaceCommunityContent,
+    setCommunityPostLike,
     updateCommunityContent,
     updateCommunityPost
 } from "../../controller/systemAnalytics/communityController.js";
-import { adminAuth, protect } from "../../middleware/Auth.js";
+import { adminAuth, optionalProtect, protect } from "../../middleware/Auth.js";
 
 const router = express.Router();
 const communityImageUpload = multer({
@@ -35,12 +38,23 @@ const uploadCommunityImage = (req, res, next) => communityImageUpload.single("im
     return next();
 });
 
-router.get("/", getCommunityContent);
-router.get("/posts", listCommunityPosts);
-router.get("/posts/:postId", getCommunityPost);
-router.get("/collections/initialPosts", listCommunityPosts);
+router.get("/", optionalProtect, getCommunityContent);
+router.get("/posts", optionalProtect, listCommunityPosts);
+router.get("/posts/:postId", optionalProtect, getCommunityPost);
+router.get("/collections/initialPosts", optionalProtect, listCommunityPosts);
 
 router.use(protect);
+router.post("/posts", createPublicCommunityPost);
+router.put("/posts/:postId/like", (req, res) => {
+    req.body = { liked: true };
+    return setCommunityPostLike(req, res);
+});
+router.delete("/posts/:postId/like", (req, res) => {
+    req.body = { liked: false };
+    return setCommunityPostLike(req, res);
+});
+router.post("/posts/:postId/comments", addCommunityPostComment);
+
 router.use(adminAuth);
 
 router.post("/", createCommunityContent);

@@ -20,6 +20,13 @@ const POST_FIELDS = new Set([
 const AUTHOR_FIELDS = new Set(["name", "role", "avatar", "isVerified"]);
 const COMMENT_FIELDS = new Set(["id", "userName", "userAvatar", "time", "text"]);
 const MAX_PAGE_SIZE = 100;
+const MAX_COMMENTS_PER_POST = 1000;
+const COMMUNITY_CATEGORIES = new Set([
+    "Technical Analysis",
+    "PSX Discussion",
+    "Forex Signals",
+    "General Market"
+]);
 
 const isPlainObject = (value) => value !== null
     && typeof value === "object"
@@ -152,7 +159,28 @@ const getPagination = (query) => {
 const getPageDocument = () => CommunityContent.findById(SINGLETON_ID);
 const findPost = (postId) => CommunityPost.findOne({ id: postId });
 
-export const getCommunityContent = async (_req, res) => {
+const serializePost = (post, userId = "") => {
+    const result = typeof post.toObject === "function" ? post.toObject() : { ...post };
+    const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
+    result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
+    result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
+    delete result.likedBy;
+    result.comments = (result.comments || []).map((comment) => {
+        const serializedComment = typeof comment.toObject === "function" ? comment.toObject() : { ...comment };
+        delete serializedComment.userId;
+        return serializedComment;
+    });
+    return result;
+};
+
+const getCommunityAuthorName = (user) => (
+    user.username?.trim()
+    || user.name?.trim()
+    || user.email?.trim()
+    || "Community Member"
+);
+
+export const getCommunityContent = async (req, res) => {
     try {
         const [communityPage, initialPosts] = await Promise.all([
             getPageDocument().lean(),
@@ -163,7 +191,10 @@ export const getCommunityContent = async (_req, res) => {
         }
         return res.status(200).json({
             success: true,
-            communityPage: { ...communityPage, initialPosts }
+            communityPage: {
+                ...communityPage,
+                initialPosts: initialPosts.map((post) => serializePost(post, req.user?._id))
+            }
         });
     } catch (error) {
         return sendError(res, error, "Unable to load community content");
@@ -263,7 +294,7 @@ export const listCommunityPosts = async (req, res) => {
         ]);
         return res.status(200).json({
             success: true,
-            initialPosts,
+            initialPosts: initialPosts.map((post) => serializePost(post, req.user?._id)),
             pagination: { page: pagination.page, limit: pagination.limit, total, pages: Math.ceil(total / pagination.limit) }
         });
     } catch (error) {
@@ -275,9 +306,135 @@ export const getCommunityPost = async (req, res) => {
     try {
         const post = await findPost(req.params.postId).lean();
         if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
-        return res.status(200).json({ success: true, post });
+        return res.status(200).json({ success: true, post: serializePost(post, req.user?._id) });
     } catch (error) {
         return sendError(res, error, "Unable to load community post");
+    }
+};
+
+export const createPublicCommunityPost = async (req, res) => {
+    const allowedFields = new Set(["category", "content", "image"]);
+    const body = req.body;
+    if (!isPlainObject(body)) {
+        return res.status(400).json({ success: false, message: "Request body must be a JSON object." });
+    }
+    const unknownFields = Object.keys(body).filter((field) => !allowedFields.has(field));
+    if (unknownFields.length > 0) {
+        return res.status(400).json({ success: false, message: `Unsupported community post field: ${unknownFields.join(", ")}.` });
+    }
+    if (typeof body.content !== "string" || !body.content.trim()) {
+        return res.status(400).json({ success: false, message: "Write your post before publishing." });
+    }
+    if (typeof body.category !== "string" || !body.category.trim()) {
+        return res.status(400).json({ success: false, message: "Choose a community post category." });
+    }
+    if (!COMMUNITY_CATEGORIES.has(body.category.trim())) {
+        return res.status(400).json({ success: false, message: "Choose a supported community post category." });
+    }
+    if (body.image !== undefined && typeof body.image !== "string") {
+        return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
+    }
+    if (body.image?.trim()) {
+        try {
+            const imageUrl = new URL(body.image.trim());
+            if (imageUrl.protocol !== "https:" || imageUrl.username || imageUrl.password) {
+                return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
+            }
+        } catch {
+            return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
+        }
+    }
+
+    try {
+        const post = await CommunityPost.create({
+            id: randomUUID(),
+            author: {
+                name: getCommunityAuthorName(req.user),
+                role: "Community Member",
+                avatar: req.user.image || "",
+                isVerified: false
+            },
+            category: body.category.trim(),
+            content: body.content.trim(),
+            image: body.image?.trim() || "",
+            likesCount: 0,
+            likedBy: [],
+            comments: []
+        });
+        return res.status(201).json({
+            success: true,
+            message: "Community post published successfully.",
+            post: serializePost(post, req.user?._id)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to create community post");
+    }
+};
+
+export const setCommunityPostLike = async (req, res) => {
+    if (typeof req.body?.liked !== "boolean") {
+        return res.status(400).json({ success: false, message: "Choose whether to like or unlike this post." });
+    }
+    const userId = String(req.user._id);
+    const shouldLike = req.body.liked;
+    const filter = {
+        id: req.params.postId,
+        likedBy: shouldLike ? { $ne: userId } : userId
+    };
+    const update = shouldLike
+        ? { $addToSet: { likedBy: userId }, $inc: { likesCount: 1 } }
+        : { $pull: { likedBy: userId }, $inc: { likesCount: -1 } };
+
+    try {
+        let post = await CommunityPost.findOneAndUpdate(filter, update, {
+            new: true,
+            runValidators: true
+        });
+        if (!post) post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        return res.status(200).json({
+            success: true,
+            post: serializePost(post, userId)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to update community post like");
+    }
+};
+
+export const addCommunityPostComment = async (req, res) => {
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!text) {
+        return res.status(400).json({ success: false, message: "Write a comment before posting." });
+    }
+    if (text.length > 5000) {
+        return res.status(400).json({ success: false, message: "Comments must be 5,000 characters or fewer." });
+    }
+
+    try {
+        const post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        if (post.comments.length >= MAX_COMMENTS_PER_POST) {
+            return res.status(409).json({ success: false, message: "This post has reached its comment limit." });
+        }
+
+        const createdAt = new Date();
+        post.comments.push({
+            id: randomUUID(),
+            userId: String(req.user._id),
+            userName: getCommunityAuthorName(req.user),
+            userAvatar: req.user.image || "",
+            time: "Just now",
+            date: createdAt,
+            text
+        });
+        await post.save();
+        return res.status(201).json({
+            success: true,
+            message: "Comment posted.",
+            post: serializePost(post, req.user?._id)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to add community post comment");
     }
 };
 
