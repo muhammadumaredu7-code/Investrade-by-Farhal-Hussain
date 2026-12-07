@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   Heart,
   MessageSquare,
@@ -15,68 +16,131 @@ import {
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
+import { useAuth } from '../../../context/authContext.js';
+import { requestBlogApi } from '../../../utils/blogApi.js';
 
 const BlogDetail = () => {
-  const { id } = useParams(); // URL parameter se ID milegi, warna default blog 1 select hoga
-  const { siteContent } = useAppContext();
+  const { id } = useParams();
+  const { siteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs } = useAppContext();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const allBlogs = siteContent.blogs;
-  const blog = allBlogs.find((item) => item.id === id) || allBlogs[0];
-  
-  // Interactive States
-  const [blogInteractions, setBlogInteractions] = useState({});
-  const [newCommentName, setNewCommentName] = useState('');
+  const blog = allBlogs.find((item) => item.id === id || item.slug === id);
   const [newCommentText, setNewCommentText] = useState('');
-  const [bookmarked, setBookmarked] = useState(false);
-  const interaction = blogInteractions[blog?.id] || {};
-  const liked = interaction.liked || false;
-  const likeCount = interaction.likeCount ?? blog?.likesCount ?? 0;
-  const comments = interaction.comments ?? blog?.comments ?? [];
+  const [interactionPending, setInteractionPending] = useState(false);
+  const [bookmarked, setBookmarked] = useState(() => {
+    try {
+      return window.localStorage.getItem(`investrade-blog-bookmark-${id}`) === 'true';
+    } catch (error) {
+      console.error('Unable to load blog bookmark state.', error);
+      return false;
+    }
+  });
+  const comments = blog?.comments || [];
+
+  const updateCurrentBlog = (updatedBlog) => {
+    updateBlogs((current) => current.map((item) => (
+      item.id === updatedBlog.id || item.slug === updatedBlog.slug
+        ? updatedBlog
+        : item
+    )));
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id]);
 
-  if (!blog) return null;
-
-  // Like Toggle Handler
-  const handleLike = () => {
-    const nextLiked = !liked;
-    setBlogInteractions((current) => ({
-      ...current,
-      [blog.id]: {
-        ...current[blog.id],
-        liked: nextLiked,
-        likeCount: likeCount + (nextLiked ? 1 : -1)
-      }
-    }));
+  const handleLike = async () => {
+    if (!user) {
+      toast.error('Sign in to like this article.');
+      return;
+    }
+    if (interactionPending) return;
+    setInteractionPending(true);
+    try {
+      const result = await requestBlogApi(`/${encodeURIComponent(blog.id)}/like`, {
+        method: blog.isLiked ? 'DELETE' : 'PUT'
+      });
+      updateCurrentBlog(result.blog);
+    } catch (error) {
+      toast.error(error.message || 'Your like could not be saved.');
+    } finally {
+      setInteractionPending(false);
+    }
   };
 
-  // Add Comment Handler
-  const handleAddComment = (e) => {
+  const handleAddComment = async (e) => {
     e.preventDefault();
-    if (!newCommentName.trim() || !newCommentText.trim()) return;
+    if (!user) {
+      toast.error('Sign in to comment on this article.');
+      return;
+    }
+    if (!newCommentText.trim() || interactionPending) return;
 
-    const commentObj = {
-      id: `c_${Date.now()}`,
-      userName: newCommentName,
-      userAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=100',
-      date: 'Just now',
-      comment: newCommentText
-    };
-
-    setBlogInteractions((current) => ({
-      ...current,
-      [blog.id]: {
-        ...current[blog.id],
-        comments: [commentObj, ...comments]
-      }
-    }));
-    setNewCommentName('');
-    setNewCommentText('');
+    setInteractionPending(true);
+    try {
+      const result = await requestBlogApi(`/${encodeURIComponent(blog.id)}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: newCommentText.trim() })
+      });
+      updateCurrentBlog(result.blog);
+      setNewCommentText('');
+      toast.success('Your comment has been posted.');
+    } catch (error) {
+      toast.error(error.message || 'Your comment could not be posted.');
+    } finally {
+      setInteractionPending(false);
+    }
   };
 
-  // Filter Related Blogs (Exclude current blog)
-  const relatedBlogs = allBlogs.filter((b) => b.id !== blog.id).slice(0, 6);
+  const handleShare = async () => {
+    const shareUrl = `${window.location.origin}/blog/${encodeURIComponent(blog.slug || blog.id)}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: blog.title, text: blog.shortDesc, url: shareUrl });
+        return;
+      }
+      if (!navigator.clipboard?.writeText) throw new Error('Sharing is unavailable in this browser.');
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success('Article link copied.');
+    } catch (error) {
+      if (error.name !== 'AbortError') toast.error(error.message || 'The article could not be shared.');
+    }
+  };
+
+  const handleBookmark = () => {
+    const nextBookmarked = !bookmarked;
+    try {
+      window.localStorage.setItem(`investrade-blog-bookmark-${id}`, String(nextBookmarked));
+      setBookmarked(nextBookmarked);
+    } catch (error) {
+      console.error('Unable to save blog bookmark.', error);
+      toast.error('Bookmark could not be saved in this browser.');
+    }
+  };
+
+  const relatedBlogs = allBlogs.filter((b) => b.id !== blog?.id).slice(0, 6);
+
+  if (!blog) {
+    return (
+      <main className="min-h-[60vh] bg-[#020602] px-4 py-32 text-center text-gray-300">
+        <h1 className="text-2xl font-black text-white">
+          {blogsLoading ? 'Loading article...' : 'Article unavailable'}
+        </h1>
+        <p className="mx-auto mt-3 max-w-xl text-sm text-gray-400">
+          {blogsError || (blogsLoading
+            ? 'Loading the latest published content.'
+            : 'This article may have been removed or the link may be incorrect.')}
+        </p>
+        {blogsError && (
+          <button type="button" onClick={() => void refreshBlogs().catch(() => {})} className="mt-4 font-bold text-[#a3e635] underline underline-offset-2">
+            Retry loading articles
+          </button>
+        )}
+        <div><Link to="/blogs" className="mt-5 inline-block font-bold text-[#a3e635] underline underline-offset-2">Browse all blogs</Link></div>
+      </main>
+    );
+  }
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
@@ -113,17 +177,23 @@ const BlogDetail = () => {
             {/* Author Profile Bar */}
             <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-[#040e04] border border-[#a3e635]/20 backdrop-blur-xl">
               <div className="flex items-center gap-3">
-                <img
-                  src={blog.author.avatar}
-                  alt={blog.author.name}
-                  className="w-12 h-12 rounded-xl object-cover border-2 border-[#a3e635]/40 shadow-lg"
-                />
+                {blog.author?.avatar ? (
+                  <img
+                    src={blog.author.avatar}
+                    alt={blog.author.name || 'Blog author'}
+                    className="w-12 h-12 rounded-xl object-cover border-2 border-[#a3e635]/40 shadow-lg"
+                  />
+                ) : (
+                  <span className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-[#a3e635]/40 bg-[#a3e635]/10 font-black text-[#a3e635]">
+                    {blog.author?.name?.charAt(0)?.toUpperCase() || 'I'}
+                  </span>
+                )}
                 <div>
                   <h4 className="text-sm font-extrabold text-white flex items-center gap-1.5">
-                    {blog.author.name}
+                    {blog.author?.name || 'Investrade'}
                     <CheckCircle2 className="w-3.5 h-3.5 text-[#a3e635] fill-black" />
                   </h4>
-                  <p className="text-xs text-[#a3e635] font-semibold">{blog.author.role}</p>
+                  <p className="text-xs text-[#a3e635] font-semibold">{blog.author?.role}</p>
                 </div>
               </div>
 
@@ -135,7 +205,10 @@ const BlogDetail = () => {
                   <Clock className="w-4 h-4 text-[#a3e635]" /> {blog.readTime}
                 </span>
                 <button
-                  onClick={() => setBookmarked(!bookmarked)}
+                  type="button"
+                  onClick={handleBookmark}
+                  aria-pressed={bookmarked}
+                  aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark article'}
                   className={`p-2 rounded-xl border transition-colors ${
                     bookmarked
                       ? 'bg-[#a3e635] text-black border-[#a3e635]'
@@ -185,20 +258,24 @@ const BlogDetail = () => {
             {/* Interactive Like & Share Bar */}
             <div className="pt-6 border-t border-[#a3e635]/20 flex items-center justify-between">
               <button
-                onClick={handleLike}
+                type="button"
+                onClick={() => void handleLike()}
+                disabled={interactionPending || isAuthLoading}
+                aria-pressed={blog.isLiked === true}
+                title={user ? 'Like this article' : 'Sign in to like this article'}
                 className={`flex items-center gap-2.5 px-5 py-2.5 rounded-2xl border text-xs font-extrabold transition-all duration-300 shadow-lg ${
-                  liked
+                  blog.isLiked
                     ? 'bg-[#a3e635] text-black border-[#a3e635] shadow-[0_0_20px_rgba(163,230,53,0.5)]'
                     : 'bg-[#081806] text-gray-300 border-[#a3e635]/30 hover:border-[#a3e635] hover:text-[#a3e635]'
-                }`}
+                } disabled:cursor-not-allowed disabled:opacity-60`}
               >
-                <Heart className={`w-4 h-4 ${liked ? 'fill-black' : ''}`} />
-                <span>{likeCount} Likes</span>
+                <Heart className={`w-4 h-4 ${blog.isLiked ? 'fill-black' : ''}`} />
+                <span>{blog.likesCount || 0} Likes</span>
               </button>
 
               <div className="flex items-center gap-3">
                 <span className="text-xs text-gray-400 font-bold hidden sm:inline">Share Article:</span>
-                <button className="p-2.5 rounded-xl bg-[#081806] hover:bg-[#a3e635] text-gray-300 hover:text-black border border-[#a3e635]/30 hover:border-[#a3e635] transition-all">
+                <button type="button" onClick={() => void handleShare()} aria-label="Share article" className="p-2.5 rounded-xl bg-[#081806] hover:bg-[#a3e635] text-gray-300 hover:text-black border border-[#a3e635]/30 hover:border-[#a3e635] transition-all">
                   <Share2 className="w-4 h-4" />
                 </button>
               </div>
@@ -214,42 +291,53 @@ const BlogDetail = () => {
 
             {/* Add Comment Form */}
             <form onSubmit={handleAddComment} className="space-y-4 bg-[#020602] p-5 rounded-2xl border border-[#a3e635]/20">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <input
-                  type="text"
-                  placeholder="Your Name"
-                  value={newCommentName}
-                  onChange={(e) => setNewCommentName(e.target.value)}
-                  className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-                />
-              </div>
-
-              <textarea
-                rows="3"
-                placeholder="Share your thoughts or technical analysis..."
-                value={newCommentText}
-                onChange={(e) => setNewCommentText(e.target.value)}
-                className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635]"
-              ></textarea>
-
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#a3e635] hover:bg-[#84cc16] text-black font-extrabold text-xs flex items-center gap-2 transition-all shadow-[0_0_15px_rgba(163,230,53,0.4)]"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Post Comment</span>
-              </button>
+              {user ? (
+                <>
+                  <p className="text-xs text-gray-400">
+                    Commenting as <span className="font-bold text-white">{user.username || user.name || user.email}</span>
+                  </p>
+                  <textarea
+                    rows="3"
+                    required
+                    maxLength={5000}
+                    placeholder="Share your thoughts or technical analysis..."
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    disabled={interactionPending}
+                    className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={interactionPending || isAuthLoading}
+                    className="px-6 py-2.5 rounded-xl bg-[#a3e635] hover:bg-[#84cc16] text-black font-extrabold text-xs flex items-center gap-2 transition-all shadow-[0_0_15px_rgba(163,230,53,0.4)] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{interactionPending ? 'Saving...' : 'Post Comment'}</span>
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-gray-400">
+                  Sign in to join the discussion.{' '}
+                  <Link to="/login" className="font-bold text-[#a3e635] underline underline-offset-2">Sign in</Link>
+                </p>
+              )}
             </form>
 
             {/* Comments List */}
             <div className="space-y-4">
               {comments.map((c) => (
                 <div key={c.id} className="p-4 rounded-2xl bg-[#081806]/60 border border-[#a3e635]/15 flex items-start gap-3">
-                  <img
-                    src={c.userAvatar}
-                    alt={c.userName}
-                    className="w-10 h-10 rounded-xl object-cover border border-[#a3e635]/30"
-                  />
+                  {c.userAvatar ? (
+                    <img
+                      src={c.userAvatar}
+                      alt={c.userName}
+                      className="w-10 h-10 rounded-xl object-cover border border-[#a3e635]/30"
+                    />
+                  ) : (
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/30 bg-[#a3e635]/10 font-bold text-[#a3e635]">
+                      {c.userName?.charAt(0)?.toUpperCase() || 'I'}
+                    </span>
+                  )}
                   <div className="flex-1 space-y-1">
                     <div className="flex items-center justify-between">
                       <h5 className="text-xs font-bold text-white">{c.userName}</h5>
@@ -277,17 +365,27 @@ const BlogDetail = () => {
               {relatedBlogs.map((item) => (
                 <Link
                   key={item.id}
-                  to={`/blog/${item.id}`}
+                  to={`/blog/${item.slug || item.id}`}
                   className="rounded-3xl bg-[#040e04] border border-[#a3e635]/20 overflow-hidden hover:border-[#a3e635]/50 transition-all duration-300 group hover:-translate-y-1.5 shadow-xl flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     {/* Thumbnail Image */}
                     <div className="h-44 w-full overflow-hidden relative">
-                      <img
-                        src={item.mediaUrl}
-                        alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                      />
+                      {item.mediaType === 'video' ? (
+                        <iframe
+                          src={item.mediaUrl}
+                          title={`${item.title} video`}
+                          className="h-full w-full border-0 pointer-events-none"
+                          allow="fullscreen"
+                        />
+                      ) : (
+                        <img
+                          src={item.mediaUrl}
+                          alt={item.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        />
+                      )}
                       <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#a3e635] text-[10px] font-extrabold border border-[#a3e635]/30">
                         {item.category}
                       </span>

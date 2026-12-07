@@ -30,6 +30,7 @@ const authorSchema = new mongoose.Schema({
 
 const commentSchema = new mongoose.Schema({
     id: { type: String, trim: true, default: () => randomUUID(), maxlength: 100 },
+    userId: { type: String, trim: true, default: "", maxlength: 100 },
     userName: { type: String, required: true, trim: true, maxlength: 120 },
     userAvatar: {
         type: String,
@@ -63,6 +64,7 @@ const blogSchema = new mongoose.Schema({
     shortDesc: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 },
     content: { type: String, required: true, trim: true, minlength: 1, maxlength: 100000 },
     likesCount: { type: Number, min: 0, max: 1000000000, default: 0 },
+    likedBy: { type: [String], default: [], select: false },
     comments: {
         type: [commentSchema],
         default: [],

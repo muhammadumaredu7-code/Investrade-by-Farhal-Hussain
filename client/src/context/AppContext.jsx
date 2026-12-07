@@ -402,11 +402,59 @@ export const AppContextProvider = ({ children }) => {
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState('');
   const [accountRequests, setAccountRequests] = useState(loadAccountRequests);
-  const [siteContent, setSiteContent] = useState(loadSiteContent);
+  const [siteContent, setSiteContent] = useState(() => ({
+    ...loadSiteContent(),
+    blogs: []
+  }));
+  const [blogsLoading, setBlogsLoading] = useState(true);
+  const [blogsError, setBlogsError] = useState('');
   const [accountOpeningContentLoading, setAccountOpeningContentLoading] = useState(true);
   const [accountManagementPdf, setAccountManagementPdf] = useState(null);
   const [accountManagementPdfLoaded, setAccountManagementPdfLoaded] = useState(false);
   const [accountManagementPdfError, setAccountManagementPdfError] = useState('');
+
+  const refreshBlogs = useCallback(async () => {
+    setBlogsLoading(true);
+    setBlogsError('');
+    try {
+      const blogs = [];
+      let page = 1;
+      let pages = 1;
+      do {
+        const response = await fetch(
+          `${API_BASE_URL}/api/system-analytics/blogs?page=${page}&limit=100`,
+          { credentials: 'include' }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.blogs) || !result.pagination) {
+          throw new Error(result.message || 'Blogs could not be loaded from the server.');
+        }
+        blogs.push(...result.blogs);
+        pages = Number(result.pagination.pages) || 1;
+        page += 1;
+      } while (page <= pages);
+
+      setSiteContent((current) => ({ ...current, blogs }));
+      return blogs;
+    } catch (error) {
+      setBlogsError(error.message || 'Blogs could not be loaded from the server.');
+      console.error('Unable to load blogs from the database.', error);
+      throw error;
+    } finally {
+      setBlogsLoading(false);
+    }
+  }, []);
+
+  const updateBlogs = useCallback((update) => {
+    setSiteContent((current) => ({
+      ...current,
+      blogs: typeof update === 'function' ? update(current.blogs) : update
+    }));
+  }, []);
+
+  useEffect(() => {
+    void refreshBlogs().catch(() => {});
+  }, [refreshBlogs, user?._id]);
 
   useEffect(() => {
     let active = true;
@@ -473,7 +521,9 @@ export const AppContextProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem(SITE_CONTENT_STORAGE_KEY, JSON.stringify(siteContent));
+    const storedContent = { ...siteContent };
+    delete storedContent.blogs;
+    window.localStorage.setItem(SITE_CONTENT_STORAGE_KEY, JSON.stringify(storedContent));
   }, [siteContent]);
 
   const fetchProducts = useCallback(async () => {
@@ -980,7 +1030,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
       {children}
     </AppContext.Provider>
   );

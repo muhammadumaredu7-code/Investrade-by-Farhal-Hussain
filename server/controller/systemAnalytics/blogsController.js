@@ -22,6 +22,7 @@ const ALLOWED_BLOG_FIELDS = new Set([
 const ALLOWED_AUTHOR_FIELDS = new Set(["name", "role", "avatar"]);
 const ALLOWED_COMMENT_FIELDS = new Set(["id", "userName", "userAvatar", "date", "comment"]);
 const MAX_PAGE_SIZE = 100;
+const MAX_COMMENTS_PER_BLOG = 1000;
 
 const isPlainObject = (value) => value !== null
     && typeof value === "object"
@@ -161,6 +162,27 @@ const findBlog = (blogId) => Blog.findOne({
     $or: [{ id: blogId }, { slug: blogId }]
 });
 
+const serializeBlog = (blog, userId = "") => {
+    const result = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
+    const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
+    result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
+    result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
+    delete result.likedBy;
+    result.comments = (result.comments || []).map((comment) => {
+        const serializedComment = typeof comment.toObject === "function" ? comment.toObject() : { ...comment };
+        delete serializedComment.userId;
+        return serializedComment;
+    });
+    return result;
+};
+
+const getBlogUserName = (user) => (
+    user.username?.trim()
+    || user.name?.trim()
+    || user.email?.trim()
+    || "Investrade Member"
+);
+
 export const listBlogs = async (req, res) => {
     const pagination = getPagination(req.query);
     if (!pagination) {
@@ -201,6 +223,7 @@ export const listBlogs = async (req, res) => {
         const skip = (pagination.page - 1) * pagination.limit;
         const [blogs, total] = await Promise.all([
             Blog.find(filter)
+                .select("+likedBy")
                 .sort({ createdAt: -1, _id: -1 })
                 .skip(skip)
                 .limit(pagination.limit)
@@ -209,7 +232,7 @@ export const listBlogs = async (req, res) => {
         ]);
         return res.status(200).json({
             success: true,
-            blogs,
+            blogs: blogs.map((blog) => serializeBlog(blog, req.user?._id)),
             pagination: {
                 page: pagination.page,
                 limit: pagination.limit,
@@ -224,11 +247,74 @@ export const listBlogs = async (req, res) => {
 
 export const getBlogById = async (req, res) => {
     try {
-        const blog = await findBlog(req.params.blogId).lean();
+        const blog = await findBlog(req.params.blogId).select("+likedBy").lean();
         if (!blog) return res.status(404).json({ success: false, message: "Blog post not found." });
-        return res.status(200).json({ success: true, blog });
+        return res.status(200).json({ success: true, blog: serializeBlog(blog, req.user?._id) });
     } catch (error) {
         return sendError(res, error, "Unable to load blog post");
+    }
+};
+
+export const setBlogLike = async (req, res) => {
+    if (typeof req.body?.liked !== "boolean") {
+        return res.status(400).json({ success: false, message: "Choose whether to like or unlike this blog." });
+    }
+
+    try {
+        const blog = await findBlog(req.params.blogId).select("+likedBy");
+        if (!blog) return res.status(404).json({ success: false, message: "Blog post not found." });
+
+        const userId = String(req.user._id);
+        const likedBy = Array.isArray(blog.likedBy) ? blog.likedBy.map(String) : [];
+        const isLiked = likedBy.includes(userId);
+        if (req.body.liked && !isLiked) {
+            blog.likedBy.push(userId);
+            blog.likesCount = (Number(blog.likesCount) || 0) + 1;
+            await blog.save();
+        } else if (!req.body.liked && isLiked) {
+            blog.likedBy = blog.likedBy.filter((likedUserId) => String(likedUserId) !== userId);
+            blog.likesCount = Math.max(0, (Number(blog.likesCount) || 0) - 1);
+            await blog.save();
+        }
+
+        return res.status(200).json({ success: true, blog: serializeBlog(blog, userId) });
+    } catch (error) {
+        return sendError(res, error, "Unable to update blog like");
+    }
+};
+
+export const addBlogComment = async (req, res) => {
+    const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+    if (!comment) {
+        return res.status(400).json({ success: false, message: "Write a comment before posting." });
+    }
+    if (comment.length > 5000) {
+        return res.status(400).json({ success: false, message: "Comments must be 5,000 characters or fewer." });
+    }
+
+    try {
+        const blog = await findBlog(req.params.blogId).select("+likedBy");
+        if (!blog) return res.status(404).json({ success: false, message: "Blog post not found." });
+        if (blog.comments.length >= MAX_COMMENTS_PER_BLOG) {
+            return res.status(409).json({ success: false, message: "This blog has reached its comment limit." });
+        }
+
+        blog.comments.push({
+            id: randomUUID(),
+            userId: String(req.user._id),
+            userName: getBlogUserName(req.user),
+            userAvatar: req.user.image || "",
+            date: formatPublishDate(),
+            comment
+        });
+        await blog.save();
+        return res.status(201).json({
+            success: true,
+            message: "Comment posted.",
+            blog: serializeBlog(blog, req.user._id)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to add blog comment");
     }
 };
 
@@ -251,7 +337,7 @@ export const createBlog = async (req, res) => {
         return res.status(400).json({ success: false, message: "id must be a string." });
     }
 
-    const slug = payload.slug === undefined ? makeSlug(payload.title) : makeSlug(payload.slug);
+    const slug = makeSlug(payload.slug?.trim() || payload.title);
     if (!slug) {
         return res.status(400).json({ success: false, message: "The title or provided slug must contain letters or numbers." });
     }
@@ -262,12 +348,15 @@ export const createBlog = async (req, res) => {
         slug,
         publishDate: typeof payload.publishDate === "string" && payload.publishDate.trim()
             ? payload.publishDate.trim()
-            : payload.publishDate === undefined ? formatPublishDate() : payload.publishDate,
+            : formatPublishDate(),
         readTime: typeof payload.readTime === "string" && payload.readTime.trim()
             ? payload.readTime.trim()
-            : payload.readTime === undefined && typeof payload.content === "string"
+            : typeof payload.content === "string"
                 ? estimateReadTime(payload.content)
-                : payload.readTime
+                : "1 min read",
+        likesCount: Number.isFinite(payload.likesCount) ? payload.likesCount : 0,
+        comments: Array.isArray(payload.comments) ? payload.comments : [],
+        likedBy: []
     };
 
     try {
@@ -309,10 +398,8 @@ export const updateBlog = async (req, res) => {
         if (!blog) return res.status(404).json({ success: false, message: "Blog post not found." });
 
         const nextPayload = { ...payload };
-        if (payload.title !== undefined && payload.slug === undefined) {
-            nextPayload.slug = makeSlug(payload.title);
-        } else if (payload.slug !== undefined) {
-            nextPayload.slug = makeSlug(payload.slug);
+        if (payload.title !== undefined || payload.slug !== undefined) {
+            nextPayload.slug = makeSlug(payload.slug?.trim() || payload.title || blog.title);
         }
         if (payload.author !== undefined) {
             nextPayload.author = { ...blog.author.toObject(), ...payload.author };

@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles,
   ArrowRight,
@@ -12,10 +12,16 @@ import {
 import { useAppContext } from '../../context/AppContext.jsx';
 
 const MainBlog = () => {
-  const { siteContent } = useAppContext();
+  const { siteContent, blogsLoading, blogsError, refreshBlogs } = useAppContext();
+  const { pathname } = useLocation();
   const blogs = siteContent.blogs;
   const [, setIsPaused] = useState(false);
   const sliderRef = useRef(null);
+  const [searchText, setSearchText] = useState('');
+  const isBlogsPage = pathname === '/blogs';
+  const visibleBlogs = isBlogsPage
+    ? blogs.filter((blog) => `${blog.title} ${blog.category} ${blog.shortDesc}`.toLowerCase().includes(searchText.trim().toLowerCase()))
+    : blogs;
 
   // Manual Scroll Handlers
   const handleScrollLeft = () => {
@@ -30,7 +36,20 @@ const MainBlog = () => {
     }
   };
 
-  if (!blogs.length) return null;
+  if (blogsLoading && !blogs.length) {
+    return (
+      <section className="bg-[#020602] px-4 py-20 text-center text-sm text-gray-400">
+        Loading published blogs...
+      </section>
+    );
+  }
+  if (!blogs.length && !blogsError) {
+    return (
+      <section className="bg-[#020602] px-4 py-20 text-center text-sm text-gray-400">
+        No blog posts have been published yet.
+      </section>
+    );
+  }
 
   return (
     <section className="w-full bg-[#020602] text-white font-sans py-20 px-4 sm:px-6 lg:px-8 relative overflow-hidden select-none border-t border-[#a3e635]/20">
@@ -53,16 +72,19 @@ const MainBlog = () => {
             </div>
 
             <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
-              Latest <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_25px_rgba(163,230,53,0.4)]">Investrade Blogs</span>
+              {isBlogsPage ? 'Investrade ' : 'Latest '}
+              <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_25px_rgba(163,230,53,0.4)]">
+                {isBlogsPage ? 'Blogs' : 'Investrade Blogs'}
+              </span>
             </h2>
 
             <p className="text-gray-400 text-xs sm:text-sm max-w-xl">
-              Stay updated with institutional trading strategies, crypto breakdowns, and macroeconomic market analysis.
+              Explore published articles, trading strategies, and market analysis from the Investrade team.
             </p>
           </div>
 
           {/* Left / Right Control Arrows */}
-          <div className="flex items-center gap-3 self-start sm:self-auto">
+          {!isBlogsPage && <div className="flex items-center gap-3 self-start sm:self-auto">
             <button
               onClick={handleScrollLeft}
               className="p-3 rounded-2xl bg-[#081806] hover:bg-[#a3e635] text-gray-300 hover:text-black border border-[#a3e635]/30 hover:border-[#a3e635] transition-all duration-300 shadow-md group cursor-pointer"
@@ -78,31 +100,63 @@ const MainBlog = () => {
             >
               <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
             </button>
-          </div>
+          </div>}
         </div>
+
+        {isBlogsPage && (
+          <label className="block max-w-xl">
+            <span className="sr-only">Search blog posts</span>
+            <input
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Search articles by title, category, or summary..."
+              className="w-full rounded-2xl border border-[#a3e635]/25 bg-[#040e04] px-4 py-3 text-sm text-white outline-none placeholder:text-gray-500 focus:border-[#a3e635]/60"
+            />
+          </label>
+        )}
+
+        {blogsError && (
+          <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+            <p>{blogsError}</p>
+            <button type="button" onClick={() => void refreshBlogs().catch(() => {})} className="font-bold underline underline-offset-2">
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* ---------------- 3. CONTINUOUS SMOOTH CAROUSEL SLIDER ---------------- */}
         <div
-          className="relative w-full overflow-x-auto scrollbar-none py-4"
+          className={`relative w-full py-4 ${isBlogsPage ? '' : 'overflow-x-auto scrollbar-none'}`}
           ref={sliderRef}
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
-          <div className="flex items-center gap-6 w-max">
-            {blogs.map((item) => (
+          <div className={isBlogsPage ? 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3' : 'flex w-max items-center gap-6'}>
+            {visibleBlogs.map((item) => (
               <Link
-                key={item.id}
-                to={`/blog/${item.id}`}
-                className="w-[310px] sm:w-[350px] shrink-0 rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/20 hover:border-[#a3e635]/60 overflow-hidden backdrop-blur-xl transition-all duration-500 group hover:-translate-y-2 shadow-[0_15px_35px_rgba(0,0,0,0.8)] flex flex-col justify-between"
+                key={item.id || item.slug}
+                to={`/blog/${item.slug || item.id}`}
+                className={`${isBlogsPage ? '' : 'w-[310px] shrink-0 sm:w-[350px]'} rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/20 hover:border-[#a3e635]/60 overflow-hidden backdrop-blur-xl transition-all duration-500 group hover:-translate-y-2 shadow-[0_15px_35px_rgba(0,0,0,0.8)] flex flex-col justify-between`}
               >
                 <div>
                   {/* Image & Category Tag */}
                   <div className="h-48 w-full overflow-hidden relative">
-                    <img
-                      src={item.mediaUrl}
-                      alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                    />
+                    {item.mediaType === 'video' ? (
+                      <iframe
+                        src={item.mediaUrl}
+                        title={`${item.title} video`}
+                        className="h-full w-full border-0 pointer-events-none"
+                        allow="fullscreen"
+                      />
+                    ) : (
+                      <img
+                        src={item.mediaUrl}
+                        alt={item.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                      />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-transparent to-transparent opacity-80"></div>
 
                     <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#a3e635] text-[10px] font-extrabold border border-[#a3e635]/30">
@@ -138,13 +192,19 @@ const MainBlog = () => {
                 {/* Footer Bar */}
                 <div className="px-5 py-3.5 border-t border-[#a3e635]/15 bg-[#020802]/60 flex items-center justify-between text-xs text-gray-400">
                   <div className="flex items-center gap-2">
-                    <img
-                      src={item.author.avatar}
-                      alt={item.author.name}
-                      className="w-6 h-6 rounded-lg object-cover border border-[#a3e635]/30"
-                    />
+                    {item.author?.avatar ? (
+                      <img
+                        src={item.author.avatar}
+                        alt={item.author.name || 'Blog author'}
+                        className="w-6 h-6 rounded-lg object-cover border border-[#a3e635]/30"
+                      />
+                    ) : (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-[#a3e635]/30 bg-[#a3e635]/10 text-[9px] font-bold text-[#a3e635]">
+                        {item.author?.name?.charAt(0)?.toUpperCase() || 'I'}
+                      </span>
+                    )}
                     <span className="font-bold text-gray-300 text-[11px] truncate max-w-[110px]">
-                      {item.author.name}
+                      {item.author?.name || 'Investrade'}
                     </span>
                   </div>
 
@@ -158,19 +218,24 @@ const MainBlog = () => {
               </Link>
             ))}
           </div>
+          {isBlogsPage && !blogsLoading && visibleBlogs.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-white/10 px-4 py-10 text-center text-sm text-gray-400">
+              No articles match your search.
+            </p>
+          )}
         </div>
 
         {/* ---------------- 4. VIEW ALL BLOGS BUTTON ---------------- */}
-        <div className="flex justify-center pt-2">
+        {!isBlogsPage && <div className="flex justify-center pt-2">
           <Link
-            to="/blog/1"
+            to="/blogs"
             className="inline-flex items-center gap-3 px-8 py-3.5 rounded-2xl bg-[#081806] hover:bg-[#a3e635]/10 border border-[#a3e635]/30 hover:border-[#a3e635]/60 text-gray-200 hover:text-white font-extrabold text-xs transition-all duration-300 backdrop-blur-md shadow-lg group cursor-pointer"
           >
             <BookOpen className="w-4 h-4 text-[#a3e635]" />
             <span>Explore All Research Articles</span>
             <ArrowRight className="w-4 h-4 text-[#a3e635] group-hover:translate-x-1 transition-transform" />
           </Link>
-        </div>
+        </div>}
 
       </div>
 

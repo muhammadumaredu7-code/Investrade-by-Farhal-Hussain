@@ -28,6 +28,7 @@ import dummyData from '../../assets/dummyData.json';
 import { contentIconMap, getContentIcon } from '../../components/client/ContentIcons.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { requestBlogApi } from '../../utils/blogApi.js';
 import {
   getCommunityMediaValidationError,
   uploadCommunityMedia
@@ -225,6 +226,71 @@ const CommunityMediaFieldEditor = ({ value, mediaType, onChange, onUploadingChan
   );
 };
 
+const BlogMediaFieldEditor = ({ value, mediaType, file, onFileChange }) => {
+  const handleFileChange = (event) => {
+    const nextFile = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (!nextFile) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(nextFile.type)) {
+      toast.error('Choose a JPG, PNG, WebP, or GIF image.');
+      return;
+    }
+    if (nextFile.size > 5 * 1024 * 1024) {
+      toast.error('Blog images must be 5 MB or smaller.');
+      return;
+    }
+    onFileChange(nextFile);
+  };
+
+  return (
+    <div className="space-y-3">
+      {mediaType === 'video' ? (
+        <input
+          type="url"
+          value={value}
+          onChange={(event) => onFileChange(null, event.target.value)}
+          placeholder="https://www.youtube.com/embed/... or Vimeo embed URL"
+          className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+        />
+      ) : (
+        <>
+          <input
+            type="url"
+            value={file ? '' : value}
+            onChange={(event) => onFileChange(null, event.target.value)}
+            placeholder="Paste a secure image URL or upload an image"
+            disabled={Boolean(file)}
+            className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40 disabled:opacity-50"
+          />
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
+            <Upload className="h-4 w-4" />
+            {file ? 'Replace selected image' : 'Upload image to Cloudinary'}
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleFileChange} className="sr-only" />
+          </label>
+          <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP or GIF up to 5 MB. Admin uploads are stored in Cloudinary.</p>
+        </>
+      )}
+      {value && !file && (
+        <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
+          {mediaType === 'video' ? (
+            <iframe src={value} title="Blog video preview" className="aspect-video w-full border-0" allowFullScreen />
+          ) : (
+            <img src={value} alt="Blog cover preview" className="max-h-64 w-full object-contain" />
+          )}
+        </div>
+      )}
+      {file && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.04] px-3 py-2.5">
+          <p className="truncate text-[10px] text-emerald-100">Selected: {file.name} (uploads when saved)</p>
+          <button type="button" onClick={() => onFileChange(null)} className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10">
+            Clear
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const managementSections = [
   {
     id: 'footer',
@@ -335,7 +401,7 @@ const getEditableFields = (value, prefix = '', includeStringArrays = false) => {
       : [];
   }
   return Object.entries(value).flatMap(([key, child]) => {
-    if (key === 'id' || child === null) return [];
+    if (['id', '_id', '__v', 'createdAt', 'updatedAt'].includes(key) || child === null) return [];
     const childPath = prefix ? `${prefix}.${key}` : key;
     if (Array.isArray(child)) {
       return includeStringArrays && child.every((item) => typeof item === 'string')
@@ -409,6 +475,9 @@ const AdminAnalytics = () => {
   const {
     siteContent,
     updateSiteContent,
+    blogsLoading,
+    blogsError,
+    refreshBlogs,
     accountOpeningContentLoading,
     saveAccountOpeningPage,
     saveCommunityPage,
@@ -439,6 +508,8 @@ const AdminAnalytics = () => {
   const [communityMediaUploading, setCommunityMediaUploading] = useState(false);
   const [expandedCommunityComments, setExpandedCommunityComments] = useState({});
   const [communityBanConfirmation, setCommunityBanConfirmation] = useState(null);
+  const [blogPostSaving, setBlogPostSaving] = useState(false);
+  const [blogMediaFile, setBlogMediaFile] = useState(null);
 
   const loadCommunityPosts = useCallback(async (page = 1, append = false) => {
     try {
@@ -494,6 +565,61 @@ const AdminAnalytics = () => {
     if (updated) setCommunityBanConfirmation(null);
   };
 
+  const saveBlogPosts = async (event) => {
+    event.preventDefault();
+    const nextBlog = structuredClone(recordDraft);
+    if (!nextBlog.title?.trim() || !nextBlog.category?.trim() || !nextBlog.shortDesc?.trim() || !nextBlog.content?.trim()) {
+      toast.error('Complete the blog title, category, summary, and article content.');
+      return;
+    }
+    if (!nextBlog.author?.name?.trim()) {
+      toast.error('Add the blog author name before publishing.');
+      return;
+    }
+    if (!blogMediaFile && !nextBlog.mediaUrl?.trim()) {
+      toast.error('Add a blog cover image or an approved video embed URL.');
+      return;
+    }
+    if (!['image', 'video'].includes(nextBlog.mediaType)) {
+      toast.error('Choose whether the blog media is an image or video.');
+      return;
+    }
+
+    for (const field of ['id', '_id', '__v', 'createdAt', 'updatedAt', 'likesCount', 'likedBy', 'isLiked', 'comments']) {
+      delete nextBlog[field];
+    }
+    if (!nextBlog.slug?.trim()) delete nextBlog.slug;
+    const formData = new FormData();
+    formData.append('blog', JSON.stringify(nextBlog));
+    if (blogMediaFile) formData.append('media', blogMediaFile);
+
+    setBlogPostSaving(true);
+    try {
+      const existingBlog = editingRecordIndex === null ? null : records[editingRecordIndex];
+      const path = editingRecordIndex === null
+        ? ''
+        : `/${encodeURIComponent(existingBlog.id || existingBlog.slug)}`;
+      const result = await requestBlogApi(path, {
+        method: editingRecordIndex === null ? 'POST' : 'PATCH',
+        body: formData
+      });
+      setRecordDraft(null);
+      setEditingRecordIndex(null);
+      setBlogMediaFile(null);
+      try {
+        await refreshBlogs();
+        toast.success(result.message || 'Blog post saved.');
+      } catch {
+        toast.success(`${result.message || 'Blog post saved.'} The list could not be refreshed yet.`);
+      }
+    } catch (error) {
+      console.error('Unable to save blog post.', error);
+      toast.error(error.message || 'The blog post could not be saved.');
+    } finally {
+      setBlogPostSaving(false);
+    }
+  };
+
   const activeSection = managementSections.find(({ id }) => id === activeSectionId) || managementSections[0];
   const [selectedSourceKey, selectedCollectionKey] = activeSourceKey.split(':');
   const activeSource = activeSection.sources.find(({ key }) => key === selectedSourceKey) || activeSection.sources[0];
@@ -518,6 +644,7 @@ const AdminAnalytics = () => {
       setCommunityPostsError('');
       void loadCommunityPosts();
     }
+    if (section.id === 'blogs') void refreshBlogs().catch(() => {});
   };
 
   const commitSource = async (nextValue) => {
@@ -641,6 +768,20 @@ const AdminAnalytics = () => {
   };
 
   const openRecordEditor = (index = null) => {
+    if (activeSource.key === 'blogs') {
+      const template = records[0] || dummyData.blogs[0];
+      const original = index === null ? makeBlankRecord(template) : structuredClone(records[index]);
+      if (index === null) {
+        original.mediaType = 'image';
+        original.likesCount = 0;
+        original.comments = [];
+      }
+      setBlogMediaFile(null);
+      setRecordDraft(original);
+      setEditingRecordIndex(index);
+      return;
+    }
+
     if (activeSource.key === 'communityPage') {
       const savedRecord = index === null ? null : records[index];
       const original = savedRecord
@@ -679,6 +820,11 @@ const AdminAnalytics = () => {
   const saveRecord = async (event) => {
     event.preventDefault();
     const nextRecord = structuredClone(recordDraft);
+    if (activeSource.key === 'blogs') {
+      await saveBlogPosts(event);
+      return;
+    }
+
     if (activeSource.key === 'communityPage') {
       if (!communityCategories.includes(nextRecord.category)) {
         toast.error('Choose a supported community category.');
@@ -974,6 +1120,27 @@ const AdminAnalytics = () => {
       }
       return;
     }
+    if (activeSource.key === 'blogs') {
+      setBlogPostSaving(true);
+      try {
+        const blogId = requestedDeleteRecord?.id || requestedDeleteRecord?.slug;
+        if (!blogId) throw new Error('This blog is missing its ID and cannot be deleted.');
+        const result = await requestBlogApi(`/${encodeURIComponent(blogId)}`, { method: 'DELETE' });
+        setDeleteRecordIndex(null);
+        try {
+          await refreshBlogs();
+          toast.success(result.message || 'Blog post deleted.');
+        } catch {
+          toast.success(`${result.message || 'Blog post deleted.'} The list could not be refreshed yet.`);
+        }
+      } catch (error) {
+        console.error('Unable to delete blog post.', error);
+        toast.error(error.message || 'The blog post could not be deleted.');
+      } finally {
+        setBlogPostSaving(false);
+      }
+      return;
+    }
     const deletedRecord = records[deleteRecordIndex];
     const nextCollection = records.filter((_, index) => index !== deleteRecordIndex);
     const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
@@ -1021,6 +1188,9 @@ const AdminAnalytics = () => {
         '',
         ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)
       ).filter(({ path }) => !(
+      activeSource.key === 'blogs'
+      && ['isLiked', 'likesCount'].includes(path)
+    ) && !(
       activeSource.key === 'footerData'
       && currentCollection === 'legalLinks'
       && ['href', 'fileId', 'fileName', 'fileType'].includes(path)
@@ -1246,7 +1416,10 @@ const AdminAnalytics = () => {
                   <button
                     type="button"
                     onClick={() => openRecordEditor()}
-                    disabled={activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving)}
+                    disabled={
+                      (activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving))
+                      || (activeSource.key === 'blogs' && (blogsLoading || blogsError || blogPostSaving))
+                    }
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-3.5 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-emerald-200"
                   >
                     <Plus className="h-4 w-4" />
@@ -1262,6 +1435,22 @@ const AdminAnalytics = () => {
                       <p role="alert" className="text-rose-200">{communityPostsError}</p>
                     ) : (
                       <p>These are live member and admin posts. Edits and moderation actions appear on the public community feed.</p>
+                    )}
+                    {activeSource.key === 'blogs' && (
+                      <div className="flex flex-col gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.04] p-3 text-xs text-gray-300 sm:flex-row sm:items-center sm:justify-between">
+                        {blogsLoading ? (
+                          <p role="status">Loading blog posts from the live database...</p>
+                        ) : blogsError ? (
+                          <p role="alert" className="text-rose-200">{blogsError}</p>
+                        ) : (
+                          <p>These are the published blog posts shown on the client Blogs page and article pages.</p>
+                        )}
+                        {blogsError && (
+                          <button type="button" onClick={() => void refreshBlogs().catch(() => {})} className="font-bold text-emerald-200 underline underline-offset-2">
+                            Retry
+                          </button>
+                        )}
+                      </div>
                     )}
                     {communityPostsError ? (
                       <button type="button" onClick={() => { setCommunityPostsLoading(true); void loadCommunityPosts(); }} className="font-bold text-sky-200 underline underline-offset-2">
@@ -1328,6 +1517,13 @@ const AdminAnalytics = () => {
                                 preload="metadata"
                                 className="mt-3 max-h-56 w-full rounded-xl border border-white/[0.06] bg-black object-contain"
                               />
+                            ) : record.mediaType === 'video' && activeSource.key === 'blogs' ? (
+                              <iframe
+                                src={record.mediaUrl}
+                                title={`${record.title || 'Blog'} video preview`}
+                                allowFullScreen
+                                className="mt-3 aspect-video w-full rounded-xl border border-white/[0.06]"
+                              />
                             ) : (
                               <img
                                 src={record.mediaUrl || record.image || record.author?.avatar || record.imageUrl}
@@ -1347,6 +1543,11 @@ const AdminAnalytics = () => {
                             </p>
                           )}
                           {record.publishDate && <p className="mt-2 text-[10px] text-gray-500">{record.publishDate} · {record.readTime}</p>}
+                          {activeSource.key === 'blogs' && (
+                            <p className="mt-2 text-[10px] text-gray-500">
+                              {Number(record.likesCount) || 0} likes · {Array.isArray(record.comments) ? record.comments.length : 0} comments · /blog/{record.slug || record.id}
+                            </p>
+                          )}
                           {activeSource.key === 'communityPage' && (
                             <div className="mt-2 space-y-3">
                               <p className="text-[10px] text-gray-500">
@@ -1459,7 +1660,7 @@ const AdminAnalytics = () => {
                         <div className="flex gap-2 border-t border-white/[0.06] pt-3">
                           <button
                             type="button"
-                            disabled={communityPostSaving && activeSource.key === 'communityPage'}
+                            disabled={(communityPostSaving && activeSource.key === 'communityPage') || (blogPostSaving && activeSource.key === 'blogs')}
                             onClick={() => openRecordEditor(index)}
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10 disabled:opacity-50"
                           >
@@ -1468,7 +1669,7 @@ const AdminAnalytics = () => {
                           {activeSource.key !== 'communityPage' && (
                             <button
                               type="button"
-                              disabled={isRequiredNomineeRelation}
+                              disabled={isRequiredNomineeRelation || (blogPostSaving && activeSource.key === 'blogs')}
                               onClick={() => setDeleteRecordIndex(index)}
                               aria-label={`Delete ${title}`}
                               title={isRequiredNomineeRelation ? 'This required field cannot be deleted.' : undefined}
@@ -1598,7 +1799,30 @@ const AdminAnalytics = () => {
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
                     : path === '$value' ? 'Text' : readableLabel(path)}
-                {path === 'contactUrl' && activeSource.key === 'contactPage' && currentCollection === 'contactInfo' ? (
+                {path === 'mediaType' && activeSource.key === 'blogs' ? (
+                  <select
+                    value={String(value)}
+                    onChange={(event) => {
+                      setBlogMediaFile(null);
+                      updateRecordField('mediaUrl', '');
+                      updateRecordField('mediaType', event.target.value);
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  >
+                    <option value="image">Image cover</option>
+                    <option value="video">YouTube/Vimeo embed</option>
+                  </select>
+                ) : path === 'mediaUrl' && activeSource.key === 'blogs' ? (
+                  <BlogMediaFieldEditor
+                    value={String(value)}
+                    mediaType={recordDraft.mediaType}
+                    file={blogMediaFile}
+                    onFileChange={(file, url) => {
+                      setBlogMediaFile(file);
+                      if (url !== undefined) updateRecordField('mediaUrl', url);
+                    }}
+                  />
+                ) : path === 'contactUrl' && activeSource.key === 'contactPage' && currentCollection === 'contactInfo' ? (
                   <input
                     type="url"
                     value={String(value)}
@@ -1786,17 +2010,23 @@ const AdminAnalytics = () => {
             )}
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/10 bg-amber-300/[0.04] p-3 text-[10px] leading-relaxed text-gray-400">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-              {activeSource.key === 'communityPage'
+              {activeSource.key === 'blogs'
+                ? 'Blog content, author details, and media are saved to the shared backend. Likes and reader comments are preserved when editing a post.'
+                : activeSource.key === 'communityPage'
                 ? 'Hide policy-violating posts or comments to replace them with a privacy notice. Community bans do not suspend member accounts and can be reversed.'
                 : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
-              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading || blogPostSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading || blogPostSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
                 <Check className="h-4 w-4" />
-                {communityPostSaving
+                {blogPostSaving
+                  ? 'Saving blog...'
+                  : communityPostSaving
                   ? 'Saving post...'
-                  : activeSource.key === 'communityPage'
+                  : activeSource.key === 'blogs'
+                    ? editingRecordIndex === null ? 'Publish blog' : 'Save blog'
+                    : activeSource.key === 'communityPage'
                     ? editingRecordIndex === null ? 'Publish post' : 'Save post'
                     : editingRecordIndex === null ? 'Create item' : 'Save changes'}
               </button>
@@ -1811,13 +2041,21 @@ const AdminAnalytics = () => {
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-300/15 bg-rose-300/[0.08] text-rose-200"><Trash2 className="h-5 w-5" /></span>
               <div>
-                <h2 className="font-bold text-white">Delete this content item?</h2>
-                <p className="mt-1 text-xs leading-relaxed text-gray-400">This item will be removed from the public content in this browser.</p>
+                <h2 className="font-bold text-white">
+                  {activeSource.key === 'blogs' ? 'Delete this blog post?' : 'Delete this content item?'}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                  {activeSource.key === 'blogs'
+                    ? 'This blog will be permanently removed from the shared database and client-facing blog pages.'
+                    : 'This item will be removed from the public content in this browser.'}
+                </p>
               </div>
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" onClick={() => setDeleteRecordIndex(null)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05]">Cancel</button>
-              <button type="button" onClick={deleteRecord} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300">Delete item</button>
+              <button type="button" disabled={blogPostSaving} onClick={() => setDeleteRecordIndex(null)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50">Cancel</button>
+              <button type="button" disabled={blogPostSaving} onClick={deleteRecord} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300 disabled:opacity-50">
+                {blogPostSaving ? 'Deleting...' : activeSource.key === 'blogs' ? 'Delete blog' : 'Delete item'}
+              </button>
             </div>
           </div>
         </div>

@@ -3,11 +3,13 @@ import multer from "multer";
 import {
     createBlog,
     deleteBlog,
+    addBlogComment,
     getBlogById,
     listBlogs,
+    setBlogLike,
     updateBlog
 } from "../../controller/systemAnalytics/blogsController.js";
-import { adminAuth, protect } from "../../middleware/Auth.js";
+import { adminAuth, optionalProtect, protect } from "../../middleware/Auth.js";
 
 const router = express.Router();
 const blogMediaUpload = multer({
@@ -30,10 +32,20 @@ const uploadBlogMedia = (req, res, next) => blogMediaUpload.single("media")(req,
     return next();
 });
 
-router.get("/", listBlogs);
-router.get("/:blogId", getBlogById);
+router.get("/", optionalProtect, listBlogs);
+router.get("/:blogId", optionalProtect, getBlogById);
 
 router.use(protect);
+router.put("/:blogId/like", (req, res) => {
+    req.body = { liked: true };
+    return setBlogLike(req, res);
+});
+router.delete("/:blogId/like", (req, res) => {
+    req.body = { liked: false };
+    return setBlogLike(req, res);
+});
+router.post("/:blogId/comments", addBlogComment);
+
 router.use(adminAuth);
 
 router.post("/", uploadBlogMedia, createBlog);
