@@ -450,6 +450,7 @@ export const AppContextProvider = ({ children }) => {
         if (!response.ok || !result.success || !result.communityPage) {
           throw new Error(result.message || 'Community page content could not be loaded.');
         }
+        if (result.isDefault) return;
 
         const pageFields = { ...result.communityPage };
         delete pageFields.initialPosts;

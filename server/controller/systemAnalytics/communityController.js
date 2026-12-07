@@ -330,13 +330,12 @@ export const getCommunityContent = async (req, res) => {
             getPageDocument().lean(),
             CommunityPost.find().sort({ createdAt: -1, _id: -1 }).lean()
         ]);
-        if (!communityPage) {
-            return res.status(404).json({ success: false, message: "Community page content has not been created yet." });
-        }
+        const pageContent = communityPage || new CommunityContent().toObject();
         return res.status(200).json({
             success: true,
+            isDefault: !communityPage,
             communityPage: {
-                ...communityPage,
+                ...pageContent,
                 initialPosts: await serializePosts(initialPosts, req.user)
             }
         });

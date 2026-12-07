@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import cloudinary from "../../config/cloudinary.js";
 import User from "../../model/User.js";
+import CommunityContent from "../../model/systemAnalytics/communityModal.js";
 import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
 import {
     addCommunityPostComment,
     createCommunityMediaUploadSignature,
     createPublicCommunityPost,
+    getCommunityContent,
     listCommunityPosts,
     moderateCommunityComment,
     moderateCommunityMember,
@@ -16,6 +18,7 @@ import {
 } from "./communityController.js";
 
 const originalMethods = new Map();
+const originalContentMethods = new Map();
 const originalUserMethods = new Map();
 const originalCloudinaryConfig = cloudinary.config();
 const originalSignMethod = Object.getOwnPropertyDescriptor(cloudinary.utils, "api_sign_request");
@@ -34,12 +37,24 @@ const replaceUserMethod = (method, implementation) => {
     User[method] = implementation;
 };
 
+const replaceContentMethod = (method, implementation) => {
+    if (!originalContentMethods.has(method)) {
+        originalContentMethods.set(method, Object.getOwnPropertyDescriptor(CommunityContent, method));
+    }
+    CommunityContent[method] = implementation;
+};
+
 const restoreMethods = () => {
     for (const [method, descriptor] of originalMethods) {
         if (descriptor) Object.defineProperty(CommunityPost, method, descriptor);
         else delete CommunityPost[method];
     }
     originalMethods.clear();
+    for (const [method, descriptor] of originalContentMethods) {
+        if (descriptor) Object.defineProperty(CommunityContent, method, descriptor);
+        else delete CommunityContent[method];
+    }
+    originalContentMethods.clear();
     for (const [method, descriptor] of originalUserMethods) {
         if (descriptor) Object.defineProperty(User, method, descriptor);
         else delete User[method];
@@ -78,6 +93,24 @@ test("community post model supports text-only posts with persisted member likes"
 
     assert.equal(post.image, "");
     assert.deepEqual(post.likedBy, []);
+});
+
+test("community page endpoint returns default copy before an admin saves page settings", async () => {
+    replaceContentMethod("findById", () => ({ lean: async () => null }));
+    replaceMethod("find", () => ({
+        sort() { return this; },
+        lean: async () => []
+    }));
+
+    const response = createResponse();
+    await getCommunityContent({}, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.success, true);
+    assert.equal(response.body.isDefault, true);
+    assert.equal(response.body.communityPage.badge, "Traders Social Hub");
+    assert.equal(response.body.communityPage.heading, "Investrade Trader Community");
+    assert.deepEqual(response.body.communityPage.initialPosts, []);
 });
 
 test("community feed personalizes like state and hides liker identifiers", async () => {
