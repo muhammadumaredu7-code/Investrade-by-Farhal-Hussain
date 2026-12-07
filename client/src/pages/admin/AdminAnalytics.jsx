@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -26,12 +26,35 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { contentIconMap, getContentIcon } from '../../components/client/ContentIcons.jsx';
+import { API_BASE_URL } from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
+import {
+  getCommunityMediaValidationError,
+  uploadCommunityMedia
+} from '../../utils/communityMedia.js';
 
 const iconOptions = contentIconMap;
 
 const imageFieldPattern = /image|avatar|mediaurl|logo/i;
 const iconFieldPattern = /(^|[.])icon$/i;
+const communityCategories = ['Technical Analysis', 'PSX Discussion', 'Forex Signals', 'General Market'];
+
+const requestCommunityManagementApi = async (path, options = {}) => {
+  const response = await fetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
+    credentials: 'include',
+    ...options
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('The community service returned an unreadable response.');
+  }
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || 'The community request could not be completed.');
+  }
+  return result;
+};
 
 const compressImage = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -140,6 +163,68 @@ const ImageFieldEditor = ({ value, onChange }) => {
   );
 };
 
+const CommunityMediaFieldEditor = ({ value, mediaType, onChange, onUploadingChange }) => {
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  const handleUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const validationError = getCommunityMediaValidationError(file);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange(true);
+    setUploadProgress(0);
+    try {
+      onChange(await uploadCommunityMedia(file, setUploadProgress));
+      toast.success('Community media uploaded to Cloudinary.');
+    } catch (error) {
+      console.error('Unable to upload community media.', error);
+      toast.error(error.message || 'Community media could not be uploaded.');
+    } finally {
+      setUploading(false);
+      onUploadingChange(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {value && (
+        <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
+          {mediaType === 'video' ? (
+            <video src={value} controls playsInline preload="metadata" className="max-h-64 w-full bg-black object-contain" />
+          ) : (
+            <img src={value} alt="Community post media preview" className="max-h-64 w-full object-contain" />
+          )}
+          <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] px-3 py-2">
+            <span className="min-w-0 truncate text-[10px] text-gray-500">{mediaType === 'video' ? 'Video' : 'Image'} attached</span>
+            <button type="button" disabled={uploading} onClick={() => onChange({ mediaUrl: '', mediaType: 'image', mediaPublicId: '' })} className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50">
+              Remove media
+            </button>
+          </div>
+        </div>
+      )}
+      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15">
+        <Upload className="h-4 w-4" />
+        {uploading ? `Uploading media ${uploadProgress}%...` : value ? 'Replace image or video' : 'Upload image or video'}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+          disabled={uploading}
+          onChange={handleUpload}
+          className="sr-only"
+        />
+      </label>
+      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP, GIF up to 10 MB · MP4, WebM, MOV up to 50 MB. Files are stored in Cloudinary.</p>
+    </div>
+  );
+};
+
 const managementSections = [
   {
     id: 'footer',
@@ -199,7 +284,7 @@ const managementSections = [
   {
     id: 'community',
     label: 'Community Manage',
-    description: 'Community landing page and moderated sample posts.',
+    description: 'Edit shared community page copy and moderate live member posts.',
     icon: Users,
     accent: 'text-sky-200 border-sky-300/20 bg-sky-300/10',
     sources: [{ key: 'communityPage', label: 'Community page', collections: ['initialPosts'] }]
@@ -326,6 +411,7 @@ const AdminAnalytics = () => {
     updateSiteContent,
     accountOpeningContentLoading,
     saveAccountOpeningPage,
+    saveCommunityPage,
     accountManagementPdf,
     accountManagementPdfLoaded,
     accountManagementPdfError,
@@ -343,11 +429,43 @@ const AdminAnalytics = () => {
   const [agreementPdfBusy, setAgreementPdfBusy] = useState(false);
   const [deleteAgreementPdfOpen, setDeleteAgreementPdfOpen] = useState(false);
   const [legalLinkFileBusy, setLegalLinkFileBusy] = useState(false);
+  const [communityPosts, setCommunityPosts] = useState([]);
+  const [communityPostsLoading, setCommunityPostsLoading] = useState(false);
+  const [communityPostsError, setCommunityPostsError] = useState('');
+  const [communityPostsPage, setCommunityPostsPage] = useState(1);
+  const [communityPostsTotal, setCommunityPostsTotal] = useState(0);
+  const [communityPostsTotalPages, setCommunityPostsTotalPages] = useState(1);
+  const [communityPostSaving, setCommunityPostSaving] = useState(false);
+  const [communityMediaUploading, setCommunityMediaUploading] = useState(false);
+
+  const loadCommunityPosts = useCallback(async (page = 1, append = false) => {
+    try {
+      const result = await requestCommunityManagementApi(`/posts?page=${page}&limit=100`);
+      if (!Array.isArray(result.initialPosts) || !result.pagination) {
+        throw new Error('The community posts response is invalid.');
+      }
+      setCommunityPostsError('');
+      setCommunityPosts((current) => append
+        ? [...current, ...result.initialPosts]
+        : result.initialPosts);
+      setCommunityPostsPage(page);
+      setCommunityPostsTotal(Number(result.pagination.total) || 0);
+      setCommunityPostsTotalPages(Number(result.pagination.pages) || 1);
+      return true;
+    } catch (error) {
+      setCommunityPostsError(error.message || 'Community posts could not be loaded.');
+      return false;
+    } finally {
+      setCommunityPostsLoading(false);
+    }
+  }, []);
 
   const activeSection = managementSections.find(({ id }) => id === activeSectionId) || managementSections[0];
   const [selectedSourceKey, selectedCollectionKey] = activeSourceKey.split(':');
   const activeSource = activeSection.sources.find(({ key }) => key === selectedSourceKey) || activeSection.sources[0];
-  const currentData = siteContent[activeSource.key];
+  const currentData = activeSource.key === 'communityPage'
+    ? { ...siteContent.communityPage, initialPosts: communityPosts }
+    : siteContent[activeSource.key];
   const currentCollection = activeSource.collections.includes(selectedCollectionKey)
     ? selectedCollectionKey
     : activeSource.collections[0] || null;
@@ -361,6 +479,11 @@ const AdminAnalytics = () => {
     setActiveSectionId(section.id);
     setActiveSourceKey(section.sources[0].key);
     setContentDraft(null);
+    if (section.id === 'community') {
+      setCommunityPostsLoading(true);
+      setCommunityPostsError('');
+      void loadCommunityPosts();
+    }
   };
 
   const commitSource = async (nextValue) => {
@@ -368,6 +491,10 @@ const AdminAnalytics = () => {
       const contentToSave = activeSource.key === 'reviewsData' && !Array.isArray(nextValue)
         ? { ...nextValue, totalCount: nextValue.testimonials?.length || 0 }
         : nextValue;
+      if (activeSource.key === 'communityPage') {
+        await saveCommunityPage(contentToSave);
+        return true;
+      }
       if (activeSource.key === 'accountOpeningPage') {
         if (accountOpeningContentLoading) {
           toast.error('Account-opening content is still loading. Please try again in a moment.');
@@ -380,7 +507,7 @@ const AdminAnalytics = () => {
       return true;
     } catch (error) {
       console.error('Unable to save managed site content.', error);
-      toast.error('Changes could not be saved. Please try again.');
+      toast.error(error.message || 'Changes could not be saved. Please try again.');
       return false;
     }
   };
@@ -480,6 +607,27 @@ const AdminAnalytics = () => {
   };
 
   const openRecordEditor = (index = null) => {
+    if (activeSource.key === 'communityPage') {
+      const savedRecord = index === null ? null : records[index];
+      const original = savedRecord
+        ? {
+          ...structuredClone(savedRecord),
+          mediaUrl: savedRecord.mediaUrl || savedRecord.image || '',
+          mediaType: savedRecord.mediaType || 'image',
+          mediaPublicId: savedRecord.mediaPublicId || ''
+        }
+        : {
+          category: 'Technical Analysis',
+          content: '',
+          mediaUrl: '',
+          mediaType: 'image',
+          mediaPublicId: ''
+        };
+      setRecordDraft(original);
+      setEditingRecordIndex(index);
+      return;
+    }
+
     const template = records[0]
       || (Array.isArray(currentData) ? dummyData[activeSource.key][0] : getAtPath(dummyData[activeSource.key], collectionPath)?.[0]);
     if (!template) {
@@ -497,6 +645,58 @@ const AdminAnalytics = () => {
   const saveRecord = async (event) => {
     event.preventDefault();
     const nextRecord = structuredClone(recordDraft);
+    if (activeSource.key === 'communityPage') {
+      if (!communityCategories.includes(nextRecord.category)) {
+        toast.error('Choose a supported community category.');
+        return;
+      }
+      if (typeof nextRecord.content !== 'string' || !nextRecord.content.trim()) {
+        toast.error('Write the post content before saving.');
+        return;
+      }
+      if (communityMediaUploading) {
+        toast.error('Wait for the media upload to finish before saving.');
+        return;
+      }
+
+      const existingRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
+      const previousMediaUrl = existingRecord?.mediaUrl || existingRecord?.image || '';
+      const mediaUrl = typeof nextRecord.mediaUrl === 'string' ? nextRecord.mediaUrl.trim() : '';
+      const mediaChanged = mediaUrl !== previousMediaUrl;
+      const postPayload = {
+        category: nextRecord.category,
+        content: nextRecord.content.trim(),
+        ...(mediaChanged ? {
+          mediaUrl,
+          ...(mediaUrl ? {
+            mediaType: nextRecord.mediaType,
+            mediaPublicId: nextRecord.mediaPublicId
+          } : {})
+        } : {})
+      };
+
+      setCommunityPostSaving(true);
+      try {
+        const path = editingRecordIndex === null
+          ? '/posts'
+          : `/collections/initialPosts/${encodeURIComponent(existingRecord.id)}`;
+        const result = await requestCommunityManagementApi(path, {
+          method: editingRecordIndex === null ? 'POST' : 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(postPayload)
+        });
+        const refreshed = await loadCommunityPosts();
+        setRecordDraft(null);
+        toast.success(refreshed ? result.message : 'Post saved. The list could not be refreshed yet.');
+      } catch (error) {
+        console.error('Unable to save community post.', error);
+        toast.error(error.message || 'Community post could not be saved.');
+      } finally {
+        setCommunityPostSaving(false);
+      }
+      return;
+    }
+
     if (nextRecord && typeof nextRecord === 'object' && !Array.isArray(nextRecord)) {
       const isLegalLink = activeSource.key === 'footerData' && currentCollection === 'legalLinks';
       if (isLegalLink) {
@@ -721,6 +921,25 @@ const AdminAnalytics = () => {
         return;
       }
     }
+    if (activeSource.key === 'communityPage') {
+      setCommunityPostSaving(true);
+      try {
+        const postId = requestedDeleteRecord?.id;
+        if (!postId) throw new Error('This community post is missing its ID and cannot be deleted.');
+        await requestCommunityManagementApi(`/collections/initialPosts/${encodeURIComponent(postId)}`, {
+          method: 'DELETE'
+        });
+        const refreshed = await loadCommunityPosts();
+        setDeleteRecordIndex(null);
+        toast.success(refreshed ? 'Community post deleted.' : 'Post deleted. The list could not be refreshed yet.');
+      } catch (error) {
+        console.error('Unable to delete community post.', error);
+        toast.error(error.message || 'Community post could not be deleted.');
+      } finally {
+        setCommunityPostSaving(false);
+      }
+      return;
+    }
     const deletedRecord = records[deleteRecordIndex];
     const nextCollection = records.filter((_, index) => index !== deleteRecordIndex);
     const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
@@ -761,11 +980,13 @@ const AdminAnalytics = () => {
   };
 
   const draftFields = recordDraft && typeof recordDraft === 'object'
-    ? getEditableFields(
-      recordDraft,
-      '',
-      ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)
-    ).filter(({ path }) => !(
+    ? (activeSource.key === 'communityPage'
+      ? getEditableFields(recordDraft).filter(({ path }) => ['category', 'content', 'mediaUrl'].includes(path))
+      : getEditableFields(
+        recordDraft,
+        '',
+        ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)
+      ).filter(({ path }) => !(
       activeSource.key === 'footerData'
       && currentCollection === 'legalLinks'
       && ['href', 'fileId', 'fileName', 'fileType'].includes(path)
@@ -779,7 +1000,7 @@ const AdminAnalytics = () => {
       && currentCollection === 'contactInfo'
       && path === 'contactUrl'
       && !['Mail', 'Phone'].includes(recordDraft.icon)
-    ))
+      )))
     : [{ path: '$value', value: recordDraft }];
 
   return (
@@ -983,16 +1204,47 @@ const AdminAnalytics = () => {
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs text-gray-400">{records.length} item{records.length === 1 ? '' : 's'}</p>
+                  <p className="text-xs text-gray-400">
+                    {activeSource.key === 'communityPage'
+                      ? `Showing ${records.length} of ${communityPostsTotal} community posts`
+                      : `${records.length} item${records.length === 1 ? '' : 's'}`}
+                  </p>
                   <button
                     type="button"
                     onClick={() => openRecordEditor()}
+                    disabled={activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving)}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-3.5 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-emerald-200"
                   >
                     <Plus className="h-4 w-4" />
                     Add item
                   </button>
                 </div>
+
+                {activeSource.key === 'communityPage' && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs text-gray-300 sm:flex-row sm:items-center sm:justify-between">
+                    {communityPostsLoading ? (
+                      <p role="status">Loading posts from the live community feed...</p>
+                    ) : communityPostsError ? (
+                      <p role="alert" className="text-rose-200">{communityPostsError}</p>
+                    ) : (
+                      <p>These are live member and admin posts. Edits and moderation actions appear on the public community feed.</p>
+                    )}
+                    {communityPostsError ? (
+                      <button type="button" onClick={() => { setCommunityPostsLoading(true); void loadCommunityPosts(); }} className="font-bold text-sky-200 underline underline-offset-2">
+                        Retry
+                      </button>
+                    ) : communityPostsTotalPages > communityPostsPage ? (
+                      <button
+                        type="button"
+                        disabled={communityPostsLoading}
+                        onClick={() => { setCommunityPostsLoading(true); void loadCommunityPosts(communityPostsPage + 1, true); }}
+                        className="shrink-0 rounded-lg border border-sky-300/20 px-3 py-2 font-semibold text-sky-100 hover:bg-sky-300/10 disabled:opacity-50"
+                      >
+                        Load more
+                      </button>
+                    ) : null}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {records.map((record, index) => {
@@ -1034,11 +1286,21 @@ const AdminAnalytics = () => {
                             )}
                           </div>
                           {(record.image || record.mediaUrl || record.author?.avatar || record.imageUrl) && (
-                            <img
-                              src={record.image || record.mediaUrl || record.author?.avatar || record.imageUrl}
-                              alt=""
-                              className="mt-3 h-32 w-full rounded-xl border border-white/[0.06] object-cover"
-                            />
+                            record.mediaType === 'video' && activeSource.key === 'communityPage' ? (
+                              <video
+                                src={record.mediaUrl}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                className="mt-3 max-h-56 w-full rounded-xl border border-white/[0.06] bg-black object-contain"
+                              />
+                            ) : (
+                              <img
+                                src={record.mediaUrl || record.image || record.author?.avatar || record.imageUrl}
+                                alt=""
+                                className="mt-3 h-32 w-full rounded-xl border border-white/[0.06] object-cover"
+                              />
+                            )
                           )}
                           {summary && (
                             <p className={`mt-3 text-xs leading-relaxed text-gray-400 ${isReviewManagement ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>
@@ -1051,18 +1313,24 @@ const AdminAnalytics = () => {
                             </p>
                           )}
                           {record.publishDate && <p className="mt-2 text-[10px] text-gray-500">{record.publishDate} · {record.readTime}</p>}
+                          {activeSource.key === 'communityPage' && (
+                            <p className="mt-2 text-[10px] text-gray-500">
+                              {Number(record.likesCount) || 0} likes · {Array.isArray(record.comments) ? record.comments.length : 0} comments
+                            </p>
+                          )}
                         </div>
                         <div className="flex gap-2 border-t border-white/[0.06] pt-3">
                           <button
                             type="button"
+                            disabled={communityPostSaving && activeSource.key === 'communityPage'}
                             onClick={() => openRecordEditor(index)}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10 disabled:opacity-50"
                           >
                             <Pencil className="h-3.5 w-3.5" /> Edit
                           </button>
                           <button
                             type="button"
-                            disabled={isRequiredNomineeRelation}
+                            disabled={isRequiredNomineeRelation || (communityPostSaving && activeSource.key === 'communityPage')}
                             onClick={() => setDeleteRecordIndex(index)}
                             aria-label={`Delete ${title}`}
                             title={isRequiredNomineeRelation ? 'This required field cannot be deleted.' : undefined}
@@ -1074,9 +1342,9 @@ const AdminAnalytics = () => {
                       </article>
                     );
                   })}
-                  {!records.length && (
+                  {!records.length && !communityPostsLoading && !communityPostsError && (
                     <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-gray-500 md:col-span-2">
-                      No items in this list yet. Use Add item to create the first one.
+                      {activeSource.key === 'communityPage' ? 'No live community posts yet. Publish the first post from here or the client community page.' : 'No items in this list yet. Use Add item to create the first one.'}
                     </div>
                   )}
                 </div>
@@ -1084,7 +1352,9 @@ const AdminAnalytics = () => {
             )}
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/10 bg-amber-300/[0.04] p-3 text-[10px] leading-relaxed text-gray-400">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-              Changes are stored in this browser and reflected on public pages in this application. For multiple admin devices, connect a shared backend.
+              {activeSource.key === 'communityPage'
+                ? 'Community page copy and posts are saved to the shared backend and are visible on the public community feed.'
+                : 'Changes are stored in this browser and reflected on public pages in this application. For multiple admin devices, connect a shared backend.'}
             </div>
           </section>
         </div>
@@ -1161,8 +1431,16 @@ const AdminAnalytics = () => {
             <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">{readableLabel(currentCollection || activeSource.label)}</span>
-                <h2 className="mt-1 text-xl font-black text-white">{editingRecordIndex === null ? 'Create content item' : 'Edit content item'}</h2>
-                <p className="mt-1 text-xs text-gray-400">Update fields used by the corresponding public website section.</p>
+                <h2 className="mt-1 text-xl font-black text-white">
+                  {activeSource.key === 'communityPage'
+                    ? `${editingRecordIndex === null ? 'Create' : 'Edit'} community post`
+                    : `${editingRecordIndex === null ? 'Create' : 'Edit'} content item`}
+                </h2>
+                <p className="mt-1 text-xs text-gray-400">
+                  {activeSource.key === 'communityPage'
+                    ? 'This post will be saved to the shared feed and visible to community members.'
+                    : 'Update fields used by the corresponding public website section.'}
+                </p>
                 {activeSource.key === 'accountOpeningPage'
                   && currentCollection === 'psxRegistration.formFields'
                   && recordDraft.key === 'nomineeRelation' && (
@@ -1171,7 +1449,7 @@ const AdminAnalytics = () => {
                     </p>
                   )}
               </div>
-              <button type="button" disabled={legalLinkFileBusy} onClick={closeRecordEditor} aria-label="Close item editor" className="rounded-xl border border-white/10 p-2 text-gray-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading} onClick={closeRecordEditor} aria-label="Close item editor" className="rounded-xl border border-white/10 p-2 text-gray-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1190,6 +1468,34 @@ const AdminAnalytics = () => {
                       ? 'https://mail.google.com/mail/?view=cm&fs=1&to=...'
                       : 'https://wa.me/923001234567'}
                     className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  />
+                ) : path === 'category' && activeSource.key === 'communityPage' ? (
+                  <select
+                      value={String(value)}
+                      onChange={(event) => updateRecordField(path, event.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  >
+                      {communityCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                ) : path === 'content' && activeSource.key === 'communityPage' ? (
+                  <textarea
+                      rows={6}
+                      required
+                      maxLength={10000}
+                      value={String(value)}
+                      onChange={(event) => updateRecordField(path, event.target.value)}
+                      className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  />
+                ) : path === 'mediaUrl' && activeSource.key === 'communityPage' ? (
+                  <CommunityMediaFieldEditor
+                      value={String(value)}
+                      mediaType={recordDraft.mediaType}
+                      onUploadingChange={setCommunityMediaUploading}
+                      onChange={(media) => {
+                        updateRecordField('mediaUrl', media.mediaUrl);
+                        updateRecordField('mediaType', media.mediaType);
+                        updateRecordField('mediaPublicId', media.mediaPublicId);
+                      }}
                   />
                 ) : path === 'type' && activeSource.key === 'navigation' ? (
                   <select
@@ -1341,12 +1647,19 @@ const AdminAnalytics = () => {
             )}
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/10 bg-amber-300/[0.04] p-3 text-[10px] leading-relaxed text-gray-400">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-              Nested list fields such as comments are preserved on existing items and start empty on new items.
+              {activeSource.key === 'communityPage'
+                ? 'Likes and member comments are preserved while a post is edited. Media is stored securely in Cloudinary.'
+                : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
-              <button type="button" disabled={legalLinkFileBusy} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={legalLinkFileBusy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
-                <Check className="h-4 w-4" /> {editingRecordIndex === null ? 'Create item' : 'Save changes'}
+              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
+                <Check className="h-4 w-4" />
+                {communityPostSaving
+                  ? 'Saving post...'
+                  : activeSource.key === 'communityPage'
+                    ? editingRecordIndex === null ? 'Publish post' : 'Save post'
+                    : editingRecordIndex === null ? 'Create item' : 'Save changes'}
               </button>
             </div>
           </form>

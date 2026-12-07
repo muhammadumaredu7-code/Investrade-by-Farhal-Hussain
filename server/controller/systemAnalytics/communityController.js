@@ -13,6 +13,9 @@ const POST_FIELDS = new Set([
     "time",
     "content",
     "image",
+    "mediaUrl",
+    "mediaType",
+    "mediaPublicId",
     "likesCount",
     "isLiked",
     "comments"
@@ -554,6 +557,18 @@ export const updateCommunityPost = async (req, res) => {
     if (req.file && !matchesImageSignature(req.file)) {
         return res.status(400).json({ success: false, message: "Uploaded post image is not a valid image file." });
     }
+    if (payload.mediaUrl !== undefined) {
+        const mediaUrl = typeof payload.mediaUrl === "string" ? payload.mediaUrl.trim() : null;
+        if (mediaUrl === null || (mediaUrl && !isValidUploadedCommunityMedia({
+            mediaType: payload.mediaType,
+            mediaUrl,
+            mediaPublicId: payload.mediaPublicId
+        }))) {
+            return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
+        }
+    } else if (payload.mediaType !== undefined || payload.mediaPublicId !== undefined) {
+        return res.status(400).json({ success: false, message: "Media type and ID must be provided with a media URL." });
+    }
     if (Object.keys(payload).length === 0 && !req.file) {
         return res.status(400).json({ success: false, message: "Provide at least one post field to update." });
     }
@@ -568,13 +583,23 @@ export const updateCommunityPost = async (req, res) => {
         if (payload.author !== undefined) {
             nextPayload.author = { ...post.author.toObject(), ...payload.author };
         }
+        if (payload.mediaUrl !== undefined) {
+            const mediaUrl = payload.mediaUrl.trim();
+            nextPayload.image = "";
+            nextPayload.mediaUrl = mediaUrl;
+            nextPayload.mediaType = mediaUrl ? payload.mediaType : "image";
+            nextPayload.mediaPublicId = mediaUrl ? payload.mediaPublicId : "";
+        }
         if (req.file) {
             const uploadedImage = await uploadCommunityImage(req.file.buffer);
             nextPayload.image = uploadedImage.secure_url;
+            nextPayload.mediaUrl = "";
+            nextPayload.mediaType = "image";
+            nextPayload.mediaPublicId = "";
         }
         post.set(nextPayload);
         await post.save();
-        return res.status(200).json({ success: true, message: "Community post updated successfully.", post });
+        return res.status(200).json({ success: true, message: "Community post updated successfully.", post: serializePost(post, req.user?._id) });
     } catch (error) {
         return sendError(res, error, "Unable to update community post");
     }

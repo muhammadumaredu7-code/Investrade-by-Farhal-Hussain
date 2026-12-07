@@ -17,6 +17,10 @@ import toast from 'react-hot-toast';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
 import { API_BASE_URL } from '../../../config/api.js';
+import {
+  getCommunityMediaValidationError,
+  uploadCommunityMedia
+} from '../../../utils/communityMedia.js';
 
 const requestCommunityApi = async (path, options = {}) => {
   const response = await fetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
@@ -46,59 +50,6 @@ const normalizeCommunityPost = (post) => ({
   isLiked: post.isLiked === true
 });
 
-const COMMUNITY_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const COMMUNITY_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
-const COMMUNITY_IMAGE_MAX_SIZE = 10 * 1024 * 1024;
-const COMMUNITY_VIDEO_MAX_SIZE = 50 * 1024 * 1024;
-
-const uploadCommunityMedia = async (file, onProgress) => {
-  const mediaType = COMMUNITY_VIDEO_TYPES.has(file.type) ? 'video' : 'image';
-  const { upload } = await requestCommunityApi('/posts/media-signature', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mediaType })
-  });
-  if (!upload?.cloudName || !upload.apiKey || !upload.signature || !upload.publicId) {
-    throw new Error('A secure media upload could not be prepared. Please try again.');
-  }
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('api_key', upload.apiKey);
-  formData.append('timestamp', String(upload.timestamp));
-  formData.append('folder', upload.folder);
-  formData.append('public_id', upload.publicId);
-  formData.append('signature', upload.signature);
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `https://api.cloudinary.com/v1_1/${encodeURIComponent(upload.cloudName)}/${mediaType}/upload`);
-    xhr.upload.addEventListener('progress', (event) => {
-      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
-    });
-    xhr.addEventListener('error', () => reject(new Error('Media upload failed. Check your connection and try again.')));
-    xhr.addEventListener('load', () => {
-      let result;
-      try {
-        result = JSON.parse(xhr.responseText);
-      } catch {
-        reject(new Error('Cloudinary returned an unreadable upload response.'));
-        return;
-      }
-      if (xhr.status < 200 || xhr.status >= 300 || !result?.secure_url || !result?.public_id || result.resource_type !== mediaType) {
-        reject(new Error(result?.error?.message || 'Media could not be uploaded.'));
-        return;
-      }
-      onProgress(100);
-      resolve({
-        mediaUrl: result.secure_url,
-        mediaType,
-        mediaPublicId: result.public_id
-      });
-    });
-    xhr.send(formData);
-  });
-};
-
 const formatCommunityTime = (value, fallback = '') => {
   const date = new Date(value || '');
   if (!Number.isFinite(date.getTime())) return fallback || 'Recently';
@@ -115,6 +66,9 @@ const Community = () => {
   const { siteContent } = useAppContext();
   const { user, isLoading: isAuthLoading } = useAuth();
   const data = siteContent.communityPage;
+  const headingWords = (data?.heading?.trim() || 'Investrade Community').split(/\s+/);
+  const highlightedHeadingWord = headingWords.pop();
+  const headingPrefix = headingWords.join(' ');
   const [posts, setPosts] = useState([]);
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState('');
@@ -246,16 +200,9 @@ const Community = () => {
   const handleSelectPostMedia = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const isImage = COMMUNITY_IMAGE_TYPES.has(file.type);
-    const isVideo = COMMUNITY_VIDEO_TYPES.has(file.type);
-    if (!isImage && !isVideo) {
-      toast.error('Choose a JPG, PNG, WebP, GIF, MP4, WebM, or MOV file.');
-      event.target.value = '';
-      return;
-    }
-    const maxSize = isVideo ? COMMUNITY_VIDEO_MAX_SIZE : COMMUNITY_IMAGE_MAX_SIZE;
-    if (file.size > maxSize) {
-      toast.error(`Images must be 10 MB or smaller; videos must be 50 MB or smaller.`);
+    const validationError = getCommunityMediaValidationError(file);
+    if (validationError) {
+      toast.error(validationError);
       event.target.value = '';
       return;
     }
@@ -376,7 +323,8 @@ const Community = () => {
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
-              Investrade <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_35px_rgba(163,230,53,0.5)]">Community</span>
+              {headingPrefix && `${headingPrefix} `}
+              <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_35px_rgba(163,230,53,0.5)]">{highlightedHeadingWord}</span>
             </h1>
 
             <p className="text-gray-400 text-sm sm:text-base leading-relaxed">

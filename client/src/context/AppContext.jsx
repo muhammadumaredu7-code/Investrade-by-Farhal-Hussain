@@ -439,6 +439,39 @@ export const AppContextProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const loadCommunityPage = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/system-analytics/community`, {
+          credentials: 'include'
+        });
+        if (response.status === 404) return;
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.communityPage) {
+          throw new Error(result.message || 'Community page content could not be loaded.');
+        }
+
+        const pageFields = { ...result.communityPage };
+        delete pageFields.initialPosts;
+        const communityPage = {
+          ...mergeSiteContent(dummyData.communityPage, pageFields),
+          initialPosts: []
+        };
+        if (active) {
+          setSiteContent((current) => ({ ...current, communityPage }));
+        }
+      } catch (error) {
+        console.error('Unable to load community page content from the database.', error);
+      }
+    };
+
+    void loadCommunityPage();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     window.localStorage.setItem(SITE_CONTENT_STORAGE_KEY, JSON.stringify(siteContent));
   }, [siteContent]);
 
@@ -858,6 +891,49 @@ export const AppContextProvider = ({ children }) => {
     return mergedPage;
   };
 
+  const saveCommunityPage = async (communityPage) => {
+    const pageFields = {
+      badge: communityPage.badge,
+      heading: communityPage.heading,
+      subheading: communityPage.subheading
+    };
+    const sendRequest = async (method) => {
+      const response = await fetch(`${API_BASE_URL}/api/system-analytics/community`, {
+        method,
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ communityPage: pageFields })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.communityPage) {
+        throw Object.assign(new Error(result.message || 'Community page content could not be saved.'), {
+          status: response.status
+        });
+      }
+      return result.communityPage;
+    };
+
+    let savedPage;
+    try {
+      savedPage = await sendRequest('PATCH');
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      try {
+        savedPage = await sendRequest('POST');
+      } catch (createError) {
+        if (createError.status !== 409) throw createError;
+        savedPage = await sendRequest('PATCH');
+      }
+    }
+
+    const mergedPage = {
+      ...mergeSiteContent(dummyData.communityPage, savedPage),
+      initialPosts: []
+    };
+    setSiteContent((current) => ({ ...current, communityPage: mergedPage }));
+    return mergedPage;
+  };
+
   const saveAccountManagementPdf = async (file) => {
     await validateAgreementPdf(file);
     const document = {
@@ -903,7 +979,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, accountOpeningContentLoading, saveAccountOpeningPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
       {children}
     </AppContext.Provider>
   );

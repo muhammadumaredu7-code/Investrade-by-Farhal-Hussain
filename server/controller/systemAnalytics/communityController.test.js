@@ -7,7 +7,8 @@ import {
     createCommunityMediaUploadSignature,
     createPublicCommunityPost,
     listCommunityPosts,
-    setCommunityPostLike
+    setCommunityPostLike,
+    updateCommunityPost
 } from "./communityController.js";
 
 const originalMethods = new Map();
@@ -215,6 +216,62 @@ test("community posts persist signed Cloudinary media URLs and types", async () 
     assert.equal(createdPost.mediaUrl, response.body.post.mediaUrl);
     assert.equal(createdPost.mediaPublicId, publicId);
     assert.equal(response.body.post.mediaType, "video");
+});
+
+test("admin community post edits save and remove validated Cloudinary media", async () => {
+    cloudinary.config({ cloud_name: "demo-cloud" });
+    const publicId = "investrade/community/123e4567-e89b-42d3-a456-426614174000";
+    const post = {
+        id: "post-1",
+        author: { toObject: () => ({ name: "Member" }) },
+        category: "General Market",
+        content: "Original text",
+        image: "",
+        mediaUrl: "",
+        mediaType: "image",
+        mediaPublicId: "",
+        comments: [],
+        likedBy: [],
+        likesCount: 0,
+        set(payload) { Object.assign(this, payload); },
+        async save() { return this; },
+        toObject() {
+            return {
+                id: this.id,
+                author: this.author,
+                category: this.category,
+                content: this.content,
+                image: this.image,
+                mediaUrl: this.mediaUrl,
+                mediaType: this.mediaType,
+                mediaPublicId: this.mediaPublicId,
+                comments: this.comments,
+                likedBy: this.likedBy,
+                likesCount: this.likesCount
+            };
+        }
+    };
+    replaceMethod("findOne", async () => post);
+
+    const mediaUrl = `https://res.cloudinary.com/demo-cloud/video/upload/v1710000000/${publicId}.mp4`;
+    const editResponse = createResponse();
+    await updateCommunityPost({
+        params: { postId: "post-1" },
+        body: { content: "Updated post", mediaUrl, mediaType: "video", mediaPublicId: publicId }
+    }, editResponse);
+    assert.equal(editResponse.statusCode, 200);
+    assert.equal(post.content, "Updated post");
+    assert.equal(post.mediaUrl, mediaUrl);
+    assert.equal(post.mediaType, "video");
+
+    const removeResponse = createResponse();
+    await updateCommunityPost({
+        params: { postId: "post-1" },
+        body: { mediaUrl: "" }
+    }, removeResponse);
+    assert.equal(removeResponse.statusCode, 200);
+    assert.equal(post.mediaUrl, "");
+    assert.equal(post.mediaPublicId, "");
 });
 
 test("community likes are idempotent and specific to the authenticated user", async () => {
