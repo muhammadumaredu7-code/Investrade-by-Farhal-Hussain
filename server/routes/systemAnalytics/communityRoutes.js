@@ -2,6 +2,7 @@ import express from "express";
 import multer from "multer";
 import {
     addCommunityPostComment,
+    createCommunityMediaUploadSignature,
     createCommunityContent,
     createCommunityPost,
     createPublicCommunityPost,
@@ -45,6 +46,7 @@ router.get("/collections/initialPosts", optionalProtect, listCommunityPosts);
 
 router.use(protect);
 router.post("/posts", createPublicCommunityPost);
+router.post("/posts/media-signature", createCommunityMediaUploadSignature);
 router.put("/posts/:postId/like", (req, res) => {
     req.body = { liked: true };
     return setCommunityPostLike(req, res);

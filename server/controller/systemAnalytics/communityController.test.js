@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import cloudinary from "../../config/cloudinary.js";
 import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
 import {
     addCommunityPostComment,
+    createCommunityMediaUploadSignature,
     createPublicCommunityPost,
     listCommunityPosts,
     setCommunityPostLike
 } from "./communityController.js";
 
 const originalMethods = new Map();
+const originalCloudinaryConfig = cloudinary.config();
+const originalSignMethod = Object.getOwnPropertyDescriptor(cloudinary.utils, "api_sign_request");
 
 const replaceMethod = (method, implementation) => {
     if (!originalMethods.has(method)) {
@@ -38,7 +42,11 @@ const createResponse = () => ({
     }
 });
 
-afterEach(restoreMethods);
+afterEach(() => {
+    restoreMethods();
+    cloudinary.config(originalCloudinaryConfig);
+    if (originalSignMethod) Object.defineProperty(cloudinary.utils, "api_sign_request", originalSignMethod);
+});
 
 test("community post model supports text-only posts with persisted member likes", async () => {
     const post = new CommunityPost({
@@ -140,6 +148,73 @@ test("community post creation rejects client-supplied identity and non-HTTPS ima
     }, imageResponse);
     assert.equal(imageResponse.statusCode, 400);
     assert.equal(createCalled, false);
+
+    const mediaResponse = createResponse();
+    await createPublicCommunityPost({
+        user: { _id: "member-1", name: "Account Name" },
+        body: {
+            category: "General Market",
+            content: "A market update",
+            mediaType: "video",
+            mediaUrl: "https://example.com/market.mp4",
+            mediaPublicId: "investrade/community/123e4567-e89b-42d3-a456-426614174000"
+        }
+    }, mediaResponse);
+    assert.equal(mediaResponse.statusCode, 400);
+    assert.equal(createCalled, false);
+});
+
+test("community media upload signatures are scoped to the community folder", async () => {
+    cloudinary.config({
+        cloud_name: "demo-cloud",
+        api_key: "public-api-key",
+        api_secret: "test-secret"
+    });
+    let signedParams;
+    cloudinary.utils.api_sign_request = (params, secret) => {
+        signedParams = { params, secret };
+        return "signed-upload";
+    };
+
+    const response = createResponse();
+    await createCommunityMediaUploadSignature({ body: { mediaType: "video" } }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.upload.cloudName, "demo-cloud");
+    assert.equal(response.body.upload.apiKey, "public-api-key");
+    assert.equal(response.body.upload.signature, "signed-upload");
+    assert.equal(signedParams.secret, "test-secret");
+    assert.equal(signedParams.params.folder, "investrade/community");
+    assert.equal(signedParams.params.public_id, response.body.upload.publicId);
+    assert.equal(typeof signedParams.params.timestamp, "number");
+});
+
+test("community posts persist signed Cloudinary media URLs and types", async () => {
+    cloudinary.config({ cloud_name: "demo-cloud" });
+    let createdPost;
+    replaceMethod("create", async (payload) => {
+        createdPost = payload;
+        return payload;
+    });
+
+    const publicId = "investrade/community/123e4567-e89b-42d3-a456-426614174000";
+    const response = createResponse();
+    await createPublicCommunityPost({
+        user: { _id: "member-1", name: "Account Name" },
+        body: {
+            category: "General Market",
+            content: "A market update with video",
+            mediaType: "video",
+            mediaUrl: `https://res.cloudinary.com/demo-cloud/video/upload/v1710000000/${publicId}.mp4`,
+            mediaPublicId: publicId
+        }
+    }, response);
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(createdPost.mediaType, "video");
+    assert.equal(createdPost.mediaUrl, response.body.post.mediaUrl);
+    assert.equal(createdPost.mediaPublicId, publicId);
+    assert.equal(response.body.post.mediaType, "video");
 });
 
 test("community likes are idempotent and specific to the authenticated user", async () => {

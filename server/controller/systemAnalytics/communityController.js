@@ -4,7 +4,7 @@ import CommunityContent from "../../model/systemAnalytics/communityModal.js";
 import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
 
 const SINGLETON_ID = "site-community";
-const COMMUNITY_IMAGE_FOLDER = "investrade/community";
+const COMMUNITY_MEDIA_FOLDER = "investrade/community";
 const PAGE_FIELDS = new Set(["badge", "heading", "subheading"]);
 const POST_FIELDS = new Set([
     "id",
@@ -161,6 +161,8 @@ const findPost = (postId) => CommunityPost.findOne({ id: postId });
 
 const serializePost = (post, userId = "") => {
     const result = typeof post.toObject === "function" ? post.toObject() : { ...post };
+    result.mediaUrl = result.mediaUrl || result.image || "";
+    result.mediaType = result.mediaType || (result.mediaUrl ? "image" : "");
     const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
     result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
     result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
@@ -179,6 +181,71 @@ const getCommunityAuthorName = (user) => (
     || user.email?.trim()
     || "Community Member"
 );
+
+const isValidUploadedCommunityMedia = ({ mediaType, mediaUrl, mediaPublicId }) => {
+    if (!["image", "video"].includes(mediaType) || typeof mediaUrl !== "string" || typeof mediaPublicId !== "string") {
+        return false;
+    }
+
+    const config = cloudinary.config();
+    const publicIdParts = mediaPublicId.split("/");
+    const assetId = publicIdParts[publicIdParts.length - 1];
+    const publicIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const hasExpectedFolder = publicIdParts.length === 1
+        || (publicIdParts.length === 3 && publicIdParts.slice(0, 2).join("/") === COMMUNITY_MEDIA_FOLDER);
+    if (!config.cloud_name || !hasExpectedFolder || !publicIdPattern.test(assetId)) return false;
+
+    try {
+        const url = new URL(mediaUrl);
+        const escapedCloudName = config.cloud_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escapedAssetId = assetId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const uploadedMediaPath = new RegExp(`^/${escapedCloudName}/${mediaType}/upload/(?:v\\d+/)?(?:${COMMUNITY_MEDIA_FOLDER}/)?${escapedAssetId}\\.[a-z0-9]+$`, "i");
+        return url.protocol === "https:"
+            && url.hostname === "res.cloudinary.com"
+            && !url.username
+            && !url.password
+            && uploadedMediaPath.test(url.pathname);
+    } catch {
+        return false;
+    }
+};
+
+export const createCommunityMediaUploadSignature = async (req, res) => {
+    const { mediaType } = req.body || {};
+    if (!["image", "video"].includes(mediaType)) {
+        return res.status(400).json({ success: false, message: "Choose an image or video to upload." });
+    }
+
+    const config = cloudinary.config();
+    if (!config.cloud_name || !config.api_key || !config.api_secret) {
+        return res.status(503).json({ success: false, message: "Community media uploads are not configured on the server." });
+    }
+
+    try {
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = COMMUNITY_MEDIA_FOLDER;
+        const publicId = randomUUID();
+        const signature = cloudinary.utils.api_sign_request(
+            { folder, public_id: publicId, timestamp },
+            config.api_secret
+        );
+        if (!signature) throw new Error("Cloudinary did not sign the community media upload.");
+
+        return res.status(200).json({
+            success: true,
+            upload: {
+                cloudName: config.cloud_name,
+                apiKey: config.api_key,
+                timestamp,
+                folder,
+                publicId,
+                signature
+            }
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to prepare community media upload");
+    }
+};
 
 export const getCommunityContent = async (req, res) => {
     try {
@@ -313,7 +380,7 @@ export const getCommunityPost = async (req, res) => {
 };
 
 export const createPublicCommunityPost = async (req, res) => {
-    const allowedFields = new Set(["category", "content", "image"]);
+    const allowedFields = new Set(["category", "content", "image", "mediaUrl", "mediaType", "mediaPublicId"]);
     const body = req.body;
     if (!isPlainObject(body)) {
         return res.status(400).json({ success: false, message: "Request body must be a JSON object." });
@@ -331,18 +398,30 @@ export const createPublicCommunityPost = async (req, res) => {
     if (!COMMUNITY_CATEGORIES.has(body.category.trim())) {
         return res.status(400).json({ success: false, message: "Choose a supported community post category." });
     }
+    const legacyImageUrl = typeof body.image === "string" ? body.image.trim() : "";
     if (body.image !== undefined && typeof body.image !== "string") {
         return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
     }
-    if (body.image?.trim()) {
+    if (legacyImageUrl) {
         try {
-            const imageUrl = new URL(body.image.trim());
+            const imageUrl = new URL(legacyImageUrl);
             if (imageUrl.protocol !== "https:" || imageUrl.username || imageUrl.password) {
                 return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
             }
         } catch {
             return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
         }
+    }
+    const mediaUrl = typeof body.mediaUrl === "string" ? body.mediaUrl.trim() : "";
+    if (body.mediaUrl !== undefined && !isValidUploadedCommunityMedia({
+        mediaType: body.mediaType,
+        mediaUrl,
+        mediaPublicId: body.mediaPublicId
+    })) {
+        return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
+    }
+    if (body.mediaUrl === undefined && (body.mediaType !== undefined || body.mediaPublicId !== undefined)) {
+        return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
     }
 
     try {
@@ -356,7 +435,12 @@ export const createPublicCommunityPost = async (req, res) => {
             },
             category: body.category.trim(),
             content: body.content.trim(),
-            image: body.image?.trim() || "",
+            image: legacyImageUrl,
+            ...(mediaUrl ? {
+                mediaUrl,
+                mediaType: body.mediaType,
+                mediaPublicId: body.mediaPublicId
+            } : {}),
             likesCount: 0,
             likedBy: [],
             comments: []

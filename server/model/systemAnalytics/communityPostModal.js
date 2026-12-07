@@ -59,6 +59,15 @@ const communityPostSchema = new mongoose.Schema({
         maxlength: MAX_IMAGE_LENGTH,
         validate: { validator: safeImageSource, message: "Post image must be a secure image URL or supported image data URI." }
     },
+    mediaUrl: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_IMAGE_LENGTH,
+        validate: { validator: safeImageSource, message: "Post media must use a secure HTTPS URL." }
+    },
+    mediaType: { type: String, enum: ["image", "video"], default: "image" },
+    mediaPublicId: { type: String, trim: true, default: "", maxlength: 255 },
     likesCount: { type: Number, min: 0, max: 1_000_000_000, default: 0 },
     likedBy: { type: [String], default: [] },
     isLiked: { type: Boolean, default: false },

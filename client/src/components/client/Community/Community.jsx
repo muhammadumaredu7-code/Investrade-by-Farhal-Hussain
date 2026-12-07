@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles,
@@ -8,7 +8,9 @@ import {
   Send,
   CheckCircle2,
   PlusCircle,
-  Check
+  Check,
+  Upload,
+  X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -36,11 +38,66 @@ const requestCommunityApi = async (path, options = {}) => {
 const normalizeCommunityPost = (post) => ({
   ...post,
   id: post.id || post._id,
+  mediaUrl: post.mediaUrl || post.image || '',
+  mediaType: post.mediaType || (post.mediaUrl || post.image ? 'image' : ''),
   author: post.author || {},
   comments: Array.isArray(post.comments) ? post.comments : [],
   likesCount: Number(post.likesCount) || 0,
   isLiked: post.isLiked === true
 });
+
+const COMMUNITY_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const COMMUNITY_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const COMMUNITY_IMAGE_MAX_SIZE = 10 * 1024 * 1024;
+const COMMUNITY_VIDEO_MAX_SIZE = 50 * 1024 * 1024;
+
+const uploadCommunityMedia = async (file, onProgress) => {
+  const mediaType = COMMUNITY_VIDEO_TYPES.has(file.type) ? 'video' : 'image';
+  const { upload } = await requestCommunityApi('/posts/media-signature', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mediaType })
+  });
+  if (!upload?.cloudName || !upload.apiKey || !upload.signature || !upload.publicId) {
+    throw new Error('A secure media upload could not be prepared. Please try again.');
+  }
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('api_key', upload.apiKey);
+  formData.append('timestamp', String(upload.timestamp));
+  formData.append('folder', upload.folder);
+  formData.append('public_id', upload.publicId);
+  formData.append('signature', upload.signature);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `https://api.cloudinary.com/v1_1/${encodeURIComponent(upload.cloudName)}/${mediaType}/upload`);
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    xhr.addEventListener('error', () => reject(new Error('Media upload failed. Check your connection and try again.')));
+    xhr.addEventListener('load', () => {
+      let result;
+      try {
+        result = JSON.parse(xhr.responseText);
+      } catch {
+        reject(new Error('Cloudinary returned an unreadable upload response.'));
+        return;
+      }
+      if (xhr.status < 200 || xhr.status >= 300 || !result?.secure_url || !result?.public_id || result.resource_type !== mediaType) {
+        reject(new Error(result?.error?.message || 'Media could not be uploaded.'));
+        return;
+      }
+      onProgress(100);
+      resolve({
+        mediaUrl: result.secure_url,
+        mediaType,
+        mediaPublicId: result.public_id
+      });
+    });
+    xhr.send(formData);
+  });
+};
 
 const formatCommunityTime = (value, fallback = '') => {
   const date = new Date(value || '');
@@ -66,7 +123,10 @@ const Community = () => {
   // New Post Form State
   const [newPostContent, setNewPostContent] = useState('');
   const [newPostCategory, setNewPostCategory] = useState('Technical Analysis');
-  const [newPostImage, setNewPostImage] = useState('');
+  const [newPostMedia, setNewPostMedia] = useState(null);
+  const [newPostMediaPreview, setNewPostMediaPreview] = useState('');
+  const [mediaUploadProgress, setMediaUploadProgress] = useState(0);
+  const mediaInputRef = useRef(null);
   const [isCreatingPost, setIsCreatingPost] = useState(false);
 
   // Comment Input States (keyed by postId)
@@ -82,6 +142,10 @@ const Community = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => () => {
+    if (newPostMediaPreview) URL.revokeObjectURL(newPostMediaPreview);
+  }, [newPostMediaPreview]);
 
   const fetchPosts = useCallback(async () => {
     const result = await requestCommunityApi('/posts?limit=100');
@@ -151,25 +215,60 @@ const Community = () => {
     if (!newPostContent.trim()) return;
 
     setIsCreatingPost(true);
+    setMediaUploadProgress(0);
     try {
+      const media = newPostMedia
+        ? await uploadCommunityMedia(newPostMedia, setMediaUploadProgress)
+        : {};
       const result = await requestCommunityApi('/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           content: newPostContent.trim(),
           category: newPostCategory,
-          image: newPostImage.trim()
+          ...media
         })
       });
       setPosts((current) => [normalizeCommunityPost(result.post), ...current]);
       setNewPostContent('');
-      setNewPostImage('');
+      setNewPostMedia(null);
+      setNewPostMediaPreview('');
+      setMediaUploadProgress(0);
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
       toast.success('Your post has been published.');
     } catch (error) {
       toast.error(error.message || 'Your post could not be published.');
     } finally {
       setIsCreatingPost(false);
     }
+  };
+
+  const handleSelectPostMedia = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const isImage = COMMUNITY_IMAGE_TYPES.has(file.type);
+    const isVideo = COMMUNITY_VIDEO_TYPES.has(file.type);
+    if (!isImage && !isVideo) {
+      toast.error('Choose a JPG, PNG, WebP, GIF, MP4, WebM, or MOV file.');
+      event.target.value = '';
+      return;
+    }
+    const maxSize = isVideo ? COMMUNITY_VIDEO_MAX_SIZE : COMMUNITY_IMAGE_MAX_SIZE;
+    if (file.size > maxSize) {
+      toast.error(`Images must be 10 MB or smaller; videos must be 50 MB or smaller.`);
+      event.target.value = '';
+      return;
+    }
+    setNewPostMediaPreview(URL.createObjectURL(file));
+    setNewPostMedia(file);
+    setMediaUploadProgress(0);
+  };
+
+  const handleRemovePostMedia = () => {
+    setNewPostMedia(null);
+    setNewPostMediaPreview('');
+    setMediaUploadProgress(0);
+    if (mediaInputRef.current) mediaInputRef.current.value = '';
   };
 
   // Toggle Like Handler
@@ -329,24 +428,67 @@ const Community = () => {
                 className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl p-4 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] disabled:opacity-50"
               ></textarea>
 
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-                <input
-                  type="url"
-                  pattern="https://.*"
-                  placeholder="Chart / Image URL (Optional)"
-                  value={newPostImage}
-                  onChange={(e) => setNewPostImage(e.target.value)}
-                  disabled={!user || isAuthLoading || isCreatingPost}
-                  className="w-full sm:w-2/3 bg-[#081806] border border-[#a3e635]/20 rounded-xl px-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] disabled:opacity-50"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3 pt-1">
+                <div className="w-full sm:flex-1 space-y-3">
+                  <label className={`flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#a3e635]/40 bg-[#081806] px-4 py-3 text-xs font-bold text-gray-200 transition-colors hover:border-[#a3e635] hover:text-[#a3e635] focus-within:ring-2 focus-within:ring-[#a3e635]/50 ${!user || isAuthLoading || isCreatingPost ? 'pointer-events-none opacity-50' : ''}`}>
+                    <Upload className="h-4 w-4 text-[#a3e635]" />
+                    <span>{newPostMedia ? 'Choose different media' : 'Upload image or video (optional)'}</span>
+                    <input
+                      ref={mediaInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                      onChange={handleSelectPostMedia}
+                      disabled={!user || isAuthLoading || isCreatingPost}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  {newPostMedia && (
+                    <div className="flex items-start gap-3 rounded-xl border border-[#a3e635]/20 bg-[#081806]/80 p-3">
+                      {newPostMedia.type.startsWith('video/') ? (
+                        <video src={newPostMediaPreview} controls playsInline preload="metadata" className="h-20 w-28 shrink-0 rounded-lg bg-black object-cover" />
+                      ) : (
+                        <img src={newPostMediaPreview} alt="Selected post media preview" className="h-20 w-28 shrink-0 rounded-lg object-cover" />
+                      )}
+                      <div className="min-w-0 flex-1 pt-1">
+                        <p className="truncate text-xs font-bold text-white">{newPostMedia.name}</p>
+                        <p className="mt-1 text-[11px] text-gray-400">
+                          {newPostMedia.type.startsWith('video/') ? 'Video' : 'Image'} · {(newPostMedia.size / (1024 * 1024)).toFixed(1)} MB
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemovePostMedia}
+                        disabled={isCreatingPost}
+                        aria-label="Remove selected media"
+                        className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {isCreatingPost && newPostMedia && (
+                    <div role="status" className="space-y-1.5">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full rounded-full bg-[#a3e635] transition-[width]" style={{ width: `${mediaUploadProgress}%` }} />
+                      </div>
+                      <p className="text-[11px] text-gray-400">
+                        {mediaUploadProgress >= 100 ? 'Saving your post...' : `Uploading media ${mediaUploadProgress}%`}
+                      </p>
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-gray-500">JPG, PNG, WebP, GIF up to 10 MB · MP4, WebM, MOV up to 50 MB</p>
+                </div>
 
                 <button
                   type="submit"
                   disabled={!user || isAuthLoading || isCreatingPost}
                   className="w-full sm:w-auto px-8 py-2.5 rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:scale-105 transition-all shadow-[0_0_20px_rgba(163,230,53,0.4)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isCreatingPost ? 'Publishing...' : 'Publish Post'}</span>
+                  {isCreatingPost ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/30 border-t-black" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>{isCreatingPost ? (newPostMedia && mediaUploadProgress < 100 ? 'Uploading...' : 'Publishing...') : 'Publish Post'}</span>
                 </button>
               </div>
             </form>
@@ -436,13 +578,25 @@ const Community = () => {
                 </p>
 
                 {/* Optional Chart Image */}
-                {post.image && (
+                {post.mediaUrl && (
                   <div className="rounded-2xl overflow-hidden border border-[#a3e635]/20 shadow-lg max-h-96">
-                    <img
-                      src={post.image}
-                      alt="Trade Chart"
-                      className="w-full h-full object-cover"
-                    />
+                    {post.mediaType === 'video' ? (
+                      <video
+                        src={post.mediaUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        aria-label={`Video shared by ${post.author.name || 'a community member'}`}
+                        className="max-h-96 w-full bg-black object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={post.mediaUrl}
+                        alt="Trade chart shared with this post"
+                        loading="lazy"
+                        className="max-h-96 w-full object-contain"
+                      />
+                    )}
                   </div>
                 )}
 
