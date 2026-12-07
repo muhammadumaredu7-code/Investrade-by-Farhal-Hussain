@@ -30,6 +30,56 @@ const getDashboardPath = (user) => {
   return userId ? `/dashboard/${encodeURIComponent(userId)}` : '/dashboard';
 };
 
+const withAboutNavigation = (items) => {
+  const aboutIndex = items.findIndex((item) => (
+    item.href === '/about' || item.name?.trim().toLowerCase().includes('about')
+  ));
+
+  if (aboutIndex === -1) {
+    const academyIndex = items.findIndex((item) => item.name?.trim().toLowerCase() === 'academy');
+    const aboutMenu = {
+      name: 'About',
+      type: 'dropdown',
+      items: [
+        { title: 'About Investrade', desc: 'Learn about our story and mission.', href: '/about' },
+        { title: 'Our DREAM Approach', desc: 'Explore our trading philosophy.', href: '/dream' },
+      ],
+    };
+    const insertIndex = academyIndex === -1 ? items.length : academyIndex + 1;
+    return [...items.slice(0, insertIndex), aboutMenu, ...items.slice(insertIndex)];
+  }
+
+  const aboutItem = items[aboutIndex];
+  const submenuItems = aboutItem.type === 'dropdown' && Array.isArray(aboutItem.items)
+    ? [...aboutItem.items]
+    : [{
+        title: aboutItem.name || 'About Investrade',
+        desc: 'Learn about our story and mission.',
+        href: aboutItem.href || '/about',
+      }];
+
+  if (!submenuItems.some((item) => item.href === '/about')) {
+    submenuItems.unshift({
+      title: 'About Investrade',
+      desc: 'Learn about our story and mission.',
+      href: '/about',
+    });
+  }
+  if (!submenuItems.some((item) => item.href === '/dream')) {
+    submenuItems.push({
+      title: 'Our DREAM Approach',
+      desc: 'Explore our trading philosophy.',
+      href: '/dream',
+    });
+  }
+
+  return items.map((item, index) => (
+    index === aboutIndex
+      ? { ...aboutItem, type: 'dropdown', items: submenuItems }
+      : item
+  ));
+};
+
 const ProfileAvatar = ({ user, onImageError, className }) => (
   user.image ? (
     <img
@@ -50,10 +100,11 @@ const Header = () => {
   const { user, isLoading, signOut } = useAuth();
   const { siteContent } = useAppContext();
   const headerData = siteContent.headerData || {};
-  const navigation = (siteContent.navigation || []).filter((item) => (
+  const configuredNavigation = (siteContent.navigation || []).filter((item) => (
     item.href !== '/dashboard/products'
     && item.name?.trim().toLowerCase() !== 'my products'
   ));
+  const navigation = withAboutNavigation(configuredNavigation);
   const logoSource = headerData.logoUrl || logo;
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

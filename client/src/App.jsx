@@ -1,5 +1,6 @@
 import { Toaster } from "react-hot-toast";
 import Home from './pages/client/Home.jsx';
+import DreamPage from './pages/client/DreamPage.jsx';
 import Dashboard from './pages/client/Dashboard/Dashboard.jsx';
 import ClientVipGroups from './components/client/Dashboard/ClientVipGroups.jsx';
 import ClientCourses from './components/client/Dashboard/ClientCourses.jsx';
@@ -57,6 +58,7 @@ const App = () => {
         <Route element={<ClientLayout />}>
           <Route path="/home" element={<Home />} />
           <Route path="/about" element={<About />} />
+          <Route path="/dream" element={<DreamPage />} />
           <Route path="/blog/:id" element={<BlogDetail />} />
           <Route path="/account-opening" element={<AccountOpening />} />
           <Route path="/account-management" element={<AccountManagement />} />
