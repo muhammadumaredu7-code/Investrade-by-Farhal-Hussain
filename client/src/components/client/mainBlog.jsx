@@ -7,10 +7,10 @@ import {
   ChevronRight,
   Clock,
   Heart,
-  BookOpen
+  BookOpen,
+  Play
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext.jsx';
-import { isBlogVideoEmbedUrl } from '../../utils/blogMedia.js';
 
 const MainBlog = () => {
   const { siteContent, blogsLoading, blogsError, refreshBlogs } = useAppContext();
@@ -144,22 +144,19 @@ const MainBlog = () => {
                   {/* Image & Category Tag */}
                   <div className="h-48 w-full overflow-hidden relative">
                     {item.mediaType === 'video' ? (
-                      isBlogVideoEmbedUrl(item.mediaUrl) ? (
-                        <iframe
-                          src={item.mediaUrl}
-                          title={`${item.title} video`}
-                          className="h-full w-full border-0 pointer-events-none"
-                          allow="fullscreen"
+                      item.thumbnailUrl ? (
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={`${item.title} video thumbnail`}
+                          loading="lazy"
+                          className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
                         />
                       ) : (
-                        <video
-                          src={item.mediaUrl}
-                          title={`${item.title} video`}
-                          className="h-full w-full bg-black object-cover pointer-events-none"
-                          muted
-                          playsInline
-                          preload="metadata"
-                        />
+                        <div className="flex h-full w-full items-center justify-center bg-black/70 text-[#a3e635]">
+                          <span className="flex items-center gap-2 rounded-full border border-[#a3e635]/40 bg-black/60 px-4 py-2 text-xs font-bold">
+                            <Play className="h-4 w-4 fill-current" /> Video
+                          </span>
+                        </div>
                       )
                     ) : (
                       <img
@@ -168,6 +165,11 @@ const MainBlog = () => {
                         loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                       />
+                    )}
+                    {item.mediaType === 'video' && item.thumbnailUrl && (
+                      <span className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-black/70 px-2.5 py-1 text-[10px] font-bold text-white">
+                        <Play className="h-3 w-3 fill-current" /> Video
+                      </span>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-transparent to-transparent opacity-80"></div>
 

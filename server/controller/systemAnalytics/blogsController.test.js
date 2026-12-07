@@ -290,6 +290,7 @@ test("blog media upload signatures are restricted to the blog folder", async () 
 
 test("blog schema accepts signed Cloudinary video uploads only when the URL matches the stored media ID", async () => {
     const mediaId = "123e4567-e89b-12d3-a456-426614174000";
+    const thumbnailId = "223e4567-e89b-12d3-a456-426614174000";
     const validVideo = new Blog({
         id: "blog-video",
         slug: "blog-video",
@@ -301,6 +302,8 @@ test("blog schema accepts signed Cloudinary video uploads only when the URL matc
         mediaType: "video",
         mediaPublicId: `investrade/blogs/${mediaId}`,
         mediaUrl: `https://res.cloudinary.com/test-cloud/video/upload/v123/investrade/blogs/${mediaId}.mp4`,
+        thumbnailPublicId: `investrade/blogs/${thumbnailId}`,
+        thumbnailUrl: `https://res.cloudinary.com/test-cloud/image/upload/v123/investrade/blogs/${thumbnailId}.jpg`,
         shortDesc: "Video summary.",
         content: "Video article."
     });
@@ -311,5 +314,11 @@ test("blog schema accepts signed Cloudinary video uploads only when the URL matc
         mediaUrl: "https://res.cloudinary.com/test-cloud/video/upload/v123/investrade/blogs/another-id.mp4"
     });
     await assert.rejects(mismatchedVideo.validate(), (error) => Boolean(error.errors.mediaUrl));
+
+    const mismatchedThumbnail = new Blog({
+        ...validVideo.toObject(),
+        thumbnailUrl: "https://res.cloudinary.com/test-cloud/image/upload/v123/investrade/blogs/wrong-thumbnail.jpg"
+    });
+    await assert.rejects(mismatchedThumbnail.validate(), (error) => Boolean(error.errors.thumbnailUrl));
 });
 

@@ -83,6 +83,22 @@ const blogSchema = new mongoose.Schema({
     mediaType: { type: String, required: true, enum: ["image", "video"] },
     mediaPublicId: { type: String, trim: true, default: "", maxlength: 180 },
     mediaUrl: { type: String, required: true, trim: true, maxlength: MAX_IMAGE_DATA_LENGTH },
+    thumbnailPublicId: { type: String, trim: true, default: "", maxlength: 180 },
+    thumbnailUrl: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_IMAGE_DATA_LENGTH,
+        validate: {
+            validator(value) {
+                if (!value) return !this.thumbnailPublicId;
+                if (this.mediaType !== "video") return false;
+                if (this.thumbnailPublicId) return isCloudinaryBlogMedia(value, "image", this.thumbnailPublicId);
+                return safeImageSource(value);
+            },
+            message: "Blog thumbnails must use a secure image URL or a matching Cloudinary upload."
+        }
+    },
     shortDesc: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 },
     content: { type: String, required: true, trim: true, minlength: 1, maxlength: 100000 },
     likesCount: { type: Number, min: 0, max: 1000000000, default: 0 },

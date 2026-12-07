@@ -11,6 +11,7 @@ import {
   Mail,
   MessageCircle,
   Pencil,
+  Play,
   Plus,
   Save,
   ShieldCheck,
@@ -314,6 +315,68 @@ const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUpl
       {mediaPublicId && (
         <p className="text-[10px] text-emerald-200">Uploaded to Cloudinary.</p>
       )}
+    </div>
+  );
+};
+
+const BlogThumbnailFieldEditor = ({ value, thumbnailPublicId, onChange, onUploadingChange }) => {
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (!file) return;
+    const validationError = getBlogMediaValidationError(file, 'image');
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange(true);
+    setUploadProgress(0);
+    void uploadBlogMedia(file, 'image', setUploadProgress)
+      .then((media) => {
+        onChange({ thumbnailUrl: media.mediaUrl, thumbnailPublicId: media.mediaPublicId });
+        toast.success('Video thumbnail uploaded to Cloudinary.');
+      })
+      .catch((error) => {
+        console.error('Unable to upload the blog video thumbnail.', error);
+        toast.error(error.message || 'Video thumbnail could not be uploaded.');
+      })
+      .finally(() => {
+        setUploading(false);
+        onUploadingChange(false);
+      });
+  };
+
+  return (
+    <div className="space-y-3">
+      <input
+        type="url"
+        value={value}
+        disabled={uploading}
+        onChange={(event) => onChange({ thumbnailUrl: event.target.value, thumbnailPublicId: '' })}
+        placeholder="Optional secure thumbnail image URL"
+        className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+      />
+      {value && (
+        <img src={value} alt="Video thumbnail preview" className="max-h-64 w-full rounded-xl border border-white/[0.08] bg-black object-contain" />
+      )}
+      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
+        <Upload className="h-4 w-4" />
+        {uploading ? `Uploading thumbnail ${uploadProgress}%...` : 'Upload optional thumbnail'}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          disabled={uploading}
+          onChange={handleFileChange}
+          className="sr-only"
+        />
+      </label>
+      <p className="text-[10px] leading-relaxed text-gray-500">Optional JPG, PNG, WebP or GIF up to 10 MB. Without one, a video placeholder is shown.</p>
+      {thumbnailPublicId && <p className="text-[10px] text-emerald-200">Thumbnail uploaded to Cloudinary.</p>}
     </div>
   );
 };
@@ -794,6 +857,8 @@ const AdminAnalytics = () => {
     if (activeSource.key === 'blogs') {
       const template = records[0] || dummyData.blogs[0];
       const original = index === null ? makeBlankRecord(template) : structuredClone(records[index]);
+      original.thumbnailUrl = original.thumbnailUrl || '';
+      original.thumbnailPublicId = original.thumbnailPublicId || '';
       if (index === null) {
         original.mediaType = 'image';
         original.mediaPublicId = '';
@@ -1214,8 +1279,13 @@ const AdminAnalytics = () => {
       activeSource.key === 'blogs'
         && [
           'author.avatar', 'author.name', 'author.role', 'isLiked', 'likesCount',
-          'mediaPublicId', 'publishDate', 'readTime'
+        'mediaPublicId', 'publishDate', 'readTime', 'thumbnailPublicId'
         ].includes(path)
+      || (
+        activeSource.key === 'blogs'
+        && path === 'thumbnailUrl'
+        && recordDraft.mediaType !== 'video'
+      )
     ) && !(
       activeSource.key === 'footerData'
       && currentCollection === 'legalLinks'
@@ -1544,22 +1614,16 @@ const AdminAnalytics = () => {
                                 className="mt-3 max-h-56 w-full rounded-xl border border-white/[0.06] bg-black object-contain"
                               />
                             ) : record.mediaType === 'video' && activeSource.key === 'blogs' ? (
-                              isBlogVideoEmbedUrl(record.mediaUrl) ? (
-                                <iframe
-                                  src={record.mediaUrl}
-                                  title={`${record.title || 'Blog'} video preview`}
-                                  allowFullScreen
-                                  className="mt-3 aspect-video w-full rounded-xl border border-white/[0.06]"
+                              record.thumbnailUrl ? (
+                                <img
+                                  src={record.thumbnailUrl}
+                                  alt={`${record.title || 'Blog'} video thumbnail`}
+                                  className="mt-3 h-32 w-full rounded-xl border border-white/[0.06] object-cover"
                                 />
                               ) : (
-                                <video
-                                  src={record.mediaUrl}
-                                  title={`${record.title || 'Blog'} video preview`}
-                                  controls
-                                  playsInline
-                                  preload="metadata"
-                                  className="mt-3 max-h-56 w-full rounded-xl border border-white/[0.06] bg-black object-contain"
-                                />
+                                <div className="mt-3 flex aspect-video w-full items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-black/50 text-xs font-semibold text-emerald-100">
+                                  <Play className="h-4 w-4" /> Video thumbnail not set
+                                </div>
                               )
                             ) : (
                               <img
@@ -1848,6 +1912,8 @@ const AdminAnalytics = () => {
                     onChange={(event) => {
                       updateRecordField('mediaUrl', '');
                       updateRecordField('mediaPublicId', '');
+                      updateRecordField('thumbnailUrl', '');
+                      updateRecordField('thumbnailPublicId', '');
                       updateRecordField('mediaType', event.target.value);
                     }}
                     className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
@@ -1864,6 +1930,16 @@ const AdminAnalytics = () => {
                     onChange={(media) => {
                       updateRecordField('mediaUrl', media.mediaUrl);
                       updateRecordField('mediaPublicId', media.mediaPublicId);
+                    }}
+                  />
+                ) : path === 'thumbnailUrl' && activeSource.key === 'blogs' ? (
+                  <BlogThumbnailFieldEditor
+                    value={String(value)}
+                    thumbnailPublicId={recordDraft.thumbnailPublicId || ''}
+                    onUploadingChange={setBlogMediaUploading}
+                    onChange={(thumbnail) => {
+                      updateRecordField('thumbnailUrl', thumbnail.thumbnailUrl);
+                      updateRecordField('thumbnailPublicId', thumbnail.thumbnailPublicId);
                     }}
                   />
                 ) : path === 'contactUrl' && activeSource.key === 'contactPage' && currentCollection === 'contactInfo' ? (

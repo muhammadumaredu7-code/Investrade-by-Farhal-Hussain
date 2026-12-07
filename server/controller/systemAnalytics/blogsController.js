@@ -12,6 +12,8 @@ const ALLOWED_BLOG_FIELDS = new Set([
     "mediaType",
     "mediaUrl",
     "mediaPublicId",
+    "thumbnailUrl",
+    "thumbnailPublicId",
     "shortDesc",
     "content"
 ]);
@@ -162,6 +164,11 @@ const getBlogPayload = (req) => {
     const unknownFields = Object.keys(payload).filter((key) => !ALLOWED_BLOG_FIELDS.has(key));
     if (unknownFields.length > 0) {
         return { error: `Unsupported blog field: ${unknownFields.join(", ")}.` };
+    }
+    for (const field of ["mediaType", "mediaUrl", "mediaPublicId", "thumbnailUrl", "thumbnailPublicId"]) {
+        if (payload[field] !== undefined && typeof payload[field] !== "string") {
+            return { error: `${field} must be a string.` };
+        }
     }
     return { payload: { ...payload } };
 };
@@ -392,6 +399,12 @@ export const createBlog = async (req, res) => {
             message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
         });
     }
+    if (payload.thumbnailUrl && payload.mediaType !== "video") {
+        return res.status(400).json({ success: false, message: "A thumbnail can only be added to a video blog." });
+    }
+    if (payload.thumbnailPublicId && !payload.thumbnailUrl) {
+        return res.status(400).json({ success: false, message: "A thumbnail upload must include its image URL." });
+    }
     if (payload.slug !== undefined && typeof payload.slug !== "string") {
         return res.status(400).json({ success: false, message: "slug must be a string." });
     }
@@ -413,6 +426,8 @@ export const createBlog = async (req, res) => {
         createdAt,
         publishDate: formatPublishDate(createdAt),
         readTime: estimateReadTime(payload.content),
+        thumbnailUrl: payload.thumbnailUrl?.trim() || "",
+        thumbnailPublicId: payload.thumbnailPublicId?.trim() || "",
         likesCount: 0,
         comments: [],
         likedBy: []
@@ -469,6 +484,15 @@ export const updateBlog = async (req, res) => {
                 success: false,
                 message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
             });
+        }
+        const nextMediaType = nextPayload.mediaType || blog.mediaType;
+        const nextThumbnailUrl = nextPayload.thumbnailUrl ?? blog.thumbnailUrl ?? "";
+        const nextThumbnailPublicId = nextPayload.thumbnailPublicId ?? blog.thumbnailPublicId ?? "";
+        if (nextThumbnailUrl && nextMediaType !== "video") {
+            return res.status(400).json({ success: false, message: "A thumbnail can only be added to a video blog." });
+        }
+        if (nextThumbnailPublicId && !nextThumbnailUrl) {
+            return res.status(400).json({ success: false, message: "A thumbnail upload must include its image URL." });
         }
         if (payload.title !== undefined || payload.slug !== undefined) {
             nextPayload.slug = makeSlug(payload.slug?.trim() || payload.title || blog.title);
