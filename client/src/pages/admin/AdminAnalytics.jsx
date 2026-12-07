@@ -437,6 +437,8 @@ const AdminAnalytics = () => {
   const [communityPostsTotalPages, setCommunityPostsTotalPages] = useState(1);
   const [communityPostSaving, setCommunityPostSaving] = useState(false);
   const [communityMediaUploading, setCommunityMediaUploading] = useState(false);
+  const [expandedCommunityComments, setExpandedCommunityComments] = useState({});
+  const [communityBanConfirmation, setCommunityBanConfirmation] = useState(null);
 
   const loadCommunityPosts = useCallback(async (page = 1, append = false) => {
     try {
@@ -459,6 +461,38 @@ const AdminAnalytics = () => {
       setCommunityPostsLoading(false);
     }
   }, []);
+
+  const submitCommunityModeration = async (path, payload) => {
+    setCommunityPostSaving(true);
+    try {
+      const result = await requestCommunityManagementApi(path, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const refreshed = await loadCommunityPosts();
+      toast.success(refreshed
+        ? result.message
+        : `${result.message} The list could not be refreshed yet.`);
+      return true;
+    } catch (error) {
+      console.error('Unable to apply community moderation action.', error);
+      toast.error(error.message || 'The moderation action could not be completed.');
+      return false;
+    } finally {
+      setCommunityPostSaving(false);
+    }
+  };
+
+  const confirmCommunityMemberBan = async () => {
+    if (!communityBanConfirmation) return;
+    const { userId, banned } = communityBanConfirmation;
+    const updated = await submitCommunityModeration(
+      `/moderation/members/${encodeURIComponent(userId)}`,
+      { banned }
+    );
+    if (updated) setCommunityBanConfirmation(null);
+  };
 
   const activeSection = managementSections.find(({ id }) => id === activeSectionId) || managementSections[0];
   const [selectedSourceKey, selectedCollectionKey] = activeSourceKey.split(':');
@@ -1314,9 +1348,112 @@ const AdminAnalytics = () => {
                           )}
                           {record.publishDate && <p className="mt-2 text-[10px] text-gray-500">{record.publishDate} · {record.readTime}</p>}
                           {activeSource.key === 'communityPage' && (
-                            <p className="mt-2 text-[10px] text-gray-500">
-                              {Number(record.likesCount) || 0} likes · {Array.isArray(record.comments) ? record.comments.length : 0} comments
-                            </p>
+                            <div className="mt-2 space-y-3">
+                              <p className="text-[10px] text-gray-500">
+                                {Number(record.likesCount) || 0} likes · {Array.isArray(record.comments) ? record.comments.length : 0} comments
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={communityPostSaving}
+                                  onClick={() => void submitCommunityModeration(
+                                    `/moderation/posts/${encodeURIComponent(record.id)}`,
+                                    { unavailable: !record.isUnavailable }
+                                  )}
+                                  className="rounded-lg border border-amber-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-300/10 disabled:opacity-50"
+                                >
+                                  {record.isUnavailable ? 'Restore post' : 'Hide post'}
+                                </button>
+                                {record.author?.isAdmin ? (
+                                  <span className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] text-gray-500">Admin account</span>
+                                ) : record.author?.userId ? (
+                                  <button
+                                    type="button"
+                                    disabled={communityPostSaving}
+                                    onClick={() => setCommunityBanConfirmation({
+                                      userId: record.author.userId,
+                                      memberName: record.author.name || 'this member',
+                                      banned: !record.author.isCommunityBanned
+                                    })}
+                                    className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold disabled:opacity-50 ${
+                                      record.author.isCommunityBanned
+                                        ? 'border-emerald-300/15 text-emerald-100 hover:bg-emerald-300/10'
+                                        : 'border-rose-300/15 text-rose-100 hover:bg-rose-300/10'
+                                    }`}
+                                  >
+                                    {record.author.isCommunityBanned ? 'Unban member' : 'Ban member'}
+                                  </button>
+                                ) : (
+                                  <span className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] text-gray-500">Member account not linked</span>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-expanded={Boolean(expandedCommunityComments[record.id])}
+                                  disabled={communityPostSaving}
+                                  onClick={() => setExpandedCommunityComments((current) => ({
+                                    ...current,
+                                    [record.id]: !current[record.id]
+                                  }))}
+                                  className="rounded-lg border border-sky-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-300/10 disabled:opacity-50"
+                                >
+                                  {expandedCommunityComments[record.id] ? 'Hide comments' : 'Manage comments'}
+                                </button>
+                              </div>
+                              {expandedCommunityComments[record.id] && (
+                                <div className="max-h-80 space-y-2 overflow-y-auto rounded-xl border border-white/[0.06] bg-black/20 p-2">
+                                  {record.comments?.length ? record.comments.map((comment) => (
+                                    <div key={comment.id} className="space-y-2 rounded-lg border border-white/[0.06] p-2.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-[10px] font-semibold text-gray-300">
+                                          {comment.userName || 'Community Member'}
+                                          {comment.isUnavailable && <span className="ml-2 text-amber-200">Hidden by admin</span>}
+                                        </p>
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={communityPostSaving}
+                                            onClick={() => void submitCommunityModeration(
+                                              `/moderation/posts/${encodeURIComponent(record.id)}/comments/${encodeURIComponent(comment.id)}`,
+                                              { unavailable: !comment.isUnavailable }
+                                            )}
+                                            className="rounded-md border border-amber-300/15 px-2 py-1 text-[9px] font-semibold text-amber-100 hover:bg-amber-300/10 disabled:opacity-50"
+                                          >
+                                            {comment.isUnavailable ? 'Restore comment' : 'Hide comment'}
+                                          </button>
+                                          {!comment.isAdmin && comment.userId ? (
+                                            <button
+                                              type="button"
+                                              disabled={communityPostSaving}
+                                              onClick={() => setCommunityBanConfirmation({
+                                                userId: comment.userId,
+                                                memberName: comment.userName || 'this member',
+                                                banned: !comment.isCommunityBanned
+                                              })}
+                                              className={`rounded-md border px-2 py-1 text-[9px] font-semibold disabled:opacity-50 ${
+                                                comment.isCommunityBanned
+                                                  ? 'border-emerald-300/15 text-emerald-100 hover:bg-emerald-300/10'
+                                                  : 'border-rose-300/15 text-rose-100 hover:bg-rose-300/10'
+                                              }`}
+                                            >
+                                              {comment.isCommunityBanned ? 'Unban member' : 'Ban member'}
+                                            </button>
+                                          ) : comment.isAdmin ? (
+                                            <span className="self-center text-[9px] text-gray-500">Admin account</span>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                      <p className={`whitespace-pre-wrap break-words text-[10px] leading-relaxed ${
+                                        comment.isUnavailable ? 'text-amber-100' : 'text-gray-400'
+                                      }`}>
+                                        {comment.text}
+                                      </p>
+                                    </div>
+                                  )) : (
+                                    <p className="px-2 py-3 text-center text-[10px] text-gray-500">No comments on this post yet.</p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
                         <div className="flex gap-2 border-t border-white/[0.06] pt-3">
@@ -1328,16 +1465,18 @@ const AdminAnalytics = () => {
                           >
                             <Pencil className="h-3.5 w-3.5" /> Edit
                           </button>
-                          <button
-                            type="button"
-                            disabled={isRequiredNomineeRelation || (communityPostSaving && activeSource.key === 'communityPage')}
-                            onClick={() => setDeleteRecordIndex(index)}
-                            aria-label={`Delete ${title}`}
-                            title={isRequiredNomineeRelation ? 'This required field cannot be deleted.' : undefined}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-rose-300/15 bg-rose-300/[0.04] px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-300/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-rose-300/[0.04]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
+                          {activeSource.key !== 'communityPage' && (
+                            <button
+                              type="button"
+                              disabled={isRequiredNomineeRelation}
+                              onClick={() => setDeleteRecordIndex(index)}
+                              aria-label={`Delete ${title}`}
+                              title={isRequiredNomineeRelation ? 'This required field cannot be deleted.' : undefined}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-rose-300/15 bg-rose-300/[0.04] px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-300/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-rose-300/[0.04]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                          )}
                         </div>
                       </article>
                     );
@@ -1648,7 +1787,7 @@ const AdminAnalytics = () => {
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/10 bg-amber-300/[0.04] p-3 text-[10px] leading-relaxed text-gray-400">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
               {activeSource.key === 'communityPage'
-                ? 'Likes and member comments are preserved while a post is edited. Media is stored securely in Cloudinary.'
+                ? 'Hide policy-violating posts or comments to replace them with a privacy notice. Community bans do not suspend member accounts and can be reversed.'
                 : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
@@ -1679,6 +1818,46 @@ const AdminAnalytics = () => {
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setDeleteRecordIndex(null)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05]">Cancel</button>
               <button type="button" onClick={deleteRecord} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300">Delete item</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {communityBanConfirmation && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-5 rounded-2xl border border-rose-300/15 bg-[#0b120e] p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-300/15 bg-rose-300/[0.08] text-rose-200"><ShieldCheck className="h-5 w-5" /></span>
+              <div>
+                <h2 className="font-bold text-white">
+                  {communityBanConfirmation.banned ? 'Ban member from the community?' : 'Restore community access?'}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                  {communityBanConfirmation.banned
+                    ? `${communityBanConfirmation.memberName} will no longer be able to publish posts, comment, or react. Their Investrade account and sign-in will remain active. You can unban them later.`
+                    : `${communityBanConfirmation.memberName} will be able to publish posts, comment, and react again.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={communityPostSaving}
+                onClick={() => setCommunityBanConfirmation(null)}
+                className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={communityPostSaving}
+                onClick={() => void confirmCommunityMemberBan()}
+                className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300 disabled:opacity-50"
+              >
+                {communityPostSaving
+                  ? 'Saving...'
+                  : communityBanConfirmation.banned ? 'Ban from community' : 'Restore access'}
+              </button>
             </div>
           </div>
         </div>

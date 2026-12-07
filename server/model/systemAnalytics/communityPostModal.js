@@ -18,6 +18,7 @@ const safeImageSource = (value) => {
 };
 
 const authorSchema = new mongoose.Schema({
+    userId: { type: String, trim: true, default: "", maxlength: 100 },
     name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
     role: { type: String, trim: true, default: "Community Member", maxlength: 160 },
     avatar: {
@@ -43,7 +44,10 @@ const commentSchema = new mongoose.Schema({
     },
     time: { type: String, trim: true, default: "Just now", maxlength: 100 },
     date: { type: Date, default: Date.now },
-    text: { type: String, required: true, trim: true, minlength: 1, maxlength: 5000 }
+    text: { type: String, required: true, trim: true, minlength: 1, maxlength: 5000 },
+    isUnavailable: { type: Boolean, default: false },
+    moderatedAt: { type: Date, default: null },
+    moderatedBy: { type: String, trim: true, default: "" }
 }, { _id: false, strict: "throw" });
 
 const communityPostSchema = new mongoose.Schema({
@@ -52,6 +56,9 @@ const communityPostSchema = new mongoose.Schema({
     category: { type: String, required: true, trim: true, minlength: 1, maxlength: 100 },
     time: { type: String, trim: true, default: "Just now", maxlength: 100 },
     content: { type: String, required: true, trim: true, minlength: 1, maxlength: 10000 },
+    isUnavailable: { type: Boolean, default: false },
+    moderatedAt: { type: Date, default: null },
+    moderatedBy: { type: String, trim: true, default: "" },
     image: {
         type: String,
         trim: true,

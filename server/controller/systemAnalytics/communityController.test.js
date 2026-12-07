@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import cloudinary from "../../config/cloudinary.js";
+import User from "../../model/User.js";
 import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
 import {
     addCommunityPostComment,
     createCommunityMediaUploadSignature,
     createPublicCommunityPost,
     listCommunityPosts,
+    moderateCommunityComment,
+    moderateCommunityMember,
+    moderateCommunityPost,
     setCommunityPostLike,
     updateCommunityPost
 } from "./communityController.js";
 
 const originalMethods = new Map();
+const originalUserMethods = new Map();
 const originalCloudinaryConfig = cloudinary.config();
 const originalSignMethod = Object.getOwnPropertyDescriptor(cloudinary.utils, "api_sign_request");
 
@@ -22,12 +27,24 @@ const replaceMethod = (method, implementation) => {
     CommunityPost[method] = implementation;
 };
 
+const replaceUserMethod = (method, implementation) => {
+    if (!originalUserMethods.has(method)) {
+        originalUserMethods.set(method, Object.getOwnPropertyDescriptor(User, method));
+    }
+    User[method] = implementation;
+};
+
 const restoreMethods = () => {
     for (const [method, descriptor] of originalMethods) {
         if (descriptor) Object.defineProperty(CommunityPost, method, descriptor);
         else delete CommunityPost[method];
     }
     originalMethods.clear();
+    for (const [method, descriptor] of originalUserMethods) {
+        if (descriptor) Object.defineProperty(User, method, descriptor);
+        else delete User[method];
+    }
+    originalUserMethods.clear();
 };
 
 const createResponse = () => ({
@@ -70,6 +87,7 @@ test("community feed personalizes like state and hides liker identifiers", async
         limit() { return this; },
         lean: async () => [{
             id: "post-1",
+            author: { userId: "member-1", name: "Member", role: "Community Member", avatar: "" },
             likesCount: 2,
             likedBy: ["member-1", "member-2"],
             comments: [{ id: "comment-1", userId: "member-2", text: "Good setup" }]
@@ -87,7 +105,38 @@ test("community feed personalizes like state and hides liker identifiers", async
     assert.equal(response.body.initialPosts[0].isLiked, true);
     assert.equal(response.body.initialPosts[0].likesCount, 2);
     assert.equal("likedBy" in response.body.initialPosts[0], false);
+    assert.equal("userId" in response.body.initialPosts[0].author, false);
     assert.equal("userId" in response.body.initialPosts[0].comments[0], false);
+});
+
+test("admin community feed exposes moderation targets and current ban status", async () => {
+    replaceMethod("find", () => ({
+        sort() { return this; },
+        skip() { return this; },
+        limit() { return this; },
+        lean: async () => [{
+            id: "post-1",
+            author: { userId: "member-1", name: "Member" },
+            comments: [{ id: "comment-1", userId: "member-2", userName: "Commenter", text: "Comment" }]
+        }]
+    }));
+    replaceMethod("countDocuments", async () => 1);
+    replaceUserMethod("find", () => ({
+        select() { return this; },
+        lean: async () => [{ _id: "member-2", role: "client", communityBannedAt: new Date() }]
+    }));
+
+    const response = createResponse();
+    await listCommunityPosts({
+        query: { page: "1", limit: "20" },
+        user: { _id: "admin-1", role: "admin" }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.initialPosts[0].author.userId, "member-1");
+    assert.equal(response.body.initialPosts[0].author.isCommunityBanned, false);
+    assert.equal(response.body.initialPosts[0].comments[0].userId, "member-2");
+    assert.equal(response.body.initialPosts[0].comments[0].isCommunityBanned, true);
 });
 
 test("authenticated community posts use the account profile and allow no image", async () => {
@@ -113,6 +162,7 @@ test("authenticated community posts use the account profile and allow no image",
     }, response);
 
     assert.equal(response.statusCode, 201);
+    assert.equal(createdPost.author.userId, "member-1");
     assert.equal(createdPost.author.name, "market-member");
     assert.equal(createdPost.author.avatar, "https://example.com/avatar.png");
     assert.equal(createdPost.content, "Watching the key support level.");
@@ -274,6 +324,151 @@ test("admin community post edits save and remove validated Cloudinary media", as
     assert.equal(post.mediaPublicId, "");
 });
 
+test("admin can hide and restore a community post and individual comments", async () => {
+    const comment = { id: "comment-1", isUnavailable: false, text: "A private comment" };
+    const post = {
+        id: "post-1",
+        isUnavailable: false,
+        moderatedAt: null,
+        moderatedBy: "",
+        comments: [comment],
+        async save() { return this; }
+    };
+    replaceMethod("findOne", async () => post);
+
+    const hidePostResponse = createResponse();
+    await moderateCommunityPost({
+        params: { postId: "post-1" },
+        user: { _id: "admin-1" },
+        body: { unavailable: true }
+    }, hidePostResponse);
+    assert.equal(hidePostResponse.statusCode, 200);
+    assert.equal(post.isUnavailable, true);
+    assert.equal(post.moderatedBy, "admin-1");
+
+    const restorePostResponse = createResponse();
+    await moderateCommunityPost({
+        params: { postId: "post-1" },
+        user: { _id: "admin-1" },
+        body: { unavailable: false }
+    }, restorePostResponse);
+    assert.equal(restorePostResponse.statusCode, 200);
+    assert.equal(post.isUnavailable, false);
+    assert.equal(post.moderatedBy, "");
+
+    const hideCommentResponse = createResponse();
+    await moderateCommunityComment({
+        params: { postId: "post-1", commentId: "comment-1" },
+        user: { _id: "admin-1" },
+        body: { unavailable: true }
+    }, hideCommentResponse);
+    assert.equal(hideCommentResponse.statusCode, 200);
+    assert.equal(comment.isUnavailable, true);
+    assert.equal(comment.moderatedBy, "admin-1");
+});
+
+test("admin community feed replaces hidden post and comment content with privacy notices", async () => {
+    replaceMethod("find", () => ({
+        sort() { return this; },
+        skip() { return this; },
+        limit() { return this; },
+        lean: async () => [{
+            id: "post-1",
+            isUnavailable: true,
+            author: { userId: "member-1", name: "Private Member", avatar: "https://example.com/avatar.png" },
+            content: "Private post text",
+            mediaUrl: "https://example.com/private.png",
+            comments: [{ id: "comment-1", userId: "member-2", userName: "Private Commenter", text: "Private comment", isUnavailable: true }]
+        }, {
+            id: "post-2",
+            author: { userId: "member-3", name: "Another member" },
+            content: "Visible post",
+            comments: [{
+                id: "comment-2",
+                userId: "member-4",
+                userName: "Private Commenter",
+                text: "Private comment",
+                isUnavailable: true,
+                moderatedBy: "admin-1"
+            }]
+        }]
+    }));
+    replaceMethod("countDocuments", async () => 2);
+
+    const response = createResponse();
+    await listCommunityPosts({ query: { page: "1", limit: "20" } }, response);
+
+    const [post] = response.body.initialPosts;
+    assert.equal(post.content, "This post is unavailable due to privacy and policy.");
+    assert.equal(post.author.name, "Community Member");
+    assert.equal(post.mediaUrl, "");
+    assert.deepEqual(post.comments, []);
+
+    const [visiblePost] = response.body.initialPosts.slice(1);
+    assert.equal(visiblePost.comments[0].text, "This comment is unavailable due to privacy and policy.");
+    assert.equal(visiblePost.comments[0].userName, "Community Member");
+    assert.equal("userId" in visiblePost.comments[0], false);
+    assert.equal("moderatedBy" in visiblePost.comments[0], false);
+});
+
+test("community bans block posting, commenting, reacting, and media uploads", async () => {
+    const bannedUser = { _id: "member-1", communityBannedAt: new Date() };
+    const actions = [
+        (response) => createPublicCommunityPost({ user: bannedUser, body: {} }, response),
+        (response) => addCommunityPostComment({ user: bannedUser, body: {} }, response),
+        (response) => setCommunityPostLike({ user: bannedUser, body: {} }, response),
+        (response) => createCommunityMediaUploadSignature({ user: bannedUser, body: {} }, response)
+    ];
+
+    for (const action of actions) {
+        const response = createResponse();
+        await action(response);
+        assert.equal(response.statusCode, 403);
+        assert.match(response.body.message, /banned from posting/i);
+    }
+});
+
+test("admin can ban and restore community access but cannot ban admins", async () => {
+    const member = {
+        _id: "member-1",
+        role: "client",
+        communityBannedAt: null,
+        communityBannedBy: "",
+        async save() { return this; }
+    };
+    replaceUserMethod("findById", async () => member);
+
+    const banResponse = createResponse();
+    await moderateCommunityMember({
+        params: { userId: "member-1" },
+        user: { _id: "admin-1" },
+        body: { banned: true }
+    }, banResponse);
+    assert.equal(banResponse.statusCode, 200);
+    assert.equal(banResponse.body.banned, true);
+    assert.equal(member.communityBannedBy, "admin-1");
+
+    const restoreResponse = createResponse();
+    await moderateCommunityMember({
+        params: { userId: "member-1" },
+        user: { _id: "admin-1" },
+        body: { banned: false }
+    }, restoreResponse);
+    assert.equal(restoreResponse.statusCode, 200);
+    assert.equal(restoreResponse.body.banned, false);
+    assert.equal(member.communityBannedAt, null);
+
+    member.role = "admin";
+    const adminResponse = createResponse();
+    await moderateCommunityMember({
+        params: { userId: "admin-2" },
+        user: { _id: "admin-1" },
+        body: { banned: true }
+    }, adminResponse);
+    assert.equal(adminResponse.statusCode, 403);
+    assert.equal(member.communityBannedAt, null);
+});
+
 test("community likes are idempotent and specific to the authenticated user", async () => {
     let updateFilter;
     let updatePayload;
@@ -296,7 +491,11 @@ test("community likes are idempotent and specific to the authenticated user", as
     }, response);
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(updateFilter, { id: "post-1", likedBy: { $ne: "member-3" } });
+    assert.deepEqual(updateFilter, {
+        id: "post-1",
+        isUnavailable: { $ne: true },
+        likedBy: { $ne: "member-3" }
+    });
     assert.deepEqual(updatePayload, {
         $addToSet: { likedBy: "member-3" },
         $inc: { likesCount: 1 }
@@ -328,7 +527,11 @@ test("community unlike removes only the current member's like", async () => {
     }, response);
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(updateFilter, { id: "post-1", likedBy: "member-2" });
+    assert.deepEqual(updateFilter, {
+        id: "post-1",
+        isUnavailable: { $ne: true },
+        likedBy: "member-2"
+    });
     assert.deepEqual(updatePayload, {
         $pull: { likedBy: "member-2" },
         $inc: { likesCount: -1 }

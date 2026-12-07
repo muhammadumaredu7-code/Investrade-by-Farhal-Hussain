@@ -521,12 +521,14 @@ const Community = () => {
                 </div>
 
                 {/* Content Text */}
-                <p className="text-xs sm:text-sm text-gray-200 leading-relaxed font-normal">
-                  {post.content}
+                <p className={`text-xs sm:text-sm leading-relaxed font-normal ${post.isUnavailable ? 'rounded-xl border border-amber-300/15 bg-amber-300/[0.04] px-4 py-3 text-amber-100' : 'text-gray-200'}`}>
+                  {post.isUnavailable
+                    ? 'This post is unavailable due to privacy and policy.'
+                    : post.content}
                 </p>
 
                 {/* Optional Chart Image */}
-                {post.mediaUrl && (
+                {!post.isUnavailable && post.mediaUrl && (
                   <div className="rounded-2xl overflow-hidden border border-[#a3e635]/20 shadow-lg max-h-96">
                     {post.mediaType === 'video' ? (
                       <video
@@ -549,7 +551,8 @@ const Community = () => {
                 )}
 
                 {/* Actions Bar (Like, Comment, Share) */}
-                <div className="pt-4 border-t border-[#a3e635]/15 flex items-center justify-between text-xs font-bold text-gray-300">
+                {!post.isUnavailable && (
+                  <div className="pt-4 border-t border-[#a3e635]/15 flex items-center justify-between text-xs font-bold text-gray-300">
                   <div className="flex items-center gap-4">
                     {/* Like Button */}
                     <button
@@ -601,10 +604,11 @@ const Community = () => {
                       </>
                     )}
                   </button>
-                </div>
+                  </div>
+                )}
 
                 {/* Expandable Comments Section */}
-                {openCommentBox[post.id] && (
+                {!post.isUnavailable && openCommentBox[post.id] && (
                   <div className="pt-4 space-y-4 border-t border-[#a3e635]/10 animate-in fade-in duration-300">
                     
                     {/* Add Comment Form */}
@@ -676,7 +680,11 @@ const Community = () => {
                                 {formatCommunityTime(comment.date, comment.time)}
                               </span>
                             </div>
-                            <p className="text-xs text-gray-300 leading-relaxed">{comment.text}</p>
+                            <p className={`text-xs leading-relaxed ${comment.isUnavailable ? 'text-amber-100' : 'text-gray-300'}`}>
+                              {comment.isUnavailable
+                                ? 'This comment is unavailable due to privacy and policy.'
+                                : comment.text}
+                            </p>
                           </div>
                         </div>
                       ))}

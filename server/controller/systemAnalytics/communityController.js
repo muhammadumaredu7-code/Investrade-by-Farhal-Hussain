@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import cloudinary from "../../config/cloudinary.js";
+import User from "../../model/User.js";
 import CommunityContent from "../../model/systemAnalytics/communityModal.js";
 import CommunityPost from "../../model/systemAnalytics/communityPostModal.js";
 
@@ -24,6 +25,8 @@ const AUTHOR_FIELDS = new Set(["name", "role", "avatar", "isVerified"]);
 const COMMENT_FIELDS = new Set(["id", "userName", "userAvatar", "time", "text"]);
 const MAX_PAGE_SIZE = 100;
 const MAX_COMMENTS_PER_POST = 1000;
+const POST_UNAVAILABLE_MESSAGE = "This post is unavailable due to privacy and policy.";
+const COMMENT_UNAVAILABLE_MESSAGE = "This comment is unavailable due to privacy and policy.";
 const COMMUNITY_CATEGORIES = new Set([
     "Technical Analysis",
     "PSX Discussion",
@@ -162,20 +165,90 @@ const getPagination = (query) => {
 const getPageDocument = () => CommunityContent.findById(SINGLETON_ID);
 const findPost = (postId) => CommunityPost.findOne({ id: postId });
 
-const serializePost = (post, userId = "") => {
+const serializePost = (
+    post,
+    userId = "",
+    includeModerationDetails = false,
+    bannedUserIds = new Set(),
+    adminUserIds = new Set()
+) => {
     const result = typeof post.toObject === "function" ? post.toObject() : { ...post };
+    if (result.author) result.author = { ...result.author };
     result.mediaUrl = result.mediaUrl || result.image || "";
     result.mediaType = result.mediaType || (result.mediaUrl ? "image" : "");
     const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
     result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
     result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
     delete result.likedBy;
+    if (includeModerationDetails) {
+        result.author.isCommunityBanned = bannedUserIds.has(String(result.author.userId || ""));
+        result.author.isAdmin = adminUserIds.has(String(result.author.userId || ""));
+    } else {
+        delete result.moderatedAt;
+        delete result.moderatedBy;
+        if (result.author) delete result.author.userId;
+        if (result.isUnavailable) {
+            result.author = { name: "Community Member", role: "", avatar: "", isVerified: false };
+            result.content = POST_UNAVAILABLE_MESSAGE;
+            result.image = "";
+            result.mediaUrl = "";
+            result.mediaType = "";
+            result.mediaPublicId = "";
+            result.likesCount = 0;
+            result.isLiked = false;
+            result.comments = [];
+            return result;
+        }
+    }
     result.comments = (result.comments || []).map((comment) => {
         const serializedComment = typeof comment.toObject === "function" ? comment.toObject() : { ...comment };
-        delete serializedComment.userId;
+        if (includeModerationDetails) {
+            serializedComment.isCommunityBanned = bannedUserIds.has(String(serializedComment.userId || ""));
+            serializedComment.isAdmin = adminUserIds.has(String(serializedComment.userId || ""));
+        } else {
+            delete serializedComment.userId;
+            delete serializedComment.moderatedAt;
+            delete serializedComment.moderatedBy;
+            if (serializedComment.isUnavailable) {
+                serializedComment.userName = "Community Member";
+                serializedComment.userAvatar = "";
+                serializedComment.text = COMMENT_UNAVAILABLE_MESSAGE;
+            }
+        }
         return serializedComment;
     });
     return result;
+};
+
+const serializePosts = async (posts, user) => {
+    const includeModerationDetails = user?.role === "admin";
+    if (!includeModerationDetails) {
+        return posts.map((post) => serializePost(post, user?._id));
+    }
+
+    const userIds = [...new Set(posts.flatMap((post) => [
+        post.author?.userId,
+        ...(post.comments || []).map((comment) => comment.userId)
+    ]).filter(Boolean).map(String))];
+    const bannedUserIds = new Set();
+    const adminUserIds = new Set();
+    if (userIds.length > 0) {
+        const users = await User.find({ _id: { $in: userIds } }).select("_id role communityBannedAt").lean();
+        for (const member of users) {
+            if (member.communityBannedAt) bannedUserIds.add(String(member._id));
+            if (member.role === "admin") adminUserIds.add(String(member._id));
+        }
+    }
+    return posts.map((post) => serializePost(post, user?._id, true, bannedUserIds, adminUserIds));
+};
+
+const rejectCommunityBan = (req, res) => {
+    if (!req.user?.communityBannedAt) return false;
+    res.status(403).json({
+        success: false,
+        message: "Your account is currently banned from posting, commenting, and reacting in the community."
+    });
+    return true;
 };
 
 const getCommunityAuthorName = (user) => (
@@ -214,6 +287,7 @@ const isValidUploadedCommunityMedia = ({ mediaType, mediaUrl, mediaPublicId }) =
 };
 
 export const createCommunityMediaUploadSignature = async (req, res) => {
+    if (rejectCommunityBan(req, res)) return;
     const { mediaType } = req.body || {};
     if (!["image", "video"].includes(mediaType)) {
         return res.status(400).json({ success: false, message: "Choose an image or video to upload." });
@@ -263,7 +337,7 @@ export const getCommunityContent = async (req, res) => {
             success: true,
             communityPage: {
                 ...communityPage,
-                initialPosts: initialPosts.map((post) => serializePost(post, req.user?._id))
+                initialPosts: await serializePosts(initialPosts, req.user)
             }
         });
     } catch (error) {
@@ -364,7 +438,7 @@ export const listCommunityPosts = async (req, res) => {
         ]);
         return res.status(200).json({
             success: true,
-            initialPosts: initialPosts.map((post) => serializePost(post, req.user?._id)),
+            initialPosts: await serializePosts(initialPosts, req.user),
             pagination: { page: pagination.page, limit: pagination.limit, total, pages: Math.ceil(total / pagination.limit) }
         });
     } catch (error) {
@@ -376,13 +450,15 @@ export const getCommunityPost = async (req, res) => {
     try {
         const post = await findPost(req.params.postId).lean();
         if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
-        return res.status(200).json({ success: true, post: serializePost(post, req.user?._id) });
+        const [serializedPost] = await serializePosts([post], req.user);
+        return res.status(200).json({ success: true, post: serializedPost });
     } catch (error) {
         return sendError(res, error, "Unable to load community post");
     }
 };
 
 export const createPublicCommunityPost = async (req, res) => {
+    if (rejectCommunityBan(req, res)) return;
     const allowedFields = new Set(["category", "content", "image", "mediaUrl", "mediaType", "mediaPublicId"]);
     const body = req.body;
     if (!isPlainObject(body)) {
@@ -431,6 +507,7 @@ export const createPublicCommunityPost = async (req, res) => {
         const post = await CommunityPost.create({
             id: randomUUID(),
             author: {
+                userId: String(req.user._id),
                 name: getCommunityAuthorName(req.user),
                 role: "Community Member",
                 avatar: req.user.image || "",
@@ -459,6 +536,7 @@ export const createPublicCommunityPost = async (req, res) => {
 };
 
 export const setCommunityPostLike = async (req, res) => {
+    if (rejectCommunityBan(req, res)) return;
     if (typeof req.body?.liked !== "boolean") {
         return res.status(400).json({ success: false, message: "Choose whether to like or unlike this post." });
     }
@@ -466,6 +544,7 @@ export const setCommunityPostLike = async (req, res) => {
     const shouldLike = req.body.liked;
     const filter = {
         id: req.params.postId,
+        isUnavailable: { $ne: true },
         likedBy: shouldLike ? { $ne: userId } : userId
     };
     const update = shouldLike
@@ -479,6 +558,9 @@ export const setCommunityPostLike = async (req, res) => {
         });
         if (!post) post = await findPost(req.params.postId);
         if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        if (post.isUnavailable) {
+            return res.status(410).json({ success: false, message: "This post is unavailable due to privacy and policy." });
+        }
         return res.status(200).json({
             success: true,
             post: serializePost(post, userId)
@@ -489,6 +571,7 @@ export const setCommunityPostLike = async (req, res) => {
 };
 
 export const addCommunityPostComment = async (req, res) => {
+    if (rejectCommunityBan(req, res)) return;
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!text) {
         return res.status(400).json({ success: false, message: "Write a comment before posting." });
@@ -500,6 +583,9 @@ export const addCommunityPostComment = async (req, res) => {
     try {
         const post = await findPost(req.params.postId);
         if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        if (post.isUnavailable) {
+            return res.status(410).json({ success: false, message: "This post is unavailable due to privacy and policy." });
+        }
         if (post.comments.length >= MAX_COMMENTS_PER_POST) {
             return res.status(409).json({ success: false, message: "This post has reached its comment limit." });
         }
@@ -613,5 +699,81 @@ export const deleteCommunityPost = async (req, res) => {
         return res.status(200).json({ success: true, message: "Community post deleted successfully.", post });
     } catch (error) {
         return sendError(res, error, "Unable to delete community post");
+    }
+};
+
+export const moderateCommunityPost = async (req, res) => {
+    if (typeof req.body?.unavailable !== "boolean") {
+        return res.status(400).json({ success: false, message: "Choose whether the post should be hidden or restored." });
+    }
+
+    try {
+        const post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+
+        post.isUnavailable = req.body.unavailable;
+        post.moderatedAt = req.body.unavailable ? new Date() : null;
+        post.moderatedBy = req.body.unavailable ? String(req.user._id) : "";
+        await post.save();
+        return res.status(200).json({
+            success: true,
+            message: req.body.unavailable ? "Post hidden from the community feed." : "Post restored to the community feed.",
+            unavailable: post.isUnavailable
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to moderate community post");
+    }
+};
+
+export const moderateCommunityComment = async (req, res) => {
+    if (typeof req.body?.unavailable !== "boolean") {
+        return res.status(400).json({ success: false, message: "Choose whether the comment should be hidden or restored." });
+    }
+
+    try {
+        const post = await findPost(req.params.postId);
+        if (!post) return res.status(404).json({ success: false, message: "Community post not found." });
+        const comment = post.comments.find(({ id }) => id === req.params.commentId);
+        if (!comment) return res.status(404).json({ success: false, message: "Community comment not found." });
+
+        comment.isUnavailable = req.body.unavailable;
+        comment.moderatedAt = req.body.unavailable ? new Date() : null;
+        comment.moderatedBy = req.body.unavailable ? String(req.user._id) : "";
+        await post.save();
+        return res.status(200).json({
+            success: true,
+            message: req.body.unavailable ? "Comment hidden from the community feed." : "Comment restored to the community feed.",
+            unavailable: comment.isUnavailable
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to moderate community comment");
+    }
+};
+
+export const moderateCommunityMember = async (req, res) => {
+    if (typeof req.body?.banned !== "boolean") {
+        return res.status(400).json({ success: false, message: "Choose whether the member should be banned or unbanned." });
+    }
+    if (String(req.params.userId) === String(req.user._id)) {
+        return res.status(400).json({ success: false, message: "Admins cannot ban their own account." });
+    }
+
+    try {
+        const member = await User.findById(req.params.userId);
+        if (!member) return res.status(404).json({ success: false, message: "Community member not found." });
+        if (member.role === "admin") {
+            return res.status(403).json({ success: false, message: "Admin accounts cannot be banned from the community." });
+        }
+
+        member.communityBannedAt = req.body.banned ? (member.communityBannedAt || new Date()) : null;
+        member.communityBannedBy = req.body.banned ? String(req.user._id) : "";
+        await member.save();
+        return res.status(200).json({
+            success: true,
+            message: req.body.banned ? "Member banned from community posting and interactions." : "Member can participate in the community again.",
+            banned: Boolean(member.communityBannedAt)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to update community member access");
     }
 };

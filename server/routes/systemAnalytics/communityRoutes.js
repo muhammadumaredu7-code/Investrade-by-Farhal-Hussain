@@ -11,6 +11,9 @@ import {
     getCommunityContent,
     getCommunityPost,
     listCommunityPosts,
+    moderateCommunityComment,
+    moderateCommunityMember,
+    moderateCommunityPost,
     replaceCommunityContent,
     setCommunityPostLike,
     updateCommunityContent,
@@ -64,6 +67,9 @@ router.put("/", replaceCommunityContent);
 router.patch("/", updateCommunityContent);
 router.delete("/", deleteCommunityContent);
 
+router.patch("/moderation/posts/:postId", moderateCommunityPost);
+router.patch("/moderation/posts/:postId/comments/:commentId", moderateCommunityComment);
+router.patch("/moderation/members/:userId", moderateCommunityMember);
 router.post("/collections/initialPosts", uploadCommunityImage, createCommunityPost);
 router.patch("/collections/initialPosts/:postId", uploadCommunityImage, updateCommunityPost);
 router.put("/collections/initialPosts/:postId", uploadCommunityImage, updateCommunityPost);

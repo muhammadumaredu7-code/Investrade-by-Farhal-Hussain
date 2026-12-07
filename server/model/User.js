@@ -92,6 +92,14 @@ const userSchema = new mongoose.Schema({
         type: String,
         enum: ['active', 'inactive', 'suspended', 'closed'],
         default: 'active'
+    },
+    communityBannedAt: {
+        type: Date,
+        default: null
+    },
+    communityBannedBy: {
+        type: String,
+        default: ''
     }
 }, {
     timestamps: true
