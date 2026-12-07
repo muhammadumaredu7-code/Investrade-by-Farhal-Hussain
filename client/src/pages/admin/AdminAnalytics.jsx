@@ -1279,13 +1279,8 @@ const AdminAnalytics = () => {
       activeSource.key === 'blogs'
         && [
           'author.avatar', 'author.name', 'author.role', 'isLiked', 'likesCount',
-        'mediaPublicId', 'publishDate', 'readTime', 'thumbnailPublicId'
+          'mediaPublicId', 'publishDate', 'readTime', 'thumbnailPublicId', 'thumbnailUrl'
         ].includes(path)
-      || (
-        activeSource.key === 'blogs'
-        && path === 'thumbnailUrl'
-        && recordDraft.mediaType !== 'video'
-      )
     ) && !(
       activeSource.key === 'footerData'
       && currentCollection === 'legalLinks'
@@ -1901,7 +1896,8 @@ const AdminAnalytics = () => {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {draftFields.map(({ path, value }) => (
-                <label key={path} className={`space-y-1.5 text-xs font-semibold text-gray-300 ${typeof value === 'string' && value.length > 90 ? 'sm:col-span-2' : ''}`}>
+                <div key={path} className={`space-y-2 ${typeof value === 'string' && value.length > 90 ? 'sm:col-span-2' : ''}`}>
+                <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
                     : path === '$value' ? 'Text' : readableLabel(path)}
@@ -1919,7 +1915,7 @@ const AdminAnalytics = () => {
                     className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
                   >
                     <option value="image">Image cover</option>
-                    <option value="video">YouTube/Vimeo embed</option>
+                    <option value="video">Video</option>
                   </select>
                 ) : path === 'mediaUrl' && activeSource.key === 'blogs' ? (
                   <BlogMediaFieldEditor
@@ -1930,16 +1926,6 @@ const AdminAnalytics = () => {
                     onChange={(media) => {
                       updateRecordField('mediaUrl', media.mediaUrl);
                       updateRecordField('mediaPublicId', media.mediaPublicId);
-                    }}
-                  />
-                ) : path === 'thumbnailUrl' && activeSource.key === 'blogs' ? (
-                  <BlogThumbnailFieldEditor
-                    value={String(value)}
-                    thumbnailPublicId={recordDraft.thumbnailPublicId || ''}
-                    onUploadingChange={setBlogMediaUploading}
-                    onChange={(thumbnail) => {
-                      updateRecordField('thumbnailUrl', thumbnail.thumbnailUrl);
-                      updateRecordField('thumbnailPublicId', thumbnail.thumbnailPublicId);
                     }}
                   />
                 ) : path === 'contactUrl' && activeSource.key === 'contactPage' && currentCollection === 'contactInfo' ? (
@@ -2042,6 +2028,21 @@ const AdminAnalytics = () => {
                     <textarea rows={String(value).length > 90 ? 5 : 2} value={value} onChange={(event) => updateRecordField(path, event.target.value)} className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40" />
                   )}
                 </label>
+                  {path === 'mediaType' && activeSource.key === 'blogs' && recordDraft.mediaType === 'video' && (
+                    <div className="space-y-1.5 text-xs font-semibold text-gray-300">
+                      <p>Optional video thumbnail</p>
+                      <BlogThumbnailFieldEditor
+                        value={recordDraft.thumbnailUrl || ''}
+                        thumbnailPublicId={recordDraft.thumbnailPublicId || ''}
+                        onUploadingChange={setBlogMediaUploading}
+                        onChange={(thumbnail) => {
+                          updateRecordField('thumbnailUrl', thumbnail.thumbnailUrl);
+                          updateRecordField('thumbnailPublicId', thumbnail.thumbnailPublicId);
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
             {activeSource.key === 'footerData' && currentCollection === 'legalLinks' && (
