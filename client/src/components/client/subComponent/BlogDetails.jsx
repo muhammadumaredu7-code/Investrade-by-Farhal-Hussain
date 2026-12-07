@@ -18,6 +18,7 @@ import {
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
 import { requestBlogApi } from '../../../utils/blogApi.js';
+import { isBlogVideoEmbedUrl } from '../../../utils/blogMedia.js';
 
 const BlogDetail = () => {
   const { id } = useParams();
@@ -227,15 +228,26 @@ const BlogDetail = () => {
             <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/30 to-[#84cc16]/20 blur-xl opacity-50 pointer-events-none"></div>
 
             {blog.mediaType === 'video' ? (
-              <div className="aspect-video w-full bg-black relative z-10">
-                <iframe
+              isBlogVideoEmbedUrl(blog.mediaUrl) ? (
+                <div className="aspect-video w-full bg-black relative z-10">
+                  <iframe
+                    src={blog.mediaUrl}
+                    title={blog.title}
+                    className="w-full h-full rounded-3xl border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  ></iframe>
+                </div>
+              ) : (
+                <video
                   src={blog.mediaUrl}
                   title={blog.title}
-                  className="w-full h-full rounded-3xl border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                ></iframe>
-              </div>
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="relative z-10 max-h-[75vh] w-full bg-black object-contain"
+                />
+              )
             ) : (
               <img
                 src={blog.mediaUrl}

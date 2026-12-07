@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 const MAX_IMAGE_DATA_LENGTH = 600_000;
 const MAX_COMMENTS_PER_BLOG = 1000;
 const IMAGE_DATA_URI_PATTERN = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/i;
+const BLOG_PUBLIC_ID_PATTERN = /^investrade\/blogs\/[a-f0-9-]{36}$/i;
 
 const safeImageSource = (value) => {
     if (!value) return true;
@@ -11,6 +12,26 @@ const safeImageSource = (value) => {
     if (IMAGE_DATA_URI_PATTERN.test(value)) return true;
     try {
         return new URL(value).protocol === "https:";
+    } catch {
+        return false;
+    }
+};
+
+const isCloudinaryBlogMedia = (value, mediaType, mediaPublicId) => {
+    if (!BLOG_PUBLIC_ID_PATTERN.test(mediaPublicId)) return false;
+    try {
+        const url = new URL(value);
+        const escapedPublicId = mediaPublicId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const allowedExtensions = mediaType === "image" ? "jpe?g|png|webp|gif" : "mp4|webm|mov";
+        const uploadedMediaPath = new RegExp(
+            `^/[^/]+/${mediaType}/upload/(?:v\\d+/)?${escapedPublicId}\\.(?:${allowedExtensions})$`,
+            "i"
+        );
+        return url.protocol === "https:"
+            && url.hostname === "res.cloudinary.com"
+            && !url.username
+            && !url.password
+            && uploadedMediaPath.test(url.pathname);
     } catch {
         return false;
     }
@@ -60,6 +81,7 @@ const blogSchema = new mongoose.Schema({
     readTime: { type: String, required: true, trim: true, maxlength: 80 },
     author: { type: authorSchema, required: true },
     mediaType: { type: String, required: true, enum: ["image", "video"] },
+    mediaPublicId: { type: String, trim: true, default: "", maxlength: 180 },
     mediaUrl: { type: String, required: true, trim: true, maxlength: MAX_IMAGE_DATA_LENGTH },
     shortDesc: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 },
     content: { type: String, required: true, trim: true, minlength: 1, maxlength: 100000 },
@@ -80,6 +102,9 @@ const blogSchema = new mongoose.Schema({
 });
 
 blogSchema.path("mediaUrl").validate(function validateMediaUrl(value) {
+    if (this.mediaPublicId) {
+        return isCloudinaryBlogMedia(value, this.mediaType, this.mediaPublicId);
+    }
     if (this.mediaType === "image") return safeImageSource(value);
     if (this.mediaType !== "video") return false;
     try {
@@ -91,7 +116,8 @@ blogSchema.path("mediaUrl").validate(function validateMediaUrl(value) {
         if (url.hostname === "www.youtube-nocookie.com" || url.hostname === "youtube-nocookie.com") {
             return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
         }
-        return url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname);
+        if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
+        return /\.(?:mp4|webm|mov)$/i.test(url.pathname);
     } catch {
         return false;
     }

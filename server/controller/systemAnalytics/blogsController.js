@@ -9,18 +9,12 @@ const ALLOWED_BLOG_FIELDS = new Set([
     "title",
     "category",
     "badge",
-    "publishDate",
-    "readTime",
-    "author",
     "mediaType",
     "mediaUrl",
+    "mediaPublicId",
     "shortDesc",
-    "content",
-    "likesCount",
-    "comments"
+    "content"
 ]);
-const ALLOWED_AUTHOR_FIELDS = new Set(["name", "role", "avatar"]);
-const ALLOWED_COMMENT_FIELDS = new Set(["id", "userName", "userAvatar", "date", "comment"]);
 const MAX_PAGE_SIZE = 100;
 const MAX_COMMENTS_PER_BLOG = 1000;
 
@@ -38,6 +32,12 @@ const makeSlug = (value) => value
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+
+const getBlogAuthor = (user) => ({
+    name: user.name?.trim() || user.username?.trim() || user.email?.trim() || "Investrade Admin",
+    role: user.role === "admin" ? "Admin" : "Investrade Author",
+    avatar: user.image || ""
+});
 
 const parseMultipartJson = (value, fieldName) => {
     if (typeof value !== "string") return { value };
@@ -83,12 +83,56 @@ const estimateReadTime = (content) => {
     return `${Math.max(1, Math.ceil(wordCount / 200))} min read`;
 };
 
-const formatPublishDate = () => new Intl.DateTimeFormat("en-US", {
+const formatPublishDate = (date = new Date()) => new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "2-digit",
     year: "numeric",
     timeZone: "UTC"
-}).format(new Date());
+}).format(date);
+
+const isAllowedVideoUrl = (value) => {
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "https:") return false;
+        if (
+            (url.hostname === "www.youtube.com" || url.hostname === "youtube.com")
+            && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)
+        ) return true;
+        if (
+            (url.hostname === "www.youtube-nocookie.com" || url.hostname === "youtube-nocookie.com")
+            && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)
+        ) return true;
+        if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
+        return /\.(?:mp4|webm|mov)$/i.test(url.pathname);
+    } catch {
+        return false;
+    }
+};
+
+const normalizeBlogVideoUrl = (value) => {
+    try {
+        const url = new URL(value);
+        if (url.protocol !== "https:") return value;
+        if (url.hostname === "youtu.be") {
+            const videoId = url.pathname.slice(1);
+            return /^[A-Za-z0-9_-]+$/.test(videoId) ? `https://www.youtube.com/embed/${videoId}` : value;
+        }
+        if (url.hostname === "www.youtube.com" || url.hostname === "youtube.com") {
+            const videoId = url.searchParams.get("v")
+                || url.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]+)$/)?.[1];
+            return videoId && /^[A-Za-z0-9_-]+$/.test(videoId)
+                ? `https://www.youtube.com/embed/${videoId}`
+                : value;
+        }
+        if (url.hostname === "vimeo.com" || url.hostname === "www.vimeo.com") {
+            const videoId = url.pathname.match(/^\/(\d+)\/?$/)?.[1];
+            return videoId ? `https://player.vimeo.com/video/${videoId}` : value;
+        }
+        return value;
+    } catch {
+        return value;
+    }
+};
 
 const sendError = (res, error, operation) => {
     if (error.name === "ValidationError" || error.name === "StrictModeError" || error.name === "CastError") {
@@ -115,34 +159,9 @@ const getBlogPayload = (req) => {
     if (!isPlainObject(payload)) return { error: "Request body must be a JSON object." };
     payload = { ...payload };
 
-    for (const field of ["author", "comments"]) {
-        if (payload[field] !== undefined && typeof payload[field] === "string") {
-            const parsed = parseMultipartJson(payload[field], field);
-            if (parsed.error) return parsed;
-            payload[field] = parsed.value;
-        }
-    }
-
     const unknownFields = Object.keys(payload).filter((key) => !ALLOWED_BLOG_FIELDS.has(key));
     if (unknownFields.length > 0) {
         return { error: `Unsupported blog field: ${unknownFields.join(", ")}.` };
-    }
-    if (payload.author !== undefined) {
-        if (!isPlainObject(payload.author)) return { error: "author must be a JSON object." };
-        const unknownAuthorFields = Object.keys(payload.author).filter((key) => !ALLOWED_AUTHOR_FIELDS.has(key));
-        if (unknownAuthorFields.length > 0) {
-            return { error: `Unsupported author field: ${unknownAuthorFields.join(", ")}.` };
-        }
-    }
-    if (payload.comments !== undefined) {
-        if (!Array.isArray(payload.comments)) return { error: "comments must be an array." };
-        for (const [index, comment] of payload.comments.entries()) {
-            if (!isPlainObject(comment)) return { error: `comments[${index}] must be a JSON object.` };
-            const unknownCommentFields = Object.keys(comment).filter((key) => !ALLOWED_COMMENT_FIELDS.has(key));
-            if (unknownCommentFields.length > 0) {
-                return { error: `Unsupported comments[${index}] field: ${unknownCommentFields.join(", ")}.` };
-            }
-        }
     }
     return { payload: { ...payload } };
 };
@@ -164,6 +183,7 @@ const findBlog = (blogId) => Blog.findOne({
 
 const serializeBlog = (blog, userId = "") => {
     const result = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
+    if (result.createdAt) result.publishDate = formatPublishDate(new Date(result.createdAt));
     const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
     result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
     result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
@@ -318,9 +338,42 @@ export const addBlogComment = async (req, res) => {
     }
 };
 
+export const createBlogMediaUploadSignature = async (_req, res) => {
+    const config = cloudinary.config();
+    if (!config.cloud_name || !config.api_key || !config.api_secret) {
+        return res.status(503).json({ success: false, message: "Blog media uploads are not configured on the server." });
+    }
+
+    try {
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = BLOG_MEDIA_FOLDER;
+        const publicId = randomUUID();
+        const signature = cloudinary.utils.api_sign_request(
+            { folder, public_id: publicId, timestamp },
+            config.api_secret
+        );
+        if (!signature) throw new Error("Cloudinary did not sign the blog media upload.");
+
+        return res.status(200).json({
+            success: true,
+            upload: {
+                cloudName: config.cloud_name,
+                apiKey: config.api_key,
+                timestamp,
+                folder,
+                publicId,
+                signature
+            }
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to prepare blog media upload");
+    }
+};
+
 export const createBlog = async (req, res) => {
     const { payload, error } = getBlogPayload(req);
     if (error) return res.status(400).json({ success: false, message: error });
+    if (payload.mediaType === "video") payload.mediaUrl = normalizeBlogVideoUrl(payload.mediaUrl);
     if (req.file && payload.mediaType !== undefined && payload.mediaType !== "image") {
         return res.status(400).json({ success: false, message: "Uploaded blog media requires mediaType to be image." });
     }
@@ -329,6 +382,15 @@ export const createBlog = async (req, res) => {
     }
     if (typeof payload.title !== "string" || !payload.title.trim()) {
         return res.status(400).json({ success: false, message: "A blog title must be a non-empty string." });
+    }
+    if (typeof payload.content !== "string" || !payload.content.trim()) {
+        return res.status(400).json({ success: false, message: "Blog article content must be a non-empty string." });
+    }
+    if (payload.mediaType === "video" && !isAllowedVideoUrl(payload.mediaUrl)) {
+        return res.status(400).json({
+            success: false,
+            message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
+        });
     }
     if (payload.slug !== undefined && typeof payload.slug !== "string") {
         return res.status(400).json({ success: false, message: "slug must be a string." });
@@ -341,21 +403,18 @@ export const createBlog = async (req, res) => {
     if (!slug) {
         return res.status(400).json({ success: false, message: "The title or provided slug must contain letters or numbers." });
     }
+    const createdAt = new Date();
     const blogPayload = {
         ...payload,
         ...(req.file ? { mediaType: "image" } : {}),
         id: payload.id?.trim() || randomUUID(),
         slug,
-        publishDate: typeof payload.publishDate === "string" && payload.publishDate.trim()
-            ? payload.publishDate.trim()
-            : formatPublishDate(),
-        readTime: typeof payload.readTime === "string" && payload.readTime.trim()
-            ? payload.readTime.trim()
-            : typeof payload.content === "string"
-                ? estimateReadTime(payload.content)
-                : "1 min read",
-        likesCount: Number.isFinite(payload.likesCount) ? payload.likesCount : 0,
-        comments: Array.isArray(payload.comments) ? payload.comments : [],
+        author: getBlogAuthor(req.user),
+        createdAt,
+        publishDate: formatPublishDate(createdAt),
+        readTime: estimateReadTime(payload.content),
+        likesCount: 0,
+        comments: [],
         likedBy: []
     };
 
@@ -363,6 +422,7 @@ export const createBlog = async (req, res) => {
         if (req.file) {
             const uploadedImage = await uploadBlogImage(req.file.buffer);
             blogPayload.mediaUrl = uploadedImage.secure_url;
+            blogPayload.mediaPublicId = uploadedImage.public_id;
         }
         const blog = await Blog.create(blogPayload);
         return res.status(201).json({ success: true, message: "Blog post created successfully.", blog });
@@ -386,6 +446,9 @@ export const updateBlog = async (req, res) => {
     if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim())) {
         return res.status(400).json({ success: false, message: "Blog title cannot be empty." });
     }
+    if (payload.content !== undefined && (typeof payload.content !== "string" || !payload.content.trim())) {
+        return res.status(400).json({ success: false, message: "Blog article content cannot be empty." });
+    }
     if (payload.id !== undefined) {
         return res.status(400).json({ success: false, message: "Blog IDs cannot be changed." });
     }
@@ -398,22 +461,25 @@ export const updateBlog = async (req, res) => {
         if (!blog) return res.status(404).json({ success: false, message: "Blog post not found." });
 
         const nextPayload = { ...payload };
+        if (nextPayload.mediaType === "video" && nextPayload.mediaUrl !== undefined) {
+            nextPayload.mediaUrl = normalizeBlogVideoUrl(nextPayload.mediaUrl);
+        }
+        if (nextPayload.mediaType === "video" && nextPayload.mediaUrl !== undefined && !isAllowedVideoUrl(nextPayload.mediaUrl)) {
+            return res.status(400).json({
+                success: false,
+                message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
+            });
+        }
         if (payload.title !== undefined || payload.slug !== undefined) {
             nextPayload.slug = makeSlug(payload.slug?.trim() || payload.title || blog.title);
-        }
-        if (payload.author !== undefined) {
-            nextPayload.author = { ...blog.author.toObject(), ...payload.author };
         }
         if (req.file) {
             const uploadedImage = await uploadBlogImage(req.file.buffer);
             nextPayload.mediaType = "image";
             nextPayload.mediaUrl = uploadedImage.secure_url;
+            nextPayload.mediaPublicId = uploadedImage.public_id;
         }
-        if (
-            payload.content !== undefined
-            && payload.readTime === undefined
-            && blog.readTime === estimateReadTime(blog.content)
-        ) {
+        if (payload.content !== undefined) {
             nextPayload.readTime = estimateReadTime(payload.content);
         }
 

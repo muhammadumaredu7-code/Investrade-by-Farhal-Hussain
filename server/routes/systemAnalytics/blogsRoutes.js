@@ -4,6 +4,7 @@ import {
     createBlog,
     deleteBlog,
     addBlogComment,
+    createBlogMediaUploadSignature,
     getBlogById,
     listBlogs,
     setBlogLike,
@@ -48,6 +49,7 @@ router.post("/:blogId/comments", addBlogComment);
 
 router.use(adminAuth);
 
+router.post("/media-signature", createBlogMediaUploadSignature);
 router.post("/", uploadBlogMedia, createBlog);
 router.patch("/:blogId", uploadBlogMedia, updateBlog);
 router.put("/:blogId", uploadBlogMedia, updateBlog);

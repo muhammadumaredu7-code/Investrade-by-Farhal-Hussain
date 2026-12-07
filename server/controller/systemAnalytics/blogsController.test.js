@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import cloudinary from "../../config/cloudinary.js";
 import Blog from "../../model/systemAnalytics/blogsModal.js";
 import {
     addBlogComment,
+    createBlogMediaUploadSignature,
     createBlog,
     listBlogs,
-    setBlogLike
+    setBlogLike,
+    updateBlog
 } from "./blogsController.js";
 
 const originalMethods = new Map();
@@ -42,15 +45,29 @@ const mockBlog = (overrides = {}) => ({
     id: "blog-1",
     slug: "market-outlook",
     title: "Market outlook",
+    category: "Investing",
+    mediaType: "image",
+    mediaUrl: "https://example.com/cover.jpg",
+    mediaPublicId: "",
+    publishDate: "Jan 01, 2025",
+    readTime: "1 min read",
+    author: { name: "Original Author", role: "Admin", avatar: "" },
+    content: "Original article.",
+    createdAt: new Date("2025-01-01T00:00:00.000Z"),
     likesCount: 3,
     likedBy: ["member-2"],
     comments: [],
     async save() { return this; },
+    set(value) { Object.assign(this, value); },
     toObject() {
         return {
             id: this.id,
             slug: this.slug,
             title: this.title,
+            createdAt: this.createdAt,
+            publishDate: this.publishDate,
+            readTime: this.readTime,
+            author: this.author,
             likesCount: this.likesCount,
             likedBy: this.likedBy,
             comments: this.comments.map((comment) => ({ ...comment }))
@@ -81,6 +98,7 @@ test("blog listing returns public fields and member-specific like state", async 
     assert.equal(response.statusCode, 200);
     assert.equal(blog.isLiked, true);
     assert.equal(blog.likesCount, 3);
+    assert.equal(blog.publishDate, "Jan 01, 2025");
     assert.equal("likedBy" in blog, false);
 });
 
@@ -137,7 +155,7 @@ test("blog comments are saved with the authenticated account and sanitized in re
     assert.equal("userId" in response.body.blog.comments[0], false);
 });
 
-test("admin blog creation derives slug, date, and read time for blank optional editor fields", async () => {
+test("admin blog creation derives timestamp, reading time, and author from the signed-in admin", async () => {
     let createdPayload;
     replaceMethod("create", async (payload) => {
         createdPayload = payload;
@@ -152,21 +170,146 @@ test("admin blog creation derives slug, date, and read time for blank optional e
                 slug: "",
                 category: "Investing",
                 badge: "",
-                publishDate: "",
-                readTime: "",
-                author: { name: "Analyst", role: "", avatar: "" },
                 mediaType: "image",
                 mediaUrl: "https://example.com/cover.jpg",
                 shortDesc: "A practical investing guide.",
                 content: "Set clear goals and diversify investments."
             })
+        },
+        user: {
+            _id: "admin-1",
+            name: "Portfolio Analyst",
+            username: "portfolio-analyst",
+            role: "admin",
+            image: "https://example.com/admin.png"
         }
     }, response);
 
     assert.equal(response.statusCode, 201);
     assert.equal(createdPayload.slug, "long-term-portfolio-planning");
-    assert.ok(createdPayload.publishDate);
+    assert.match(createdPayload.publishDate, /^[A-Z][a-z]{2} \d{2}, \d{4}$/);
+    assert.ok(createdPayload.createdAt instanceof Date);
     assert.equal(createdPayload.readTime, "1 min read");
+    assert.deepEqual(createdPayload.author, {
+        name: "Portfolio Analyst",
+        role: "Admin",
+        avatar: "https://example.com/admin.png"
+    });
     assert.deepEqual(createdPayload.likedBy, []);
+});
+
+test("blog update recalculates read time and preserves its automatic author and publish date", async () => {
+    const blog = mockBlog();
+    const publishDate = blog.publishDate;
+    const author = blog.author;
+    replaceMethod("findOne", () => blog);
+
+    const response = createResponse();
+    await updateBlog({
+        params: { blogId: blog.id },
+        body: { content: Array(401).fill("market").join(" ") }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(blog.readTime, "3 min read");
+    assert.equal(blog.publishDate, publishDate);
+    assert.equal(blog.author, author);
+});
+
+test("blog creation normalizes standard video links for embedding", async () => {
+    let createdPayload;
+    replaceMethod("create", async (payload) => {
+        createdPayload = payload;
+        return payload;
+    });
+
+    const response = createResponse();
+    await createBlog({
+        body: {
+            title: "Video analysis",
+            category: "Investing",
+            mediaType: "video",
+            mediaUrl: "https://youtu.be/AbC_123",
+            shortDesc: "A video market update.",
+            content: "A concise market update."
+        },
+        user: { _id: "admin-1", name: "Video Author", role: "admin" }
+    }, response);
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(createdPayload.mediaUrl, "https://www.youtube.com/embed/AbC_123");
+});
+
+test("blog author, publish date, and reading time cannot be supplied by an editor", async () => {
+    const response = createResponse();
+    await createBlog({
+        body: {
+            title: "Untrusted post",
+            category: "Investing",
+            mediaType: "image",
+            mediaUrl: "https://example.com/cover.jpg",
+            shortDesc: "A summary.",
+            content: "A short article.",
+            author: { name: "Forged Author", role: "Admin", avatar: "" }
+        },
+        user: { _id: "admin-1", name: "Real Author", role: "admin" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body.message, /Unsupported blog field: author/);
+});
+
+test("blog media upload signatures are restricted to the blog folder", async () => {
+    const originalConfig = cloudinary.config;
+    const originalSign = cloudinary.utils.api_sign_request;
+    cloudinary.config = () => ({
+        cloud_name: "test-cloud",
+        api_key: "test-key",
+        api_secret: "test-secret"
+    });
+    cloudinary.utils.api_sign_request = (parameters, secret) => {
+        assert.equal(secret, "test-secret");
+        assert.equal(parameters.folder, "investrade/blogs");
+        assert.ok(parameters.public_id);
+        assert.ok(parameters.timestamp);
+        return "signed-upload";
+    };
+
+    try {
+        const response = createResponse();
+        await createBlogMediaUploadSignature({}, response);
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.body.upload.folder, "investrade/blogs");
+        assert.match(response.body.upload.publicId, /^[a-f0-9-]{36}$/i);
+        assert.equal(response.body.upload.signature, "signed-upload");
+    } finally {
+        cloudinary.config = originalConfig;
+        cloudinary.utils.api_sign_request = originalSign;
+    }
+});
+
+test("blog schema accepts signed Cloudinary video uploads only when the URL matches the stored media ID", async () => {
+    const mediaId = "123e4567-e89b-12d3-a456-426614174000";
+    const validVideo = new Blog({
+        id: "blog-video",
+        slug: "blog-video",
+        title: "Uploaded video",
+        category: "Investing",
+        publishDate: "Jan 01, 2025",
+        readTime: "1 min read",
+        author: { name: "Admin", role: "Admin" },
+        mediaType: "video",
+        mediaPublicId: `investrade/blogs/${mediaId}`,
+        mediaUrl: `https://res.cloudinary.com/test-cloud/video/upload/v123/investrade/blogs/${mediaId}.mp4`,
+        shortDesc: "Video summary.",
+        content: "Video article."
+    });
+    await assert.doesNotReject(validVideo.validate());
+
+    const mismatchedVideo = new Blog({
+        ...validVideo.toObject(),
+        mediaUrl: "https://res.cloudinary.com/test-cloud/video/upload/v123/investrade/blogs/another-id.mp4"
+    });
+    await assert.rejects(mismatchedVideo.validate(), (error) => Boolean(error.errors.mediaUrl));
 });
 

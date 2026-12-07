@@ -10,6 +10,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { isBlogVideoEmbedUrl } from '../../utils/blogMedia.js';
 
 const MainBlog = () => {
   const { siteContent, blogsLoading, blogsError, refreshBlogs } = useAppContext();
@@ -143,12 +144,23 @@ const MainBlog = () => {
                   {/* Image & Category Tag */}
                   <div className="h-48 w-full overflow-hidden relative">
                     {item.mediaType === 'video' ? (
-                      <iframe
-                        src={item.mediaUrl}
-                        title={`${item.title} video`}
-                        className="h-full w-full border-0 pointer-events-none"
-                        allow="fullscreen"
-                      />
+                      isBlogVideoEmbedUrl(item.mediaUrl) ? (
+                        <iframe
+                          src={item.mediaUrl}
+                          title={`${item.title} video`}
+                          className="h-full w-full border-0 pointer-events-none"
+                          allow="fullscreen"
+                        />
+                      ) : (
+                        <video
+                          src={item.mediaUrl}
+                          title={`${item.title} video`}
+                          className="h-full w-full bg-black object-cover pointer-events-none"
+                          muted
+                          playsInline
+                          preload="metadata"
+                        />
+                      )
                     ) : (
                       <img
                         src={item.mediaUrl}
