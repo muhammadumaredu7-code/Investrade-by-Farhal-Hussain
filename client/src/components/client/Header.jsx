@@ -215,7 +215,7 @@ const Header = () => {
         }`}>
           
           {/* 1. LOGO SECTION */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
               to="/home"
               aria-label="Investrade home"
@@ -247,7 +247,7 @@ const Header = () => {
           </div>
 
             {/* 2. DESKTOP NAVIGATION LINKS */}
-            <div className="hidden min-w-0 items-center justify-center gap-0 min-[1200px]:flex">
+            <div className="col-start-2 row-start-1 hidden min-w-0 items-center justify-center gap-0 min-[1200px]:flex">
               {navigation.map((nav, idx) => (
                 <div
                   key={idx}
@@ -366,7 +366,7 @@ const Header = () => {
             </div>
 
           {/* 3. RIGHT CONTROLS & CTA */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div className="col-start-3 row-start-1 flex shrink-0 items-center justify-self-end gap-2 sm:gap-2.5">
             {/* Command Search Trigger Button */}
             <button
               type="button"
