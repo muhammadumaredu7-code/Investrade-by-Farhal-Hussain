@@ -17,12 +17,6 @@ export default defineConfig({
         target: 'http://localhost:5000',
         changeOrigin: true
       },
-      '/api/tradingview-scanner': {
-        target: 'https://scanner.tradingview.com',
-        changeOrigin: true,
-        secure: true,
-        rewrite: (path) => path.replace('/api/tradingview-scanner', '')
-      }
     }
   }
 })

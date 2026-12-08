@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '../config/api.js';
+
 const DEFAULT_CACHE_MS = 15_000;
 const cache = new Map();
 const inFlight = new Map();
@@ -26,8 +28,9 @@ export const scanTradingView = async (market, body, options = {}) => {
     options.signal?.addEventListener('abort', abortListener, { once: true });
 
     try {
-      const response = await fetch(`/api/tradingview-scanner/${market}/scan`, {
+      const response = await fetch(`${API_BASE_URL}/api/tradingview-scanner/${encodeURIComponent(market)}/scan`, {
         method: 'POST',
+        credentials: 'include',
         signal: timeoutController.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)

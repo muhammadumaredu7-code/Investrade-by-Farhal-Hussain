@@ -19,6 +19,7 @@ import contactRoutes from "./routes/systemAnalytics/contactRoutes.js";
 import footerRoutes from "./routes/systemAnalytics/footerRoutes.js";
 import communityRoutes from "./routes/systemAnalytics/communityRoutes.js";
 import accountsOpenRoutes from "./routes/systemAnalytics/accountsOpenRoutes.js";
+import tradingViewScannerRoutes from "./routes/tradingViewScannerRoutes.js";
 
 
 const app = express()
@@ -61,6 +62,7 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/course-enrollments', courseEnrollmentRoutes);
 app.use('/api/accounts', accountRoutes);
 app.use('/api/account-management', accountManagmentRoutes);
+app.use('/api/tradingview-scanner', tradingViewScannerRoutes);
 app.use('/api/system-analytics/about', aboutRoutes);
 app.use('/api/system-analytics/blogs', blogsRoutes);
 app.use('/api/system-analytics/contact', contactRoutes);

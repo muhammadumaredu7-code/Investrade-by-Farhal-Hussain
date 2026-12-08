@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/authContext.js';
 import toast from 'react-hot-toast';
 import {
@@ -16,6 +16,7 @@ import {
 
 import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
+import { buildSiteSearchIndex, searchSiteIndex } from '../../utils/siteSearch.js';
 
 const getUserInitials = (user) => {
   const nameParts = (user?.name || user?.email || 'Investrade User')
@@ -98,23 +99,71 @@ const ProfileAvatar = ({ user, onImageError, className }) => (
 
 const Header = () => {
   const { user, isLoading, signOut } = useAuth();
-  const { siteContent } = useAppContext();
+  const {
+    siteContent,
+    products,
+    productsLoading,
+    academyCourses,
+    academyCoursesLoading,
+    vipMarkets,
+    vipMarketsLoading,
+    blogsLoading
+  } = useAppContext();
+  const navigate = useNavigate();
   const headerData = siteContent.headerData || {};
-  const configuredNavigation = (siteContent.navigation || []).filter((item) => (
+  const navigation = useMemo(() => withAboutNavigation((siteContent.navigation || []).filter((item) => (
     item.href !== '/dashboard/products'
     && item.name?.trim().toLowerCase() !== 'my products'
-  ));
-  const navigation = withAboutNavigation(configuredNavigation);
+  ))), [siteContent.navigation]);
   const logoSource = headerData.logoUrl || logo;
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const [failedLogoSource, setFailedLogoSource] = useState('');
   const [failedProfileImage, setFailedProfileImage] = useState('');
+  const searchIndex = useMemo(() => buildSiteSearchIndex({
+    navigation,
+    siteContent,
+    products,
+    academyCourses,
+    vipMarkets
+  }), [navigation, siteContent, products, academyCourses, vipMarkets]);
+  const searchResults = useMemo(
+    () => searchSiteIndex(searchIndex, searchQuery),
+    [searchIndex, searchQuery]
+  );
+  const quickSearchItems = useMemo(() => searchIndex.filter((item) => (
+    item.type === 'Page'
+    && ['/products', '/academy', '/blogs', '/market-watch', '/community', '/vip-groups'].includes(item.path)
+  )), [searchIndex]);
+  const displayedSearchItems = searchQuery.trim() ? searchResults : quickSearchItems;
+  const searchSourcesLoading = productsLoading || academyCoursesLoading || vipMarketsLoading || blogsLoading;
   const logoError = failedLogoSource === logoSource;
   const profileImageFailed = failedProfileImage === user?.image;
+
+  const handleSearchSelection = (item) => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setActiveSearchIndex(0);
+    setMobileMenuOpen(false);
+    navigate(item.path);
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (event.key === 'ArrowDown' && displayedSearchItems.length) {
+      event.preventDefault();
+      setActiveSearchIndex((current) => Math.min(current + 1, displayedSearchItems.length - 1));
+    } else if (event.key === 'ArrowUp' && displayedSearchItems.length) {
+      event.preventDefault();
+      setActiveSearchIndex((current) => Math.max(current - 1, 0));
+    } else if (event.key === 'Enter' && displayedSearchItems[activeSearchIndex]) {
+      event.preventDefault();
+      handleSearchSelection(displayedSearchItems[activeSearchIndex]);
+    }
+  };
 
   const handleProfileImageError = () => {
     if (user?.image) setFailedProfileImage(user.image);
@@ -161,7 +210,7 @@ const Header = () => {
       <nav
         className="mx-auto w-full max-w-[1480px] px-3 pt-3 sm:px-5 lg:px-7"
       >
-        <div className={`relative mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3 rounded-full border border-white/10 px-4 py-2 shadow-xl backdrop-blur-xl transition-all duration-300 sm:px-6 ${
+        <div className={`relative mx-auto grid min-h-14 max-w-[1440px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-full border border-white/10 px-4 py-2 shadow-xl backdrop-blur-xl transition-all duration-300 sm:px-6 ${
           scrolled ? 'bg-black/95 shadow-black/40' : 'bg-black/95 shadow-black/30'
         }`}>
           
@@ -173,7 +222,7 @@ const Header = () => {
                 setMobileMenuOpen(false);
                 setActiveDropdown(null);
               }}
-              className="flex items-center gap-3 group relative"
+              className="relative flex shrink-0 items-center gap-3 group"
             >
               {/* Green Theme Glow effect */}
               <div className="absolute -inset-2 bg-gradient-to-r from-emerald-600/30 to-green-500/10 rounded-full blur-md opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
@@ -196,7 +245,7 @@ const Header = () => {
           </Link>
 
             {/* 2. DESKTOP NAVIGATION LINKS */}
-            <div className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0 min-[1200px]:flex">
+            <div className="hidden min-w-0 items-center justify-center gap-0 min-[1200px]:flex">
               {navigation.map((nav, idx) => (
                 <div
                   key={idx}
@@ -315,15 +364,16 @@ const Header = () => {
             </div>
 
           {/* 3. RIGHT CONTROLS & CTA */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             {/* Command Search Trigger Button */}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search market"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-gray-200 transition-all hover:border-white/30 hover:bg-white/10 hover:text-white sm:flex"
+              className="hidden h-9 shrink-0 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 text-gray-200 transition-all hover:border-white/30 hover:bg-white/10 hover:text-white sm:flex"
             >
               <Search className="h-4 w-4" />
+              <span className="text-xs font-medium">Search</span>
             </button>
 
             {/* Language Selector */}
@@ -561,50 +611,128 @@ const Header = () => {
 
       {/* ---------------- COMMAND SEARCH MODAL OVERLAY ---------------- */}
       {searchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/80 px-4 pb-8 pt-20 backdrop-blur-md animate-in fade-in duration-200 sm:pt-24"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSearchOpen(false);
+          }}
+        >
           <div
-            className="w-full max-w-xl bg-[#06110a] border border-emerald-800/50 rounded-2xl shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Search Investrade"
+            className="flex max-h-[calc(100vh-7rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#050806] shadow-2xl shadow-black/60"
           >
             {/* Input Bar */}
-            <div className="flex items-center px-4 py-3 border-b border-emerald-900/40">
-              <Search className="w-5 h-5 text-sky-400 mr-3" />
+            <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4 sm:px-5">
+              <Search className="h-5 w-5 shrink-0 text-[#a3e635]" aria-hidden="true" />
               <input
                 type="text"
                 autoFocus
-                placeholder="Search coins, indices, features..."
+                aria-label="Search pages, products, courses, and blogs"
+                aria-autocomplete="list"
+                aria-controls="site-search-results"
+                aria-activedescendant={displayedSearchItems[activeSearchIndex]
+                  ? `site-search-result-${activeSearchIndex}`
+                  : undefined}
+                placeholder="Search pages, products, courses, articles..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent text-white placeholder-gray-500 text-sm focus:outline-none"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setActiveSearchIndex(0);
+                }}
+                onKeyDown={handleSearchKeyDown}
+                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
               />
               <button
+                type="button"
+                aria-label="Close search"
                 onClick={() => setSearchOpen(false)}
-                className="p-1 text-gray-400 hover:text-white rounded-lg"
+                className="shrink-0 rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Quick Suggestions / Results */}
-            <div className="p-4 space-y-3">
-              <div className="text-[11px] font-semibold text-emerald-500/80 uppercase tracking-wider">
-                Popular Searches
+            <div className="flex items-center justify-between px-4 pb-2 pt-4 sm:px-5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                {searchQuery.trim() ? 'Search results' : 'Quick access'}
               </div>
-              <div className="flex flex-wrap gap-2">
-                {['Bitcoin Spot', 'Ethereum Futures', 'NVDA Stock', 'Gold Spot', '100x Leverage'].map((tag, i) => (
+              {searchQuery.trim() && searchResults.length > 0 && (
+                <span className="text-[11px] text-gray-500">
+                  {searchResults.length} {searchResults.length === 1 ? 'result' : 'results'}
+                </span>
+              )}
+            </div>
+
+            {displayedSearchItems.length > 0 ? (
+              <div
+                id="site-search-results"
+                role="listbox"
+                aria-label={searchQuery.trim() ? 'Search results' : 'Quick access links'}
+                className="max-h-[60vh] space-y-1 overflow-y-auto px-2 pb-3 sm:px-3"
+              >
+                {displayedSearchItems.map((item, index) => (
                   <button
-                    key={i}
-                    onClick={() => setSearchQuery(tag)}
-                    className="px-3 py-1.5 rounded-lg bg-[#a3e635]/40 border border-emerald-900/40 hover:border-[#a3e635] hover:text-[#a3e635] hover:-translate-y-0.5 text-xs text-gray-300 transition-all"
+                    key={item.id}
+                    id={`site-search-result-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={activeSearchIndex === index}
+                    onMouseEnter={() => setActiveSearchIndex(index)}
+                    onClick={() => handleSearchSelection(item)}
+                    className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors sm:px-4 ${
+                      activeSearchIndex === index
+                        ? 'bg-white/[0.08]'
+                        : 'hover:bg-white/[0.05]'
+                    }`}
                   >
-                    {tag}
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/40 text-gray-300 group-hover:border-[#a3e635]/30 group-hover:text-[#a3e635]">
+                      <Search className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-gray-100">{item.title}</span>
+                        <span className="rounded-full border border-white/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-400">
+                          {item.type}
+                        </span>
+                      </span>
+                      {item.description && (
+                        <span className="mt-1 block line-clamp-2 text-xs leading-relaxed text-gray-400">
+                          {item.description}
+                        </span>
+                      )}
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-gray-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#a3e635]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="bg-[#030805] px-4 py-2.5 border-t border-emerald-950 text-[11px] text-gray-500 flex justify-between items-center">
-              <span>Press ESC to close</span>
-              <span className="text-emerald-500/80">Investrade Market Engine</span>
+            ) : (
+              <div className="px-5 pb-8 pt-4 text-sm text-gray-400">
+                <p className="font-medium text-gray-200">
+                  {searchSourcesLoading
+                    ? 'Loading available site content...'
+                    : `No results found for "${searchQuery.trim()}".`}
+                </p>
+                <p className="mt-1 text-xs text-gray-500">
+                  {searchSourcesLoading
+                    ? 'Products, courses, and articles will appear as they load.'
+                    : 'Try another title, category, or keyword.'}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between border-t border-white/10 bg-black/40 px-4 py-3 text-[10px] text-gray-500 sm:px-5">
+              <span>
+                {searchQuery.trim()
+                  ? `${searchResults.length} matching ${searchResults.length === 1 ? 'item' : 'items'}`
+                  : 'Search Investrade'}
+              </span>
+              <span className="hidden items-center gap-3 sm:flex">
+                <span><kbd className="rounded border border-white/10 px-1 py-0.5 text-gray-300">↑</kbd> <kbd className="rounded border border-white/10 px-1 py-0.5 text-gray-300">↓</kbd> navigate</span>
+                <span><kbd className="rounded border border-white/10 px-1 py-0.5 text-gray-300">Enter</kbd> open</span>
+                <span><kbd className="rounded border border-white/10 px-1 py-0.5 text-gray-300">Esc</kbd> close</span>
+              </span>
             </div>
           </div>
         </div>
