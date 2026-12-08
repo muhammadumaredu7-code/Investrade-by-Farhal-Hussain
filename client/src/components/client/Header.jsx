@@ -216,18 +216,6 @@ const Header = () => {
           
           {/* 1. LOGO SECTION */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((isOpen) => !isOpen)}
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              aria-expanded={mobileMenuOpen}
-              aria-controls="mobile-navigation"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-100 transition-colors hover:bg-white/10 hover:text-[#a3e635] min-[1200px]:hidden"
-            >
-              {mobileMenuOpen
-                ? <X className="h-5 w-5 text-[#a3e635]" />
-                : <Menu className="h-5 w-5" />}
-            </button>
             <Link
               to="/home"
               aria-label="Investrade home"
@@ -462,6 +450,19 @@ const Header = () => {
               )
             )}
 
+            {/* Mobile Hamburger Menu Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((isOpen) => !isOpen)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-100 transition-colors hover:bg-white/10 hover:text-[#a3e635] min-[1200px]:hidden"
+            >
+              {mobileMenuOpen
+                ? <X className="h-5 w-5 text-[#a3e635]" />
+                : <Menu className="h-5 w-5" />}
+            </button>
           </div>
         </div>
       </nav>
