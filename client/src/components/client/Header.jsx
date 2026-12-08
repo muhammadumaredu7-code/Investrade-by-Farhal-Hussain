@@ -155,21 +155,18 @@ const Header = () => {
   }, []);
 
   return (
-    <header className="w-full bg-[#030706] text-white font-sans fixed top-0 left-0 z-50 transition-all duration-300 select-none border-b border-emerald-950/40">
+    <header className="fixed inset-x-0 top-0 z-50 select-none font-sans text-white">
       
       {/* ---------------- MAIN HEADER NAVIGATION ---------------- */}
       <nav
-        className={`w-full px-4 sm:px-6 lg:px-8 transition-all duration-300 ${
-          scrolled
-            ? 'py-3 bg-[#030706]/90 backdrop-blur-xl shadow-lg shadow-emerald-950/20'
-            : 'py-4 bg-[#030706]'
-        }`}
+        className="mx-auto w-full max-w-[1480px] px-3 pt-3 sm:px-5 lg:px-7"
       >
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
+        <div className={`relative mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3 rounded-full border border-white/10 px-4 py-2 shadow-xl backdrop-blur-xl transition-all duration-300 sm:px-6 ${
+          scrolled ? 'bg-black/95 shadow-black/40' : 'bg-black/95 shadow-black/30'
+        }`}>
           
           {/* 1. LOGO SECTION */}
-          <div className="flex items-center gap-8">
-            <Link
+          <Link
               to="/home"
               aria-label="Investrade home"
               onClick={() => {
@@ -196,10 +193,10 @@ const Header = () => {
                   <span>{headerData.fallbackBrandName || 'Investrade'}</span>
                 </div>
               )}
-            </Link>
+          </Link>
 
             {/* 2. DESKTOP NAVIGATION LINKS */}
-            <div className="hidden lg:flex items-center gap-1">
+            <div className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0 min-[1200px]:flex">
               {navigation.map((nav, idx) => (
                 <div
                   key={idx}
@@ -211,20 +208,20 @@ const Header = () => {
                     nav.href?.startsWith('/') ? (
                       <Link
                         to={nav.href}
-                        className="flex items-center gap-1.5 border-b-2 border-transparent px-4 py-2 text-sm font-medium text-gray-300 hover:text-[#a3e635] hover:border-[#a3e635] rounded-lg transition-all duration-200"
+                        className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3"
                       >
                         {nav.name}
                       </Link>
                     ) : (
                       <a
                         href={nav.href || '#'}
-                        className="flex items-center gap-1.5 border-b-2 border-transparent px-4 py-2 text-sm font-medium text-gray-300 hover:text-[#a3e635] hover:border-[#a3e635] rounded-lg transition-all duration-200"
+                        className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3"
                       >
                         {nav.name}
                       </a>
                     )
                   ) : (
-                    <button className="flex items-center gap-1.5 border-b-2 border-transparent px-4 py-2 text-sm font-medium text-gray-300 hover:text-[#a3e635] hover:border-[#a3e635] rounded-lg transition-all duration-200">
+                    <button className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3">
                       {nav.name}
                       <ChevronDown
                         className={`w-4 h-4 transition-transform duration-200 ${
@@ -316,25 +313,26 @@ const Header = () => {
                 </div>
               ))}
             </div>
-          </div>
 
           {/* 3. RIGHT CONTROLS & CTA */}
           <div className="flex items-center gap-3">
             {/* Command Search Trigger Button */}
             <button
+              type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-[#0b1a11] border border-emerald-900/50 hover:border-[#a3e635]/60 hover:text-white hover:shadow-[0_0_16px_rgba(163,230,53,0.12)] text-gray-400 rounded-lg transition-all text-xs"
+              aria-label="Search market"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-gray-200 transition-all hover:border-white/30 hover:bg-white/10 hover:text-white sm:flex"
             >
-              <Search className="w-3.5 h-3.5 text-sky-400" />
-              <span>Search market...</span>
-              <kbd className="bg-black/60 text-[10px] text-emerald-500/80 px-1.5 py-0.5 rounded border border-emerald-900/60">
-                Ctrl K
-              </kbd>
+              <Search className="h-4 w-4" />
             </button>
 
             {/* Language Selector */}
-            <button className="hidden sm:flex items-center p-2 text-gray-400 hover:text-[#a3e635] hover:scale-110 hover:drop-shadow-[0_0_8px_rgba(163,230,53,0.55)] rounded-lg transition-all">
-              <Globe className="w-4 h-4 text-sky-400" />
+            <button
+              type="button"
+              aria-label="Language options"
+              className="hidden h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-gray-300 transition-all hover:border-white/30 hover:bg-white/10 hover:text-white sm:flex"
+            >
+              <Globe className="h-4 w-4" />
             </button>
 
             {!isLoading && (
@@ -367,14 +365,14 @@ const Header = () => {
                   </Link>
                   <Link
                     to={user.role === 'admin' ? '/admin/dashboard' : getDashboardPath(user)}
-                    className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3.5 py-2 text-xs font-black text-black"
+                    className="inline-flex items-center justify-center rounded-full bg-[#00e51b] px-4 py-2 text-xs font-bold text-black transition-colors hover:bg-[#29f23d]"
                   >
                     {user.role === 'admin' ? 'Admin Panel' : 'Dashboard'}
                   </Link>
                   <button
                     type="button"
                     onClick={() => void handleSignOut()}
-                    className="rounded-lg border border-emerald-800/60 px-3.5 py-2 text-xs font-bold text-gray-200 transition-colors hover:border-rose-400/50 hover:text-rose-300"
+                    className="rounded-full border border-white/15 px-3.5 py-2 text-xs font-semibold text-gray-200 transition-colors hover:border-rose-400/50 hover:text-rose-300"
                   >
                     Sign out
                   </button>
@@ -384,17 +382,17 @@ const Header = () => {
                   <Link
                     to="/login"
                     aria-label="Open login page"
-                    className="inline-flex items-center justify-center rounded-lg border border-emerald-800/60 bg-[#07130c] px-3.5 py-2 text-xs font-bold text-gray-200 transition-all duration-200 hover:border-[#a3e635]/60 hover:text-[#a3e635]"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-[#00e51b] px-4 py-2 text-xs font-bold text-black transition-all duration-200 hover:bg-[#29f23d]"
                   >
-                    <UserRound className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-                    Login
+                    Sign in
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                   <Link
                     to="/signup"
                     aria-label="Open sign up page"
-                    className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-[#a3e635] to-[#bef264] px-3.5 py-2 text-xs font-black text-black shadow-[0_8px_24px_rgba(163,230,53,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(163,230,53,0.32)]"
+                    className="inline-flex items-center justify-center rounded-full px-2 py-2 text-xs font-semibold text-gray-200 transition-colors hover:text-white"
                   >
-                    Sign Up
+                    Sign up
                   </Link>
                 </div>
               )
@@ -403,7 +401,8 @@ const Header = () => {
             {/* Mobile Hamburger Menu Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 text-gray-300 hover:text-[#a3e635] hover:scale-110 transition-transform"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="p-2 text-gray-100 transition-colors hover:text-[#a3e635] min-[1200px]:hidden"
             >
               {mobileMenuOpen
                 ? <X className="w-6 h-6 text-rose-400" />
@@ -415,7 +414,7 @@ const Header = () => {
 
       {/* ---------------- MOBILE RESPONSIVE DRAWER ---------------- */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#030706] border-b border-emerald-900/40 px-4 pt-2 pb-6 space-y-3 animate-in fade-in duration-200">
+        <div className="mx-auto mt-2 max-w-[1440px] space-y-3 rounded-3xl border border-white/10 bg-black/98 px-4 pb-6 pt-3 shadow-xl backdrop-blur-xl animate-in fade-in duration-200 min-[1200px]:hidden">
           {!isLoading && user ? (
             <div className="space-y-3">
               <Link
