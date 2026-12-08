@@ -11,50 +11,85 @@ import {
 import dummyData from '../../assets/dummyData.json';
 import { API_BASE_URL } from '../../config/api.js';
 
-const TeamMemberCard = ({ member }) => {
+const getHighResolutionProfileImage = (image) => {
+  if (!image) return '';
+
+  try {
+    const url = new URL(image);
+    if (url.hostname !== 'res.cloudinary.com') return image;
+
+    const uploadMarker = '/image/upload/';
+    const uploadIndex = url.pathname.indexOf(uploadMarker);
+    if (uploadIndex === -1) return image;
+
+    const pathAfterUpload = url.pathname.slice(uploadIndex + uploadMarker.length);
+    const assetStart = pathAfterUpload.search(/(?:^|\/)v\d+\//);
+    const assetPath = assetStart <= 0 ? pathAfterUpload : pathAfterUpload.slice(assetStart + 1);
+    url.pathname = `${url.pathname.slice(0, uploadIndex)}${uploadMarker}f_auto,q_auto:best,w_1200,c_limit/${assetPath}`;
+    return url.toString();
+  } catch {
+    return image;
+  }
+};
+
+const TeamMemberCard = ({ member, index }) => {
   const [imageFailed, setImageFailed] = useState(false);
+  const profileImage = getHighResolutionProfileImage(member.image);
 
   return (
-    <article className="rounded-3xl bg-gradient-to-b from-white/[0.06] to-[#040e04]/95 border border-white/10 overflow-hidden hover:border-[#a3e635]/40 transition-all duration-500 group hover:-translate-y-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl flex flex-col justify-between">
+    <article
+      style={{ animationDelay: `${index * 100}ms` }}
+      className="team-profile-enter group relative flex w-full max-w-sm flex-col justify-between overflow-hidden rounded-[1.75rem] border border-white/10 bg-gradient-to-b from-[#101b15] via-[#09120d] to-[#050a07] shadow-[0_22px_55px_rgba(0,0,0,0.48)] transition duration-500 hover:-translate-y-2 hover:border-lime-300/40 hover:shadow-[0_28px_70px_rgba(132,204,22,0.15)]"
+    >
+      <div className="pointer-events-none absolute -inset-px rounded-[1.75rem] bg-gradient-to-br from-cyan-300/20 via-transparent to-lime-300/20 opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
       <div>
-        <div className="h-72 w-full overflow-hidden relative bg-[#08120a]">
-          {member.image && !imageFailed ? (
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#08120a]">
+          {profileImage && !imageFailed ? (
             <img
-              src={member.image}
+              src={profileImage}
               alt={`${member.name}'s profile`}
               loading="lazy"
+              decoding="async"
+              sizes="(min-width: 1024px) 24rem, (min-width: 640px) 50vw, 100vw"
               onError={() => setImageFailed(true)}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+              className="h-full w-full object-cover object-center transition duration-700 ease-out group-hover:scale-[1.06] group-hover:saturate-110"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-cyan-400/10 via-[#08120a] to-lime-400/10">
-              <span className="flex h-24 w-24 items-center justify-center rounded-full border border-cyan-300/20 bg-black/20 text-cyan-100">
-                <UserRound className="h-12 w-12" aria-hidden="true" />
+            <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_50%_35%,rgba(34,211,238,0.18),transparent_58%),linear-gradient(145deg,#10251a,#07100b)]">
+              <span className="flex h-24 w-24 items-center justify-center rounded-full border border-cyan-200/25 bg-black/20 text-cyan-100 shadow-[0_0_45px_rgba(34,211,238,0.14)]">
+                <UserRound className="h-11 w-11" aria-hidden="true" />
               </span>
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-black/5 to-transparent"></div>
-          <span className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white/90 text-[10px] font-bold border border-white/15">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#050b07] via-black/5 to-transparent" />
+          <span className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-[10px] font-bold text-white/90 shadow-lg backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full bg-lime-300 shadow-[0_0_10px_rgba(190,242,100,0.8)]" />
             Investrade Team
+          </span>
+          <span className="absolute bottom-4 right-4 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 text-[10px] font-semibold text-white/80 opacity-0 backdrop-blur-md transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 translate-y-2">
+            Meet our specialist
           </span>
         </div>
 
-        <div className="p-6 space-y-3 relative z-10 -mt-7">
-          <div className="inline-block px-3 py-1.5 rounded-full bg-cyan-300/10 text-cyan-100 text-[10px] font-extrabold uppercase tracking-wide border border-cyan-300/25">
+        <div className="relative z-10 -mt-5 space-y-3 p-5 sm:p-6">
+          <div className="inline-flex items-center rounded-full border border-cyan-300/25 bg-[#07130e] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-cyan-100 shadow-lg">
             Team Member
           </div>
-          <h3 className="text-xl font-extrabold text-white group-hover:text-[#c8f56b] transition-colors">
+          <h3 className="text-xl font-extrabold leading-tight text-white transition-colors duration-300 group-hover:text-lime-200 sm:text-2xl">
             {member.name}
           </h3>
-          <p className="min-h-24 line-clamp-4 whitespace-pre-wrap rounded-xl border-l-2 border-cyan-300/40 bg-cyan-300/[0.05] px-3 py-2 text-sm leading-relaxed text-cyan-50/90">
+          <p className="min-h-24 line-clamp-4 whitespace-pre-wrap rounded-xl border border-cyan-200/10 border-l-2 border-l-cyan-300/60 bg-gradient-to-r from-cyan-300/[0.08] to-transparent px-3.5 py-3 text-sm leading-relaxed text-cyan-50/90">
             {member.responsibility}
           </p>
         </div>
       </div>
 
-      <div className="px-6 py-4 border-t border-white/[0.08] bg-black/20 flex items-center gap-2 text-[11px] font-semibold text-gray-400">
-        <ShieldCheck className="h-4 w-4 text-cyan-200" aria-hidden="true" />
-        Active team member
+      <div className="relative flex items-center justify-between border-t border-white/[0.08] bg-black/20 px-5 py-4 sm:px-6">
+        <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-gray-400">
+          <ShieldCheck className="h-4 w-4 text-cyan-200" aria-hidden="true" />
+          Active team member
+        </span>
+        <span className="h-1.5 w-1.5 rounded-full bg-lime-300 shadow-[0_0_12px_rgba(190,242,100,0.65)] transition-transform duration-300 group-hover:scale-150" />
       </div>
     </article>
   );
@@ -176,12 +211,12 @@ const Team = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7">
+          <div className="flex flex-wrap justify-center gap-6 lg:gap-8">
             {teamLoading && Array.from({ length: 3 }, (_, index) => (
-              <div key={index} aria-hidden="true" className="h-[27rem] animate-pulse rounded-3xl border border-white/10 bg-white/[0.03]" />
+              <div key={index} aria-hidden="true" className="h-[26rem] w-full max-w-sm animate-pulse rounded-[1.75rem] border border-white/10 bg-white/[0.03]" />
             ))}
             {!teamLoading && teamError && (
-              <div role="alert" className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-6 text-center">
+              <div role="alert" className="w-full max-w-2xl rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-6 text-center">
                 <p className="text-sm text-rose-100">{teamError}</p>
                 <button
                   type="button"
@@ -196,14 +231,14 @@ const Team = () => {
               </div>
             )}
             {!teamLoading && !teamError && members.length === 0 && (
-              <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-12 text-center">
+              <div className="w-full max-w-2xl rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-12 text-center">
                 <Users className="mx-auto h-8 w-8 text-cyan-200" aria-hidden="true" />
                 <p className="mt-3 text-sm font-semibold text-white">Team profiles will appear here</p>
                 <p className="mt-1 text-xs text-gray-500">No active team members have been added yet.</p>
               </div>
             )}
-            {!teamLoading && !teamError && members.map((member) => (
-              <TeamMemberCard key={member.id} member={member} />
+            {!teamLoading && !teamError && members.map((member, index) => (
+              <TeamMemberCard key={member.id} member={member} index={index} />
             ))}
           </div>
           </div>

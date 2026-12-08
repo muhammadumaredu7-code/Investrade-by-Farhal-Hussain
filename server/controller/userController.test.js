@@ -441,15 +441,19 @@ test("profile image upload stores its Cloudinary URL and removes the replaced as
         save: async () => {}
     };
     const deletedIds = [];
+    let uploadOptions;
     replaceMethod(User, "findById", () => ({
         select: async () => user
     }));
-    replaceMethod(cloudinary.uploader, "upload_stream", (_options, callback) => ({
-        end: () => callback(null, {
-            secure_url: "https://res.cloudinary.com/demo/new.jpg",
-            public_id: "investrade/profile-images/new"
-        })
-    }));
+    replaceMethod(cloudinary.uploader, "upload_stream", (options, callback) => {
+        uploadOptions = options;
+        return {
+            end: () => callback(null, {
+                secure_url: "https://res.cloudinary.com/demo/new.jpg",
+                public_id: "investrade/profile-images/new"
+            })
+        };
+    });
     replaceMethod(cloudinary.uploader, "destroy", async (publicId) => {
         deletedIds.push(publicId);
         return { result: "ok" };
@@ -466,6 +470,13 @@ test("profile image upload stores its Cloudinary URL and removes the replaced as
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.user.image, "https://res.cloudinary.com/demo/new.jpg");
+    assert.deepEqual(uploadOptions.transformation, [{
+        width: 1200,
+        height: 1200,
+        crop: "limit",
+        quality: "auto:best",
+        fetch_format: "auto"
+    }]);
     assert.equal(user.imagePublicId, "investrade/profile-images/new");
     assert.deepEqual(deletedIds, ["investrade/profile-images/old"]);
 });

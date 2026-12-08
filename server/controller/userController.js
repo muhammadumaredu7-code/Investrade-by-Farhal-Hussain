@@ -358,7 +358,7 @@ const uploadProfileImage = (buffer) => new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
         folder: "investrade/profile-images",
         resource_type: "image",
-        transformation: [{ width: 512, height: 512, crop: "limit", quality: "auto", fetch_format: "auto" }]
+        transformation: [{ width: 1200, height: 1200, crop: "limit", quality: "auto:best", fetch_format: "auto" }]
     }, (error, result) => {
         if (error) return reject(error);
         if (!result?.secure_url || !result.public_id) {
