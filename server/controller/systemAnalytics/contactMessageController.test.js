@@ -39,6 +39,19 @@ const createResponse = () => ({
 
 afterEach(restoreMethods);
 
+test("support ticket schema accepts WhatsApp-only guests and string user IDs", async () => {
+    const ticket = new ContactMessage({
+        name: "Guest User",
+        email: "",
+        whatsappNumber: "+923001234567",
+        subject: "Help",
+        message: "Question",
+        userId: "member-1"
+    });
+
+    await ticket.validate();
+});
+
 test("contact message submission rejects unsupported fields before writing", async () => {
     let createCalled = false;
     replaceMethod("create", async () => {
@@ -47,14 +60,20 @@ test("contact message submission rejects unsupported fields before writing", asy
 
     const response = createResponse();
     await createContactMessage({
-        body: { name: "Client", email: "client@example.com", subject: "Help", message: "Question", status: "resolved" }
+        body: {
+            name: "Client",
+            whatsappNumber: "+923001234567",
+            email: "client@example.com",
+            subject: "Help",
+            message: "Question"
+        }
     }, response);
 
     assert.equal(response.statusCode, 400);
     assert.equal(createCalled, false);
 });
 
-test("contact message submission normalizes the client fields and returns a ticket", async () => {
+test("signed-in contact submissions use the authenticated user's profile details", async () => {
     let savedMessage;
     replaceMethod("create", async (message) => {
         savedMessage = message;
@@ -63,10 +82,18 @@ test("contact message submission normalizes the client fields and returns a tick
 
     const response = createResponse();
     await createContactMessage({
-        user: { _id: "member-1", role: "client" },
+        user: {
+            _id: "member-1",
+            role: "client",
+            name: "Account Name",
+            email: "CLIENT@EXAMPLE.COM",
+            image: "https://images.example.com/profile.jpg",
+            contact: "+923001234567",
+            country: "Pakistan"
+        },
         body: {
-            name: "  Client Name ",
-            email: " CLIENT@EXAMPLE.COM ",
+            name: "Spoofed Name",
+            whatsappNumber: "+14155550123",
             subject: "  Support ",
             message: "  Please help.  "
         }
@@ -74,13 +101,45 @@ test("contact message submission normalizes the client fields and returns a tick
 
     assert.equal(response.statusCode, 201);
     assert.deepEqual(savedMessage, {
-        name: "Client Name",
+        name: "Account Name",
         email: "client@example.com",
+        whatsappNumber: "+923001234567",
+        profileImage: "https://images.example.com/profile.jpg",
+        country: "Pakistan",
         subject: "Support",
         message: "Please help.",
         userId: "member-1"
     });
     assert.deepEqual(response.body.ticket, { id: "ticket-1", status: "new" });
+});
+
+test("guest contact submissions accept WhatsApp only and normalize formatting", async () => {
+    let savedMessage;
+    replaceMethod("create", async (message) => {
+        savedMessage = message;
+        return { id: "ticket-guest", status: "new" };
+    });
+
+    const response = createResponse();
+    await createContactMessage({
+        body: {
+            name: "  Guest User ",
+            whatsappNumber: "+92 (300) 123-4567",
+            subject: "Help",
+            message: "Question"
+        }
+    }, response);
+
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(savedMessage, {
+        name: "Guest User",
+        email: "",
+        whatsappNumber: "+923001234567",
+        profileImage: "",
+        country: "",
+        subject: "Help",
+        message: "Question"
+    });
 });
 
 test("contact inbox rejects unsupported filters before querying", async () => {
@@ -137,7 +196,7 @@ test("contact inbox returns paginated messages without account identifiers", asy
     assert.equal(response.statusCode, 200);
     assert.deepEqual(calls, {
         filter: { status: "new" },
-        fields: "name email subject message status createdAt updatedAt",
+        fields: "name email whatsappNumber profileImage country subject message status createdAt updatedAt",
         sort: { createdAt: -1, _id: -1 },
         skip: 10,
         limit: 10

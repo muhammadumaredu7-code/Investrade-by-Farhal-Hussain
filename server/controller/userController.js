@@ -680,6 +680,30 @@ export const listUsers = async (_req, res) => {
     }
 };
 
+export const listPublicTeamMembers = async (_req, res) => {
+    try {
+        const users = await User.find({
+            role: "team_member",
+            status: "active",
+            name: { $type: "string", $ne: "" },
+            responsibility: { $type: "string", $ne: "" }
+        })
+            .select("_id name image responsibility")
+            .sort({ name: 1, _id: 1 })
+            .lean();
+
+        const members = users.map((user) => ({
+            id: String(user._id),
+            name: user.name,
+            image: user.image || "",
+            responsibility: user.responsibility
+        }));
+        return res.status(200).json({ success: true, members });
+    } catch (error) {
+        return handleControllerError(res, error, "Team members could not be loaded.");
+    }
+};
+
 export const getUserById = async (req, res) => {
     try {
         const user = await User.findById(req.params.userId);

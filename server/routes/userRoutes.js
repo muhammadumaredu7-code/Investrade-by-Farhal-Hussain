@@ -7,6 +7,7 @@ import {
     changeCurrentUserPassword,
     getCurrentUser,
     getUserById,
+    listPublicTeamMembers,
     listUsers,
     requestCurrentUserPasswordCode,
     requestAccountDeletionCode,
@@ -42,6 +43,7 @@ const profileImage = (req, res, next) => profileImageUpload.single('image')(
 );
 
 router.get('/me', optionalProtect, getCurrentUser);
+router.get('/team-members', listPublicTeamMembers);
 
 router.use(userAuth);
 

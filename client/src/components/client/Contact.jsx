@@ -10,6 +10,7 @@ import {
   Languages
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { useAuth } from '../../context/authContext.js';
 import { getContentIcon } from './ContentIcons.jsx';
 import { requestContactApi } from '../../utils/contactApi.js';
 
@@ -56,10 +57,11 @@ const getContactHref = ({ icon, value, contactUrl }) => {
 
 const Contact = () => {
   const { siteContent } = useAppContext();
+  const { user } = useAuth();
   const data = siteContent.contactPage;
   const [formData, setFormData] = useState({
     name: '',
-    email: '',
+    whatsappNumber: '',
     subject: 'General Inquiry',
     message: ''
   });
@@ -74,6 +76,13 @@ const Contact = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const whatsappNumber = (user?.contact || formData.whatsappNumber)
+      .trim()
+      .replace(/[\s()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(whatsappNumber)) {
+      setSubmitError('Enter a valid WhatsApp number with your country code, such as +923001234567.');
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError('');
     try {
@@ -81,8 +90,8 @@ const Contact = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: formData.name.trim(),
-          email: formData.email.trim(),
+          name: (user?.name || formData.name).trim(),
+          whatsappNumber,
           subject: formData.subject,
           message: formData.message.trim()
         })
@@ -226,13 +235,18 @@ const Contact = () => {
                     <CheckCircle2 className="w-12 h-12 text-[#a3e635] mx-auto" />
                     <h4 className="text-xl font-black text-white">Message received</h4>
                     <p className="text-xs text-gray-300">
-                      Your support request is now with our team. We will follow up using the email address you provided.
+                      Your support request is now with our team. We will follow up using your WhatsApp number.
                     </p>
                     <button
                       type="button"
                       onClick={() => {
                         setSubmitted(false);
-                        setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
+                        setFormData({
+                          name: user?.name || '',
+                          whatsappNumber: user?.contact || '',
+                          subject: 'General Inquiry',
+                          message: ''
+                        });
                       }}
                       className="rounded-xl border border-[#a3e635]/30 px-4 py-2 text-xs font-bold text-[#bef264] transition hover:bg-[#a3e635]/10"
                     >
@@ -254,25 +268,35 @@ const Contact = () => {
                           required
                           maxLength={120}
                           placeholder="Juan Dela Cruz"
-                          value={formData.name}
+                          value={user?.name || formData.name}
+                          readOnly={Boolean(user?.name)}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] transition-colors"
+                          className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] transition-colors read-only:cursor-not-allowed read-only:opacity-75"
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-xs font-bold text-gray-300">Email Address *</label>
+                        <label className="text-xs font-bold text-gray-300">WhatsApp Number *</label>
                         <input
-                          type="email"
+                          type="tel"
                           required
-                          maxLength={254}
-                          placeholder="juan@example.com"
-                          value={formData.email}
-                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] transition-colors"
+                          maxLength={24}
+                          placeholder="+923001234567"
+                          value={user?.contact || formData.whatsappNumber}
+                          readOnly={Boolean(user?.contact)}
+                          onChange={(e) => setFormData({ ...formData, whatsappNumber: e.target.value })}
+                          className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] transition-colors read-only:cursor-not-allowed read-only:opacity-75"
                         />
+                        <p className="pt-1 text-[10px] text-gray-500">
+                          Include your country code, for example +923001234567.
+                        </p>
                       </div>
                     </div>
+                    {user && (
+                      <p className="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-cyan-100/80">
+                        Your profile photo, name, email and country will be shared securely with our support team.
+                      </p>
+                    )}
 
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-gray-300">Inquiry Subject</label>

@@ -6,9 +6,12 @@ import {
   Clock3,
   Inbox,
   Mail,
+  MapPin,
   MessageCircle,
+  Phone,
   RefreshCw,
-  Search
+  Search,
+  UserRound
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
@@ -38,6 +41,19 @@ const fetchSupportMessages = async (page, status) => {
     throw new Error('The support inbox returned an invalid response.');
   }
   return result;
+};
+
+const SupportAvatar = ({ name, image, className = 'h-10 w-10' }) => {
+  const [imageFailed, setImageFailed] = useState(false);
+  return (
+    <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.05] text-xs font-bold text-cyan-100 ${className}`}>
+      {image && !imageFailed ? (
+        <img src={image} alt="" onError={() => setImageFailed(true)} className="h-full w-full object-cover" />
+      ) : (
+        name?.trim()?.[0]?.toUpperCase() || <UserRound className="h-4 w-4" aria-hidden="true" />
+      )}
+    </span>
+  );
 };
 
 const AdminSupport = () => {
@@ -104,7 +120,14 @@ const AdminSupport = () => {
   const filteredMessages = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return messages;
-    return messages.filter((item) => [item.name, item.email, item.subject, item.message]
+    return messages.filter((item) => [
+      item.name,
+      item.email,
+      item.whatsappNumber,
+      item.country,
+      item.subject,
+      item.message
+    ]
       .some((value) => String(value || '').toLowerCase().includes(query)));
   }, [messages, search]);
 
@@ -153,7 +176,7 @@ const AdminSupport = () => {
                 </p>
                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">Chat &amp; Support</h1>
                 <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-gray-400">
-                  Review client inquiries, follow up by email, and keep each request moving.
+                  Review client inquiries and follow up using their WhatsApp or account email.
                 </p>
               </div>
             </div>
@@ -254,9 +277,12 @@ const AdminSupport = () => {
                       }`}
                     >
                       <span className="flex items-start justify-between gap-3">
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-white">{item.name}</span>
-                          <span className="mt-1 block truncate text-[11px] text-gray-500">{item.email}</span>
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <SupportAvatar name={item.name} image={item.profileImage} className="h-9 w-9" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-white">{item.name}</span>
+                            <span className="mt-1 block truncate text-[11px] text-gray-500">{item.email || item.whatsappNumber}</span>
+                          </span>
                         </span>
                         <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-bold ${statusStyles[item.status] || statusStyles.new}`}>
                           {statusLabels[item.status] || 'New'}
@@ -319,16 +345,47 @@ const AdminSupport = () => {
                     </label>
                   </div>
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/15 p-3.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">{selectedMessage.name}</p>
-                      <p className="mt-1 truncate text-xs text-gray-400">{selectedMessage.email}</p>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <SupportAvatar name={selectedMessage.name} image={selectedMessage.profileImage} className="h-12 w-12" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">{selectedMessage.name}</p>
+                        <p className="mt-1 truncate text-xs text-gray-400">{selectedMessage.email || 'No email on file'}</p>
+                      </div>
                     </div>
-                    <a
-                      href={`mailto:${encodeURIComponent(selectedMessage.email)}?subject=${encodeURIComponent(`Re: ${selectedMessage.subject}`)}`}
-                      className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/[0.06] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
-                    >
-                      <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Reply by email
-                    </a>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedMessage.email && (
+                        <a
+                          href={`mailto:${encodeURIComponent(selectedMessage.email)}?subject=${encodeURIComponent(`Re: ${selectedMessage.subject}`)}`}
+                          className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/[0.06] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10"
+                        >
+                          <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email
+                        </a>
+                      )}
+                      {selectedMessage.whatsappNumber && (
+                        <a
+                          href={`https://wa.me/${String(selectedMessage.whatsappNumber).replace(/\D/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/10"
+                        >
+                          <Phone className="h-3.5 w-3.5" aria-hidden="true" /> WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-white/[0.07] bg-black/10 p-3">
+                      <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-gray-500">
+                        <Phone className="h-3.5 w-3.5" aria-hidden="true" /> WhatsApp number
+                      </p>
+                      <p className="mt-1.5 break-all text-xs font-semibold text-gray-200">{selectedMessage.whatsappNumber || 'Not provided'}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/[0.07] bg-black/10 p-3">
+                      <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-gray-500">
+                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> Country
+                      </p>
+                      <p className="mt-1.5 text-xs font-semibold text-gray-200">{selectedMessage.country || 'Not provided'}</p>
+                    </div>
                   </div>
                   <div className="mt-6">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400">Message</h3>

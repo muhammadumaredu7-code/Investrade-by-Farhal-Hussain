@@ -10,6 +10,7 @@ import {
     deleteCurrentUserImage,
     changeCurrentUserPassword,
     getCurrentUser,
+    listPublicTeamMembers,
     requestCurrentUserPasswordCode,
     requestAccountDeletionCode,
     updateCurrentUser,
@@ -74,6 +75,51 @@ test("anonymous session restore returns an empty user without an auth error", as
 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.body, { success: true, user: null });
+});
+
+test("public team directory only returns active team profiles and safe fields", async () => {
+    let query;
+    let selectedFields;
+    replaceMethod(User, "find", (filters) => {
+        query = filters;
+        return {
+            select(fields) {
+                selectedFields = fields;
+                return this;
+            },
+            sort() {
+                return this;
+            },
+            lean: async () => [{
+                _id: "team-1",
+                name: "Team Member",
+                image: "https://images.example.com/team.jpg",
+                responsibility: "Account Opening Manager",
+                email: "private@example.com"
+            }]
+        };
+    });
+
+    const response = createResponse();
+    await listPublicTeamMembers({}, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(query, {
+        role: "team_member",
+        status: "active",
+        name: { $type: "string", $ne: "" },
+        responsibility: { $type: "string", $ne: "" }
+    });
+    assert.equal(selectedFields, "_id name image responsibility");
+    assert.deepEqual(response.body, {
+        success: true,
+        members: [{
+            id: "team-1",
+            name: "Team Member",
+            image: "https://images.example.com/team.jpg",
+            responsibility: "Account Opening Manager"
+        }]
+    });
 });
 
 test("profile update persists E.164 phone, country, username, PSX account number, and MT5 ID", async () => {

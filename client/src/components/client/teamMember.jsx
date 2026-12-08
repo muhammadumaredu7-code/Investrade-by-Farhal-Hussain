@@ -1,32 +1,118 @@
 import { useState, useEffect } from 'react';
 import {
   Sparkles,
-  Mail,
-  CheckCircle2,
   ArrowRight,
   Users,
   ShieldCheck,
-  Globe2
+  Globe2,
+  RefreshCw,
+  UserRound
 } from 'lucide-react';
-import { FaWhatsapp, FaFacebookF, FaInstagram } from 'react-icons/fa';
 import dummyData from '../../assets/dummyData.json';
+import { API_BASE_URL } from '../../config/api.js';
+
+const TeamMemberCard = ({ member }) => {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  return (
+    <article className="rounded-3xl bg-gradient-to-b from-white/[0.06] to-[#040e04]/95 border border-white/10 overflow-hidden hover:border-[#a3e635]/40 transition-all duration-500 group hover:-translate-y-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl flex flex-col justify-between">
+      <div>
+        <div className="h-72 w-full overflow-hidden relative bg-[#08120a]">
+          {member.image && !imageFailed ? (
+            <img
+              src={member.image}
+              alt={`${member.name}'s profile`}
+              loading="lazy"
+              onError={() => setImageFailed(true)}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-cyan-400/10 via-[#08120a] to-lime-400/10">
+              <span className="flex h-24 w-24 items-center justify-center rounded-full border border-cyan-300/20 bg-black/20 text-cyan-100">
+                <UserRound className="h-12 w-12" aria-hidden="true" />
+              </span>
+            </div>
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-black/5 to-transparent"></div>
+          <span className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white/90 text-[10px] font-bold border border-white/15">
+            Investrade Team
+          </span>
+        </div>
+
+        <div className="p-6 space-y-3 relative z-10 -mt-7">
+          <div className="inline-block px-3 py-1.5 rounded-full bg-cyan-300/10 text-cyan-100 text-[10px] font-extrabold uppercase tracking-wide border border-cyan-300/25">
+            Team Member
+          </div>
+          <h3 className="text-xl font-extrabold text-white group-hover:text-[#c8f56b] transition-colors">
+            {member.name}
+          </h3>
+          <p className="min-h-24 line-clamp-4 whitespace-pre-wrap rounded-xl border-l-2 border-cyan-300/40 bg-cyan-300/[0.05] px-3 py-2 text-sm leading-relaxed text-cyan-50/90">
+            {member.responsibility}
+          </p>
+        </div>
+      </div>
+
+      <div className="px-6 py-4 border-t border-white/[0.08] bg-black/20 flex items-center gap-2 text-[11px] font-semibold text-gray-400">
+        <ShieldCheck className="h-4 w-4 text-cyan-200" aria-hidden="true" />
+        Active team member
+      </div>
+    </article>
+  );
+};
 
 const Team = () => {
   const data = dummyData.teamPage;
-  const [activeCategory, setActiveCategory] = useState('All');
+  const [members, setMembers] = useState([]);
+  const [teamLoading, setTeamLoading] = useState(true);
+  const [teamError, setTeamError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const loadTeamMembers = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/users/team-members`, {
+          credentials: 'include'
+        });
+        let result;
+        try {
+          result = await response.json();
+        } catch {
+          throw new Error('The team directory returned an unreadable response.');
+        }
+        if (!response.ok || !result?.success || !Array.isArray(result.members)) {
+          throw new Error(result?.message || 'Team members could not be loaded.');
+        }
+        if (active) {
+          setMembers(result.members);
+          setTeamError('');
+        }
+      } catch (error) {
+        if (active) {
+          console.error('Unable to load public team members.', error);
+          setTeamError(error.message || 'Team members could not be loaded.');
+        }
+      } finally {
+        if (active) setTeamLoading(false);
+      }
+    };
+
+    void loadTeamMembers();
+    return () => {
+      active = false;
+    };
+  }, [retryCount]);
+
   if (!data) return null;
 
-  const categories = ['All', 'Executive', 'Risk Management', 'Technology', 'Analysis', 'Education'];
-
-  const filteredMembers = activeCategory === 'All'
-    ? data.members
-    : data.members.filter((member) => member.category === activeCategory);
   const statIcons = [Users, ShieldCheck, Globe2];
+  const stats = data.stats.map((stat, index) => index === 0
+    ? { ...stat, value: teamLoading ? '...' : String(members.length), label: 'Team Members' }
+    : stat);
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
@@ -61,7 +147,7 @@ const Team = () => {
 
             {/* Quick Stats */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
-              {data.stats.map((stat, idx) => {
+              {stats.map((stat, idx) => {
                 const StatIcon = statIcons[idx % statIcons.length];
                 const colors = [
                   'text-cyan-300 bg-cyan-400/10 border-cyan-300/20',
@@ -81,102 +167,45 @@ const Team = () => {
             </div>
           </div>
 
-          {/* ---------------- 2. CATEGORY FILTERS ---------------- */}
-          <div className="space-y-4">
-          <div className="flex items-center justify-center gap-2 flex-wrap">
-            {categories.map((cat, idx) => (
-              <button
-                key={idx}
-                onClick={() => setActiveCategory(cat)}
-                aria-pressed={activeCategory === cat}
-                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all duration-300 cursor-pointer ${
-                  activeCategory === cat
-                    ? 'bg-[#a3e635] text-black shadow-[0_0_20px_rgba(163,230,53,0.35)]'
-                    : 'bg-white/[0.035] text-gray-400 hover:text-white border border-white/10 hover:border-[#a3e635]/40'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-          <p className="text-center text-xs text-gray-500">
-            Showing <span className="text-gray-300 font-semibold">{filteredMembers.length}</span> team {filteredMembers.length === 1 ? 'member' : 'members'}
-          </p>
+          {/* ---------------- 2. TEAM MEMBERS GRID ---------------- */}
+          <div className="space-y-5">
+          <div className="text-center">
+            <h2 className="text-2xl font-black text-white sm:text-3xl">Meet our team</h2>
+            <p className="mt-2 text-xs text-gray-500">
+              {teamLoading ? 'Loading team profiles...' : `${members.length} active team ${members.length === 1 ? 'member' : 'members'}`}
+            </p>
           </div>
 
-          {/* ---------------- 3. TEAM MEMBERS GRID ---------------- */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7">
-            {filteredMembers.map((member) => (
-              <div
-                key={member.id}
-                className="rounded-3xl bg-gradient-to-b from-white/[0.06] to-[#040e04]/95 border border-white/10 overflow-hidden hover:border-[#a3e635]/40 transition-all duration-500 group hover:-translate-y-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl flex flex-col justify-between"
-              >
-                <div>
-                  {/* Photo & Role Badge */}
-                  <div className="h-72 w-full overflow-hidden relative bg-[#08120a]">
-                    <img
-                      src={member.image}
-                      alt={member.name}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-black/5 to-transparent"></div>
-
-                    <span className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white/90 text-[10px] font-bold border border-white/15">
-                      {member.experience}
-                    </span>
-                  </div>
-
-                  {/* Body Info */}
-                  <div className="p-6 space-y-3 relative z-10 -mt-7">
-                    <div className="inline-block px-3 py-1.5 rounded-full bg-[#a3e635]/10 text-[#c8f56b] text-[10px] font-extrabold uppercase tracking-wide border border-[#a3e635]/25">
-                      {member.role}
-                    </div>
-
-                    <h3 className="text-xl font-extrabold text-white group-hover:text-[#c8f56b] transition-colors flex items-center gap-2">
-                      {member.name}
-                      <CheckCircle2 className="w-4 h-4 text-[#a3e635] fill-black" />
-                    </h3>
-
-                    <p className="text-sm text-gray-400 leading-relaxed min-h-[4.5rem]">
-                      {member.bio}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Social Bar */}
-                <div className="px-6 py-4 border-t border-white/[0.08] bg-black/20 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-gray-500">Connect</span>
-                  <div className="flex items-center gap-2">
-                    {[ 
-                      { key: 'whatsapp', label: 'WhatsApp', Icon: FaWhatsapp, color: 'text-[#25D366]', hover: 'hover:bg-[#25D366]/15 hover:border-[#25D366]/50 hover:shadow-[0_0_18px_rgba(37,211,102,0.25)]', href: member.socials?.whatsapp },
-                      { key: 'email', label: 'Gmail', Icon: Mail, color: 'text-[#EA4335]', hover: 'hover:bg-[#EA4335]/15 hover:border-[#EA4335]/50 hover:shadow-[0_0_18px_rgba(234,67,53,0.25)]', href: member.socials?.email ? `mailto:${member.socials.email}` : undefined },
-                      { key: 'facebook', label: 'Facebook', Icon: FaFacebookF, color: 'text-[#1877F2]', hover: 'hover:bg-[#1877F2]/15 hover:border-[#1877F2]/50 hover:shadow-[0_0_18px_rgba(24,119,242,0.25)]', href: member.socials?.facebook },
-                      { key: 'instagram', label: 'Instagram', Icon: FaInstagram, color: 'text-[#E4405F]', hover: 'hover:bg-[#E4405F]/15 hover:border-[#E4405F]/50 hover:shadow-[0_0_18px_rgba(228,64,95,0.25)]', href: member.socials?.instagram }
-                    ].map(({ key, label, Icon, color, hover, href }) => {
-                      const className = `w-9 h-9 rounded-xl border border-white/10 bg-white/[0.035] inline-flex items-center justify-center transition-all duration-300 hover:-translate-y-1 hover:scale-110 ${color} ${href && href !== '#' ? hover : 'opacity-80 cursor-not-allowed'}`;
-                      return href && href !== '#' ? (
-                        <a
-                          key={key}
-                          href={href}
-                          aria-label={`${label} - ${member.name}`}
-                          title={label}
-                          target={key === 'email' ? undefined : '_blank'}
-                          rel={key === 'email' ? undefined : 'noreferrer'}
-                          className={className}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </a>
-                      ) : (
-                        <span key={key} aria-label={`${label} profile not available`} title={`${label} profile not available`} className={className}>
-                          <Icon className="w-4 h-4" />
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+            {teamLoading && Array.from({ length: 3 }, (_, index) => (
+              <div key={index} aria-hidden="true" className="h-[27rem] animate-pulse rounded-3xl border border-white/10 bg-white/[0.03]" />
             ))}
+            {!teamLoading && teamError && (
+              <div role="alert" className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-6 text-center">
+                <p className="text-sm text-rose-100">{teamError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamLoading(true);
+                    setRetryCount((count) => count + 1);
+                  }}
+                  className="mt-3 inline-flex items-center gap-2 rounded-xl border border-rose-200/20 px-3 py-2 text-xs font-bold text-rose-100 hover:bg-rose-200/10"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Try again
+                </button>
+              </div>
+            )}
+            {!teamLoading && !teamError && members.length === 0 && (
+              <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-12 text-center">
+                <Users className="mx-auto h-8 w-8 text-cyan-200" aria-hidden="true" />
+                <p className="mt-3 text-sm font-semibold text-white">Team profiles will appear here</p>
+                <p className="mt-1 text-xs text-gray-500">No active team members have been added yet.</p>
+              </div>
+            )}
+            {!teamLoading && !teamError && members.map((member) => (
+              <TeamMemberCard key={member.id} member={member} />
+            ))}
+          </div>
           </div>
 
           {/* ---------------- 4. JOIN TEAM CTA BANNER ---------------- */}
