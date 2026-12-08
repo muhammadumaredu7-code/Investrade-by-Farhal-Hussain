@@ -13,6 +13,7 @@ import {
     requestCurrentUserPasswordCode,
     requestAccountDeletionCode,
     updateCurrentUser,
+    updateUserById,
     uploadCurrentUserImage,
     verifyCurrentUserPasswordCode
 } from "./userController.js";
@@ -131,6 +132,51 @@ test("profile update rejects non-international phone numbers before database wri
     await updateCurrentUser({
         user: { _id: "profile-user" },
         body: { contact: "0300 1234567", country: "Pakistan" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(databaseWasUpdated, false);
+});
+
+test("admin can assign a team member responsibility and it is returned in the user profile", async () => {
+    let update;
+    const user = {
+        _id: "team-member",
+        name: "Team Member",
+        email: "team@example.com",
+        role: "team_member",
+        responsibility: "  Manage client onboarding  ",
+        status: "active"
+    };
+    replaceMethod(User, "findByIdAndUpdate", async (userId, fields, options) => {
+        update = { userId, fields, options };
+        user.responsibility = fields.responsibility;
+        return user;
+    });
+
+    const response = createResponse();
+    await updateUserById({
+        params: { userId: user._id },
+        body: { role: "team_member", responsibility: user.responsibility }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(update.userId, user._id);
+    assert.equal(update.fields.responsibility, "Manage client onboarding");
+    assert.equal(response.body.user.role, "team_member");
+    assert.equal(response.body.user.responsibility, "Manage client onboarding");
+});
+
+test("admin cannot assign team member role without a responsibility", async () => {
+    let databaseWasUpdated = false;
+    replaceMethod(User, "findByIdAndUpdate", async () => {
+        databaseWasUpdated = true;
+    });
+
+    const response = createResponse();
+    await updateUserById({
+        params: { userId: "team-member" },
+        body: { role: "team_member", responsibility: "   " }
     }, response);
 
     assert.equal(response.statusCode, 400);

@@ -29,6 +29,7 @@ const publicUser = (user) => ({
     psxAccountNumber: user.psxAccountNumber,
     mt5Id: user.mt5Id,
     role: user.role,
+    responsibility: user.responsibility || '',
     status: user.status,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
@@ -691,7 +692,7 @@ export const getUserById = async (req, res) => {
 
 export const updateUserById = async (req, res) => {
     const allowedFields = [
-        "name", "contact", "country", "username", "psxAccountNumber", "mt5Id", "role", "status"
+        "name", "contact", "country", "username", "psxAccountNumber", "mt5Id", "role", "responsibility", "status"
     ];
     const updates = Object.fromEntries(
         allowedFields
@@ -700,6 +701,25 @@ export const updateUserById = async (req, res) => {
     );
     if (!Object.keys(updates).length) {
         return res.status(400).json({ success: false, message: "Provide at least one editable user field." });
+    }
+    if (Object.hasOwn(updates, "role")) {
+        if (updates.role === "team_member") {
+            if (typeof updates.responsibility !== "string" || !updates.responsibility.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Provide the team member's responsibility."
+                });
+            }
+            updates.responsibility = updates.responsibility.trim();
+            if (updates.responsibility.length > 500) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Team member responsibility must be 500 characters or fewer."
+                });
+            }
+        } else if (!Object.hasOwn(updates, "responsibility")) {
+            updates.responsibility = "";
+        }
     }
 
     try {

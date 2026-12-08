@@ -20,8 +20,8 @@ import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { API_BASE_URL } from '../../config/api.js';
 
-const roleToLabel = { admin: 'Admin', vip_client: 'VIP Client', client: 'Client', user: 'Client' };
-const roleToApi = { Admin: 'admin', 'VIP Client': 'vip_client', Client: 'client' };
+const roleToLabel = { admin: 'Admin', vip_client: 'VIP Client', team_member: 'Team Member', client: 'Client', user: 'Client' };
+const roleToApi = { Admin: 'admin', 'VIP Client': 'vip_client', 'Team Member': 'team_member', Client: 'client' };
 const statusToLabel = { active: 'Active', inactive: 'In-Active', suspended: 'Suspended', closed: 'Closed' };
 
 const normalizeUser = (user) => ({
@@ -32,6 +32,7 @@ const normalizeUser = (user) => ({
   image: user.image || user.avatar || '',
   phone: user.contact || user.phone || '',
   country: user.country || '',
+  responsibility: user.responsibility || '',
   role: roleToLabel[user.role] || user.role || 'Client',
   status: statusToLabel[user.status] || user.status || 'Unknown'
 });
@@ -83,6 +84,7 @@ const AdminUsers = () => {
     phone: '',
     country: '',
     role: 'Client',
+    responsibility: '',
     status: 'Active'
   });
 
@@ -158,6 +160,7 @@ const AdminUsers = () => {
       phone: user.phone || '',
       country: user.country,
       role: user.role,
+      responsibility: user.responsibility || '',
       status: user.status
     });
   };
@@ -177,6 +180,7 @@ const AdminUsers = () => {
           contact: editFormData.phone,
           country: editFormData.country,
           role: roleToApi[editFormData.role],
+          responsibility: editFormData.role === 'Team Member' ? editFormData.responsibility : '',
           status: editFormData.status.toLowerCase().replace('-', '')
         })
       });
@@ -278,7 +282,7 @@ const AdminUsers = () => {
 
           {/* Role Filter Tabs */}
           <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-            {['ALL', 'Client', 'VIP Client', 'Admin'].map((role) => (
+            {['ALL', 'Client', 'VIP Client', 'Team Member', 'Admin'].map((role) => (
               <button
                 key={role}
                 onClick={() => setRoleFilter(role)}
@@ -365,6 +369,8 @@ const AdminUsers = () => {
                               ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
                               : user.role === 'VIP Client'
                               ? 'bg-yellow-400/15 text-yellow-300 border-yellow-400/40'
+                                : user.role === 'Team Member'
+                                ? 'bg-cyan-400/15 text-cyan-200 border-cyan-400/40'
                               : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                           }`}
                         >
@@ -511,10 +517,30 @@ const AdminUsers = () => {
                   >
                     <option value="Client">Client</option>
                     <option value="VIP Client">VIP Client</option>
+                    <option value="Team Member">Team Member</option>
                     <option value="Admin">Admin</option>
                   </select>
                 </div>
               </div>
+
+              {editFormData.role === 'Team Member' && (
+                <div className="space-y-1">
+                  <label htmlFor="team-member-responsibility" className="text-xs font-bold text-gray-300">
+                    Team Member Responsibility *
+                  </label>
+                  <textarea
+                    id="team-member-responsibility"
+                    required
+                    maxLength={500}
+                    rows={3}
+                    value={editFormData.responsibility}
+                    onChange={(e) => setEditFormData({ ...editFormData, responsibility: e.target.value })}
+                    placeholder="Describe this team member's responsibilities..."
+                    className="w-full resize-y bg-[#121003] border border-amber-400/30 rounded-xl px-4 py-2.5 text-xs text-white placeholder:text-gray-500 focus:outline-none focus:border-amber-400"
+                  />
+                  <p className="text-right text-[10px] text-gray-500">{editFormData.responsibility.length}/500</p>
+                </div>
+              )}
 
               {/* Status Selector */}
               <div className="space-y-1">

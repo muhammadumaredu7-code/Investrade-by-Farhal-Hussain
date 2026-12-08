@@ -85,8 +85,14 @@ const userSchema = new mongoose.Schema({
     },
     role: {
         type: String,
-        enum: ['admin', 'vip_client', 'client', 'user'],
+        enum: ['admin', 'vip_client', 'team_member', 'client', 'user'],
         default: 'client'
+    },
+    responsibility: {
+        type: String,
+        trim: true,
+        maxlength: 500,
+        default: ''
     },
     status: {
         type: String,

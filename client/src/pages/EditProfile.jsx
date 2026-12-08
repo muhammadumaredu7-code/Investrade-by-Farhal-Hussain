@@ -63,6 +63,14 @@ const normalizePhoneNumber = (phone, country) => {
   }
 };
 
+const roleLabels = {
+  admin: 'Administrator',
+  vip_client: 'VIP Client',
+  team_member: 'Team Member',
+  client: 'Client',
+  user: 'Client'
+};
+
 const EditProfile = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -83,7 +91,9 @@ const EditProfile = () => {
       country: '',
       username: '',
       psxAccountNumber: '',
-      mt5Id: ''
+      mt5Id: '',
+      role: '',
+      responsibility: ''
     }
   ));
   const [selectedAvatar, setSelectedAvatar] = useState(null);
@@ -206,7 +216,9 @@ const EditProfile = () => {
           username: user.username || '',
           psxAccountNumber: user.psxAccountNumber || '',
           mt5Id: user.mt5Id || '',
-          avatar: user.image || ''
+          avatar: user.image || '',
+          role: user.role || '',
+          responsibility: user.responsibility || ''
         }));
       })
       .catch((error) => console.error('Unable to load the saved profile.', error));
@@ -579,17 +591,23 @@ const EditProfile = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
               <h3 className="flex items-center gap-2 text-base font-black text-white">
                 <span className="rounded-xl border border-cyan-300/20 bg-cyan-400/10 p-2"><User className="h-4 w-4 text-cyan-300" /></span>
-                {activeRole === 'admin' ? 'Administrator Credentials' : 'Client Credentials'}
+                {profile.role === 'team_member'
+                  ? 'Team Member Credentials'
+                  : activeRole === 'admin'
+                    ? 'Administrator Credentials'
+                    : 'Client Credentials'}
               </h3>
 
               <span
                 className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border ${
-                  activeRole === 'admin'
+                  profile.role === 'team_member'
+                    ? 'bg-cyan-400/15 text-cyan-200 border-cyan-400/40'
+                    : activeRole === 'admin'
                     ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
                     : 'bg-[#a3e635]/20 text-[#a3e635] border-[#a3e635]/40'
                 }`}
               >
-                {profile.badge || activeRole}
+                {roleLabels[profile.role] || profile.badge || activeRole}
               </span>
             </div>
 
@@ -615,9 +633,17 @@ const EditProfile = () => {
 
               <div className="min-w-0 space-y-1 text-center sm:text-left">
                 <h4 className="text-lg font-black text-white">{profile.fullName || 'User Name'}</h4>
-                <p className={`text-xs font-bold ${activeRole === 'admin' ? 'text-amber-300' : 'text-[#a3e635]'}`}>
-                  {profile.occupation}
-                </p>
+                {profile.role !== 'team_member' && (
+                  <p className={`text-xs font-bold ${activeRole === 'admin' ? 'text-amber-300' : 'text-[#a3e635]'}`}>
+                    {profile.occupation}
+                  </p>
+                )}
+                {profile.role === 'team_member' && profile.responsibility && (
+                  <div className="mt-3 max-w-xl rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] p-3 text-left">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-cyan-200">Your responsibility</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-200">{profile.responsibility}</p>
+                  </div>
+                )}
                 <p className="text-[11px] text-gray-400">PNG, JPG, or WebP · maximum 5 MB</p>
                 <div className="flex flex-wrap justify-center gap-2 pt-2 sm:justify-start">
                   <label
