@@ -568,6 +568,10 @@ const AdminAnalytics = () => {
     blogsLoading,
     blogsError,
     refreshBlogs,
+    contactContentLoading,
+    contactContentError,
+    refreshContactPage,
+    saveContactPage,
     accountOpeningContentLoading,
     saveAccountOpeningPage,
     saveCommunityPage,
@@ -748,6 +752,16 @@ const AdminAnalytics = () => {
           return false;
         }
         await saveAccountOpeningPage(contentToSave);
+      } else if (activeSource.key === 'contactPage') {
+        if (contactContentLoading) {
+          toast.error('Contact page content is still loading. Please try again in a moment.');
+          return false;
+        }
+        if (contactContentError) {
+          toast.error('Contact page content could not be loaded. Retry before making changes.');
+          return false;
+        }
+        await saveContactPage(contentToSave);
       } else {
         updateSiteContent(activeSource.key, contentToSave);
       }
@@ -1351,6 +1365,31 @@ const AdminAnalytics = () => {
                 </label>
               )}
             </div>
+
+            {activeSource.key === 'contactPage' && (
+              <div className={`flex flex-col gap-3 rounded-xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                contactContentError
+                  ? 'border-rose-300/20 bg-rose-300/[0.05] text-rose-100'
+                  : 'border-cyan-300/15 bg-cyan-300/[0.04] text-gray-300'
+              }`}>
+                <p role={contactContentError ? 'alert' : 'status'}>
+                  {contactContentLoading
+                    ? 'Loading the live Contact page content...'
+                    : contactContentError
+                      ? `Contact content is unavailable: ${contactContentError}`
+                      : 'Changes here are saved to the Contact API and appear on the client Contact page.'}
+                </p>
+                {contactContentError && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshContactPage().catch(() => {})}
+                    className="shrink-0 font-bold text-rose-100 underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
 
             {activeSource.key === 'accountManagementPage' && (
               <div className="space-y-4 rounded-2xl border border-lime-300/15 bg-lime-300/[0.04] p-4 sm:p-5">

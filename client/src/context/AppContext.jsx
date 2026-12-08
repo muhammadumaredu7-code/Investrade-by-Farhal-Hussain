@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import dummyData from '../assets/dummyData.json';
 import { API_BASE_URL } from '../config/api.js';
+import { requestContactApi } from '../utils/contactApi.js';
 import { useAuth } from './authContext.js';
 
 
@@ -406,6 +407,8 @@ export const AppContextProvider = ({ children }) => {
     ...loadSiteContent(),
     blogs: []
   }));
+  const [contactContentLoading, setContactContentLoading] = useState(true);
+  const [contactContentError, setContactContentError] = useState('');
   const [blogsLoading, setBlogsLoading] = useState(true);
   const [blogsError, setBlogsError] = useState('');
   const [accountOpeningContentLoading, setAccountOpeningContentLoading] = useState(true);
@@ -450,6 +453,73 @@ export const AppContextProvider = ({ children }) => {
       ...current,
       blogs: typeof update === 'function' ? update(current.blogs) : update
     }));
+  }, []);
+
+  const refreshContactPage = useCallback(async () => {
+    setContactContentLoading(true);
+    setContactContentError('');
+    try {
+      const result = await requestContactApi();
+      if (!result.contactPage || typeof result.contactPage !== 'object') {
+        throw new Error('The saved Contact page response is invalid.');
+      }
+      const contactPage = mergeSiteContent(dummyData.contactPage, result.contactPage);
+      setSiteContent((current) => ({ ...current, contactPage }));
+      return contactPage;
+    } catch (error) {
+      if (error.status === 404) {
+        setSiteContent((current) => ({
+          ...current,
+          contactPage: current.contactPage || dummyData.contactPage
+        }));
+        return null;
+      }
+      setContactContentError(error.message || 'Contact page content could not be loaded.');
+      console.error('Unable to load Contact page content from the database.', error);
+      throw error;
+    } finally {
+      setContactContentLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshContactPage().catch(() => {});
+  }, [refreshContactPage]);
+
+  const saveContactPage = useCallback(async (contactPage) => {
+    const body = JSON.stringify({ contactPage });
+    let result;
+    try {
+      result = await requestContactApi('', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      });
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      try {
+        result = await requestContactApi('', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body
+        });
+      } catch (createError) {
+        if (createError.status !== 409) throw createError;
+        result = await requestContactApi('', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body
+        });
+      }
+    }
+
+    if (!result.contactPage || typeof result.contactPage !== 'object') {
+      throw new Error('The saved Contact page response is invalid.');
+    }
+    const savedPage = mergeSiteContent(dummyData.contactPage, result.contactPage);
+    setContactContentError('');
+    setSiteContent((current) => ({ ...current, contactPage: savedPage }));
+    return savedPage;
   }, []);
 
   useEffect(() => {
@@ -1030,7 +1100,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
       {children}
     </AppContext.Provider>
   );

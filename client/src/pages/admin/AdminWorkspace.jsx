@@ -6,8 +6,8 @@ import {
   Crown,
   GraduationCap,
   LayoutDashboard,
+  MessageCircle,
   Package,
-  ShieldAlert,
   ShieldCheck,
   Settings,
   Users,
@@ -25,6 +25,7 @@ import AdminProducts from './AdminProducts.jsx';
 import AdminAccountRequests from './AdminAccountRequests.jsx';
 import AdminAccountManagementRequests from './AdminAccountManagementRequests.jsx';
 import AdminAnalytics from './AdminAnalytics.jsx';
+import AdminSupport from './AdminSupport.jsx';
 
 const sectionVisuals = {
   LayoutDashboard: { Icon: LayoutDashboard, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
@@ -36,7 +37,7 @@ const sectionVisuals = {
   Package: { Icon: Package, color: 'text-violet-300', surface: 'border-violet-300/20 bg-violet-400/10 group-hover:bg-violet-400/20' },
   ClipboardList: { Icon: ClipboardList, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
   BarChart3: { Icon: BarChart3, color: 'text-emerald-300', surface: 'border-emerald-300/20 bg-emerald-400/10 group-hover:bg-emerald-400/20' },
-  ShieldAlert: { Icon: ShieldAlert, color: 'text-rose-300', surface: 'border-rose-300/20 bg-rose-400/10 group-hover:bg-rose-400/20' },
+  MessageCircle: { Icon: MessageCircle, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
   Settings: { Icon: Settings, color: 'text-slate-300', surface: 'border-slate-300/20 bg-slate-400/10 group-hover:bg-slate-400/20' }
 };
 
@@ -59,6 +60,7 @@ const AdminWorkspace = () => {
   if (activeItem.path === '/admin/account-requests') return <AdminAccountRequests />;
   if (activeItem.path === '/admin/managed-accounts') return <AdminAccountManagementRequests />;
   if (activeItem.path === '/admin/analytics') return <AdminAnalytics />;
+  if (activeItem.path === '/admin/support') return <AdminSupport />;
 
   const isDashboard = activeItem.path === '/admin/dashboard';
   const ActiveIcon = getSectionVisual(activeItem.icon).Icon;

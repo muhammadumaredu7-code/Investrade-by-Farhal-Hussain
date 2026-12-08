@@ -639,9 +639,8 @@ const EditProfile = () => {
                   </p>
                 )}
                 {profile.role === 'team_member' && profile.responsibility && (
-                  <div className="mt-3 max-w-xl rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] p-3 text-left">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-cyan-200">Your responsibility</p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-200">{profile.responsibility}</p>
+                  <div className="mt-3 inline-flex max-w-xl rounded-xl border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-left shadow-[0_0_16px_rgba(103,232,249,0.08)]">
+                    <p className="whitespace-pre-wrap text-sm font-semibold leading-relaxed text-cyan-100">{profile.responsibility}</p>
                   </div>
                 )}
                 <p className="text-[11px] text-gray-400">PNG, JPG, or WebP · maximum 5 MB</p>

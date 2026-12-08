@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { getContentIcon } from './ContentIcons.jsx';
+import { requestContactApi } from '../../utils/contactApi.js';
 
 const getContactHref = ({ icon, value, contactUrl }) => {
   if (contactUrl?.trim()) {
@@ -63,20 +64,36 @@ const Contact = () => {
     message: ''
   });
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [openFaq, setOpenFaq] = useState(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.message) return;
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
-    }, 4000);
+    setIsSubmitting(true);
+    setSubmitError('');
+    try {
+      await requestContactApi('/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          email: formData.email.trim(),
+          subject: formData.subject,
+          message: formData.message.trim()
+        })
+      });
+      setSubmitted(true);
+    } catch (error) {
+      console.error('Unable to send contact message.', error);
+      setSubmitError(error.message || 'Your message could not be sent. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!data) return null;
@@ -207,19 +224,35 @@ const Contact = () => {
                 {submitted ? (
                   <div className="p-8 rounded-2xl bg-[#a3e635]/15 border border-[#a3e635]/50 text-center space-y-3 animate-in fade-in duration-500">
                     <CheckCircle2 className="w-12 h-12 text-[#a3e635] mx-auto" />
-                    <h4 className="text-xl font-black text-white">Message Sent!</h4>
+                    <h4 className="text-xl font-black text-white">Message received</h4>
                     <p className="text-xs text-gray-300">
-                      Thank you for contacting Investrade. Our team will get back to you shortly.
+                      Your support request is now with our team. We will follow up using the email address you provided.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmitted(false);
+                        setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
+                      }}
+                      className="rounded-xl border border-[#a3e635]/30 px-4 py-2 text-xs font-bold text-[#bef264] transition hover:bg-[#a3e635]/10"
+                    >
+                      Send another message
+                    </button>
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-4">
+                    {submitError && (
+                      <p role="alert" className="rounded-xl border border-rose-300/25 bg-rose-400/10 px-4 py-3 text-xs text-rose-200">
+                        {submitError}
+                      </p>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1">
                         <label className="text-xs font-bold text-gray-300">Full Name *</label>
                         <input
                           type="text"
                           required
+                          maxLength={120}
                           placeholder="Juan Dela Cruz"
                           value={formData.name}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -232,6 +265,7 @@ const Contact = () => {
                         <input
                           type="email"
                           required
+                          maxLength={254}
                           placeholder="juan@example.com"
                           value={formData.email}
                           onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -259,6 +293,7 @@ const Contact = () => {
                       <textarea
                         rows="4"
                         required
+                        maxLength={5000}
                         placeholder="Write your message or question here..."
                         value={formData.message}
                         onChange={(e) => setFormData({ ...formData, message: e.target.value })}
@@ -268,10 +303,11 @@ const Contact = () => {
 
                     <button
                       type="submit"
-                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_25px_rgba(163,230,53,0.4)] hover:shadow-[0_0_35px_rgba(163,230,53,0.7)] cursor-pointer"
+                      disabled={isSubmitting}
+                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_25px_rgba(163,230,53,0.4)] hover:shadow-[0_0_35px_rgba(163,230,53,0.7)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      <Send className="w-4 h-4" />
-                      <span>Send Message</span>
+                      {isSubmitting ? <Clock className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      <span>{isSubmitting ? 'Sending...' : 'Send Message'}</span>
                     </button>
                   </form>
                 )}

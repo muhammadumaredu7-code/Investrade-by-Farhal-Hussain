@@ -2216,9 +2216,9 @@
       },
       {
         "id": "9",
-        "label": "Security & Logs",
-        "path": "/admin/security",
-        "icon": "ShieldAlert"
+        "label": "Chat & Support",
+        "path": "/admin/support",
+        "icon": "MessageCircle"
       },
       {
         "id": "10",
