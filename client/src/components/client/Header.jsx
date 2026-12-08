@@ -215,7 +215,20 @@ const Header = () => {
         }`}>
           
           {/* 1. LOGO SECTION */}
-          <Link
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((isOpen) => !isOpen)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-100 transition-colors hover:bg-white/10 hover:text-[#a3e635] min-[1200px]:hidden"
+            >
+              {mobileMenuOpen
+                ? <X className="h-5 w-5 text-[#a3e635]" />
+                : <Menu className="h-5 w-5" />}
+            </button>
+            <Link
               to="/home"
               aria-label="Investrade home"
               onClick={() => {
@@ -242,7 +255,8 @@ const Header = () => {
                   <span>{headerData.fallbackBrandName || 'Investrade'}</span>
                 </div>
               )}
-          </Link>
+            </Link>
+          </div>
 
             {/* 2. DESKTOP NAVIGATION LINKS */}
             <div className="hidden min-w-0 items-center justify-center gap-0 min-[1200px]:flex">
@@ -448,23 +462,13 @@ const Header = () => {
               )
             )}
 
-            {/* Mobile Hamburger Menu Toggle */}
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="p-2 text-gray-100 transition-colors hover:text-[#a3e635] min-[1200px]:hidden"
-            >
-              {mobileMenuOpen
-                ? <X className="w-6 h-6 text-rose-400" />
-                : <Menu className="w-6 h-6 text-sky-300" />}
-            </button>
           </div>
         </div>
       </nav>
 
       {/* ---------------- MOBILE RESPONSIVE DRAWER ---------------- */}
       {mobileMenuOpen && (
-        <div className="mx-auto mt-2 max-w-[1440px] space-y-3 rounded-3xl border border-white/10 bg-black/98 px-4 pb-6 pt-3 shadow-xl backdrop-blur-xl animate-in fade-in duration-200 min-[1200px]:hidden">
+        <div id="mobile-navigation" className="mx-auto mt-2 max-w-[1440px] space-y-3 rounded-3xl border border-white/10 bg-black/98 px-4 pb-6 pt-3 shadow-xl backdrop-blur-xl animate-in fade-in duration-200 min-[1200px]:hidden">
           {!isLoading && user ? (
             <div className="space-y-3">
               <Link
