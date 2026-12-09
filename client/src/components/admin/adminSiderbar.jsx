@@ -27,6 +27,7 @@ import {
 
 import dummyData from '../../assets/dummyData.json';
 import { API_BASE_URL } from '../../config/api.js';
+import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const AdminSidebar = () => {
   const location = useLocation();
@@ -42,7 +43,7 @@ const AdminSidebar = () => {
   const [notificationLoading, setNotificationLoading] = useState(true);
   const notificationPanelRef = useRef(null);
   const { navigation, logoutLabel } = dummyData.adminSidebar;
-  const displayName = currentUser?.name || currentUser?.email || 'Administrator';
+  const displayName = getUserDisplayName(currentUser, 'Administrator');
   const initials = displayName
     .trim()
     .split(/\s+/)

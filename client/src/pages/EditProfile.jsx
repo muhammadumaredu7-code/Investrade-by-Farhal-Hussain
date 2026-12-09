@@ -74,7 +74,7 @@ const roleLabels = {
 const EditProfile = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, refreshUser, clearLocalUser } = useAuth();
+  const { user, refreshUser, updateUser, clearLocalUser } = useAuth();
   const activeRole = location.pathname.startsWith('/admin') ? 'admin' : 'client';
   const userId = user?._id || user?.id;
   const fallbackPath = activeRole === 'admin'
@@ -255,10 +255,24 @@ const EditProfile = () => {
         })
       });
       const result = await response.json();
-      if (!response.ok || !result.success) {
+      if (!response.ok || !result.success || !result.user) {
         throw new Error(result.message || 'Your profile could not be saved.');
       }
-      await refreshUser();
+      updateUser(result.user);
+      setProfile((current) => ({
+        ...current,
+        name: result.user.name || '',
+        fullName: result.user.name || '',
+        email: result.user.email || '',
+        username: result.user.username || '',
+        phone: normalizePhoneNumber(result.user.contact || '', getPhoneCountryCode(result.user.country, result.user.contact) || 'PK'),
+        country: result.user.country || '',
+        psxAccountNumber: result.user.psxAccountNumber || '',
+        mt5Id: result.user.mt5Id || '',
+        avatar: result.user.image || '',
+        role: result.user.role || '',
+        responsibility: result.user.responsibility || ''
+      }));
       triggerToast('Profile updated successfully.');
     } catch (error) {
       triggerErrorToast(error.message || 'Your profile could not be saved.');
@@ -436,12 +450,12 @@ const EditProfile = () => {
         body: formData
       });
       const result = await response.json();
-      if (!response.ok || !result.success) {
+      if (!response.ok || !result.success || !result.user) {
         throw new Error(result.message || 'Profile photo could not be uploaded.');
       }
       setProfile((current) => ({ ...current, avatar: result.user.image || '' }));
       clearAvatarSelection();
-      await refreshUser();
+      updateUser(result.user);
       triggerToast('Profile photo updated successfully.');
       if (result.warning) triggerErrorToast(result.warning);
     } catch (error) {
@@ -464,11 +478,11 @@ const EditProfile = () => {
         credentials: 'include'
       });
       const result = await response.json();
-      if (!response.ok || !result.success) {
+      if (!response.ok || !result.success || !result.user) {
         throw new Error(result.message || 'Profile photo could not be removed.');
       }
       setProfile((current) => ({ ...current, avatar: '' }));
-      await refreshUser();
+      updateUser(result.user);
       triggerToast('Profile photo removed.');
       if (result.warning) triggerErrorToast(result.warning);
     } catch (error) {

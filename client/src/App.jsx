@@ -6,6 +6,7 @@ import ClientVipGroups from './components/client/Dashboard/ClientVipGroups.jsx';
 import ClientCourses from './components/client/Dashboard/ClientCourses.jsx';
 import ClientSignals from './components/client/Dashboard/ClientSignals.jsx';
 import ClientSubscribedProducts from './components/client/Dashboard/ClientSubscribedProducts.jsx';
+import ClientSupport from './components/client/Dashboard/ClientSupport.jsx';
 import EditProfile from './pages/EditProfile.jsx';
 import VerifyCode from './pages/VerifyCode.jsx';
 import Header from './components/client/Header.jsx';
@@ -79,6 +80,7 @@ const App = () => {
         <Route path="/dashboard/courses" element={<RequireAuth><ClientCourses /></RequireAuth>} />
         <Route path="/dashboard/signals" element={<RequireAuth><ClientSignals /></RequireAuth>} />
         <Route path="/dashboard/products" element={<RequireAuth><ClientSubscribedProducts /></RequireAuth>} />
+        <Route path="/dashboard/support" element={<RequireAuth><ClientSupport /></RequireAuth>} />
         <Route path="/edit-profile" element={<RequireAuth><EditProfile /></RequireAuth>} />
         <Route path="/dashboard/edit-profile" element={<Navigate to="/edit-profile" replace />} />
         <Route path="/admin/settings" element={<Navigate to="/edit-profile" replace />} />

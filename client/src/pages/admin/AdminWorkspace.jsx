@@ -26,6 +26,7 @@ import AdminAccountRequests from './AdminAccountRequests.jsx';
 import AdminAccountManagementRequests from './AdminAccountManagementRequests.jsx';
 import AdminAnalytics from './AdminAnalytics.jsx';
 import AdminSupport from './AdminSupport.jsx';
+import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const sectionVisuals = {
   LayoutDashboard: { Icon: LayoutDashboard, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
@@ -84,7 +85,7 @@ const AdminWorkspace = () => {
                 </h1>
                 <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-gray-400">
                   {isDashboard
-                    ? `Welcome back, ${user.name || user.email}. Your administrative workspace is ready.`
+                    ? `Welcome back, ${getUserDisplayName(user, 'Administrator')}. Your administrative workspace is ready.`
                     : `Manage ${activeItem.label.toLowerCase()} from this workspace.`}
                 </p>
               </div>

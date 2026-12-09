@@ -6,6 +6,7 @@ import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { useAuth } from '../../context/authContext.js';
 import { API_BASE_URL } from '../../config/api.js';
+import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const createCourseForm = (course = null, user = null) => ({
   title: course?.title || '',
@@ -15,7 +16,7 @@ const createCourseForm = (course = null, user = null) => ({
   badge: course?.badge || '',
   pricePKR: course?.pricePKR || '',
   priceUSD: course?.priceUSD || '',
-  instructorName: course?.instructor?.name || user?.name || user?.username || user?.email?.split('@')[0] || '',
+  instructorName: course?.instructor?.name || getUserDisplayName(user, ''),
   instructorRole: course?.instructor?.role || 'Course Instructor',
   instructorAvatar: course?.instructor?.avatar || user?.image || '',
   thumbnail: course?.thumbnail || '',

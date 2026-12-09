@@ -1680,6 +1680,12 @@
         "icon": "Package"
       },
       {
+        "id": "8",
+        "label": "Support Messages",
+        "path": "/dashboard/support",
+        "icon": "MessageCircle"
+      },
+      {
         "id": "5",
         "label": "Write Blog",
         "path": "/write-blog",

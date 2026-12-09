@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
+import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { API_BASE_URL } from '../../../config/api.js';
 import {
   getCommunityMediaValidationError,
@@ -300,7 +301,7 @@ const Community = () => {
   const filteredPosts = activeCategory === 'All'
     ? posts
     : posts.filter((p) => p.category === activeCategory);
-  const currentUserName = user?.username?.trim() || user?.name?.trim() || user?.email || 'Community Member';
+  const currentUserName = getUserDisplayName(user, 'Community Member');
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">

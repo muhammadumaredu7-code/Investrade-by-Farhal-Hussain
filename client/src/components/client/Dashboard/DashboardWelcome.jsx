@@ -27,6 +27,7 @@ import {
 
 
 import dummyData from '../../../assets/dummyData.json';
+import { getUserDisplayName } from '../../../utils/userDisplay.js';
 
 const getInitials = (name, email) => {
   const value = (name || email || 'Investrade member').trim();
@@ -59,7 +60,7 @@ const DashboardWelcome = ({ user }) => {
 
   if (!data) return null;
 
-  const displayName = user?.name?.trim() || user?.email || 'Investrade member';
+  const displayName = getUserDisplayName(user);
   const roleLabel = user?.role === 'admin'
     ? 'Administrator'
     : user?.role === 'vip_client'
@@ -245,7 +246,7 @@ const DashboardWelcome = ({ user }) => {
                 />
               ) : (
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-lg font-black text-[#bef264]">
-                  {getInitials(user?.name, user?.email)}
+                  {getInitials(displayName, user?.email)}
                 </span>
               )}
               <div className="min-w-0">

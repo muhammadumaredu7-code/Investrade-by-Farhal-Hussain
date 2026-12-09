@@ -11,11 +11,13 @@ import {
   Phone,
   RefreshCw,
   Search,
+  Send,
   UserRound
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
-import { requestContactApi } from '../../utils/contactApi.js';
+import { requestContactApi, uploadSupportVoiceReply } from '../../utils/contactApi.js';
+import { SupportVoicePlayer, SupportVoiceRecorder } from '../../components/SupportVoiceMessage.jsx';
 
 const statusLabels = {
   new: 'New',
@@ -66,6 +68,8 @@ const AdminSupport = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatingId, setUpdatingId] = useState('');
+  const [replyDraft, setReplyDraft] = useState('');
+  const [replySending, setReplySending] = useState(false);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -90,8 +94,9 @@ const AdminSupport = () => {
 
   useEffect(() => {
     let active = true;
-    fetchSupportMessages(page, statusFilter)
-      .then((result) => {
+    const refreshInbox = async () => {
+      try {
+        const result = await fetchSupportMessages(page, statusFilter);
         if (!active) return;
         if (page > result.pagination.pages) {
           setPage(result.pagination.pages);
@@ -103,17 +108,21 @@ const AdminSupport = () => {
         setSelectedId((current) => result.messages.some((item) => item._id === current)
           ? current
           : result.messages[0]?._id || '');
-      })
-      .catch((loadError) => {
+      } catch (loadError) {
         if (!active) return;
         console.error('Unable to load support inbox.', loadError);
         setError(loadError.message || 'Support messages could not be loaded.');
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+    void refreshInbox();
+    const intervalId = window.setInterval(() => void refreshInbox(), 30000);
+    window.addEventListener('focus', refreshInbox);
     return () => {
       active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshInbox);
     };
   }, [page, statusFilter]);
 
@@ -132,6 +141,59 @@ const AdminSupport = () => {
   }, [messages, search]);
 
   const selectedMessage = filteredMessages.find((item) => item._id === selectedId) || filteredMessages[0];
+
+  const sendReply = async (event) => {
+    event.preventDefault();
+    if (!selectedMessage || !replyDraft.trim() || replySending) return;
+    setReplySending(true);
+    try {
+      const result = await requestContactApi(`/messages/${encodeURIComponent(selectedMessage._id)}/replies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: replyDraft.trim() })
+      });
+      if (statusFilter !== 'all' && result.supportMessage.status !== statusFilter) {
+        setReplyDraft('');
+        setLoading(true);
+        await loadMessages();
+      } else {
+        setMessages((current) => current.map((item) => item._id === selectedMessage._id
+          ? result.supportMessage
+          : item));
+        setReplyDraft('');
+      }
+      toast.success('Reply sent to the client inbox.');
+    } catch (sendError) {
+      console.error('Unable to send support reply.', sendError);
+      toast.error(sendError.message || 'Reply could not be sent.');
+    } finally {
+      setReplySending(false);
+    }
+  };
+
+  const sendVoiceReply = async (audioBlob, durationSeconds) => {
+    if (!selectedMessage || replySending) return false;
+    setReplySending(true);
+    try {
+      const result = await uploadSupportVoiceReply(selectedMessage._id, audioBlob, durationSeconds);
+      if (statusFilter !== 'all' && result.supportMessage.status !== statusFilter) {
+        setLoading(true);
+        await loadMessages();
+      } else {
+        setMessages((current) => current.map((item) => item._id === selectedMessage._id
+          ? result.supportMessage
+          : item));
+      }
+      toast.success('Voice message sent to the client inbox.');
+      return true;
+    } catch (sendError) {
+      console.error('Unable to send support voice message.', sendError);
+      toast.error(sendError.message || 'Voice message could not be sent.');
+      return false;
+    } finally {
+      setReplySending(false);
+    }
+  };
 
   const updateStatus = async (item, status) => {
     if (!item?._id || !statusLabels[status] || item.status === status) return;
@@ -271,7 +333,10 @@ const AdminSupport = () => {
                     <button
                       type="button"
                       key={item._id}
-                      onClick={() => setSelectedId(item._id)}
+                      onClick={() => {
+                        setSelectedId(item._id);
+                        setReplyDraft('');
+                      }}
                       className={`block w-full border-b border-white/[0.05] p-4 text-left transition hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300/40 ${
                         selectedMessage?._id === item._id ? 'bg-cyan-300/[0.06]' : ''
                       }`}
@@ -289,7 +354,11 @@ const AdminSupport = () => {
                         </span>
                       </span>
                       <span className="mt-3 block truncate text-xs font-semibold text-gray-200">{item.subject}</span>
-                      <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-gray-500">{item.message}</span>
+                      <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-gray-500">
+                        {item.replies?.[item.replies.length - 1]?.audioUrl
+                          ? 'Voice message'
+                          : item.replies?.[item.replies.length - 1]?.message || item.message}
+                      </span>
                       <span className="mt-3 flex items-center gap-1.5 text-[10px] text-gray-600">
                         <Clock3 className="h-3 w-3" aria-hidden="true" />{formatDate(item.createdAt)}
                       </span>
@@ -388,11 +457,83 @@ const AdminSupport = () => {
                     </div>
                   </div>
                   <div className="mt-6">
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400">Message</h3>
-                    <p className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-white/[0.07] bg-black/15 p-4 text-sm leading-7 text-gray-200">
-                      {selectedMessage.message}
-                    </p>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400">Conversation</h3>
+                    <div className="mt-3 space-y-4 rounded-xl border border-white/[0.07] bg-black/15 p-4">
+                      <div className="flex items-start gap-3">
+                        <SupportAvatar name={selectedMessage.name} image={selectedMessage.profileImage} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-semibold text-gray-500">
+                            {selectedMessage.name} · {formatDate(selectedMessage.createdAt)}
+                          </p>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-gray-200">
+                            {selectedMessage.message}
+                          </p>
+                        </div>
+                      </div>
+                      {(selectedMessage.replies || []).map((reply, index) => {
+                        const isAdminReply = reply.senderRole === 'admin';
+                        return (
+                          <div key={reply._id || `${reply.createdAt}-${index}`} className={`flex items-start gap-3 ${isAdminReply ? '' : 'justify-end'}`}>
+                            {isAdminReply && (
+                              <SupportAvatar name={reply.senderName || 'Support'} image={reply.senderImage} />
+                            )}
+                            <div className={`min-w-0 max-w-[88%] ${isAdminReply ? 'flex-1' : ''}`}>
+                              <p className={`text-[10px] font-semibold text-gray-500 ${isAdminReply ? '' : 'text-right'}`}>
+                                {isAdminReply ? reply.senderName || 'Investrade Support' : 'Client'} · {formatDate(reply.createdAt)}
+                              </p>
+                              <div className={`mt-2 rounded-xl border px-3.5 py-3 text-sm leading-6 ${
+                                isAdminReply
+                                  ? 'border-cyan-300/15 bg-cyan-300/[0.06] text-gray-100'
+                                  : 'border-white/10 bg-white/[0.035] text-gray-200'
+                              }`}>
+                                {reply.message && <p className="whitespace-pre-wrap break-words">{reply.message}</p>}
+                                {reply.audioUrl && (
+                                  <SupportVoicePlayer
+                                    src={reply.audioUrl}
+                                    durationSeconds={reply.audioDurationSeconds}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                            {!isAdminReply && (
+                              <SupportAvatar name={selectedMessage.name} image={selectedMessage.profileImage} />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
+                  <form onSubmit={sendReply} className="mt-5 border-t border-white/[0.07] pt-5">
+                    <label htmlFor="admin-support-reply" className="mb-2 block text-xs font-bold text-gray-300">
+                      Reply to client
+                    </label>
+                    <div className="flex items-end gap-2">
+                      <textarea
+                        id="admin-support-reply"
+                        rows={3}
+                        maxLength={5000}
+                        value={replyDraft}
+                        onChange={(event) => setReplyDraft(event.target.value)}
+                        placeholder="Write a clear, helpful response..."
+                        className="min-h-20 flex-1 resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3.5 py-3 text-sm text-white outline-none placeholder:text-gray-600 focus:border-cyan-300/35"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!replyDraft.trim() || replySending}
+                        className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-cyan-200 px-3.5 text-xs font-extrabold text-[#07100b] transition hover:-translate-y-0.5 hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {replySending ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                        <span className="hidden sm:inline">{replySending ? 'Sending' : 'Send reply'}</span>
+                      </button>
+                    </div>
+                    <SupportVoiceRecorder
+                      key={selectedMessage._id}
+                      onSend={sendVoiceReply}
+                      disabled={replySending}
+                      className="mt-3"
+                    />
+                    <p className="mt-2 text-[10px] text-gray-600">The client will see your reply in their dashboard support inbox.</p>
+                  </form>
                   {selectedMessage.status === 'resolved' && (
                     <p className="mt-5 inline-flex items-center gap-2 text-xs font-semibold text-emerald-200">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> This request is marked as resolved.

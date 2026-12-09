@@ -17,10 +17,12 @@ import {
   TrendingUp,
   ShieldCheck,
   ChevronRight,
-  Package
+  Package,
+  MessageCircle
 } from 'lucide-react';
 
 import dummyData from '../../../assets/dummyData.json';
+import { getUserDisplayName } from '../../../utils/userDisplay.js';
 
 const ClientSidebar = () => {
   const location = useLocation();
@@ -38,7 +40,7 @@ const ClientSidebar = () => {
   const dashboardPath = userId
     ? `/dashboard/${encodeURIComponent(userId)}`
     : '/dashboard';
-  const displayName = currentUser?.name || currentUser?.email || 'Investrade member';
+  const displayName = getUserDisplayName(currentUser);
   const initials = displayName
     .trim()
     .split(/\s+/)
@@ -74,6 +76,8 @@ const ClientSidebar = () => {
         return Zap;
       case 'Package':
         return Package;
+      case 'MessageCircle':
+        return MessageCircle;
       case 'PenTool':
         return PenTool;
       case 'UserEdit':
@@ -93,6 +97,8 @@ const ClientSidebar = () => {
         return 'bg-violet-400/10 text-violet-300 group-hover:bg-violet-400/20';
       case 'Package':
         return 'bg-cyan-400/10 text-cyan-300 group-hover:bg-cyan-400/20';
+      case 'MessageCircle':
+        return 'bg-emerald-400/10 text-emerald-300 group-hover:bg-emerald-400/20';
       case 'PenTool':
         return 'bg-pink-400/10 text-pink-300 group-hover:bg-pink-400/20';
       case 'UserEdit':

@@ -13,6 +13,7 @@ import { useAppContext } from '../../context/AppContext.jsx';
 import { useAuth } from '../../context/authContext.js';
 import { getContentIcon } from './ContentIcons.jsx';
 import { requestContactApi } from '../../utils/contactApi.js';
+import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const getContactHref = ({ icon, value, contactUrl }) => {
   if (contactUrl?.trim()) {
@@ -58,6 +59,7 @@ const getContactHref = ({ icon, value, contactUrl }) => {
 const Contact = () => {
   const { siteContent } = useAppContext();
   const { user } = useAuth();
+  const displayName = user ? getUserDisplayName(user) : '';
   const data = siteContent.contactPage;
   const [formData, setFormData] = useState({
     name: '',
@@ -242,7 +244,7 @@ const Contact = () => {
                       onClick={() => {
                         setSubmitted(false);
                         setFormData({
-                          name: user?.name || '',
+                          name: displayName,
                           whatsappNumber: user?.contact || '',
                           subject: 'General Inquiry',
                           message: ''
@@ -262,14 +264,14 @@ const Contact = () => {
                     )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1">
-                        <label className="text-xs font-bold text-gray-300">Full Name *</label>
+                        <label className="text-xs font-bold text-gray-300">{user ? 'Username *' : 'Full Name *'}</label>
                         <input
                           type="text"
                           required
                           maxLength={120}
                           placeholder="Juan Dela Cruz"
-                          value={user?.name || formData.name}
-                          readOnly={Boolean(user?.name)}
+                          value={user ? displayName : formData.name}
+                          readOnly={Boolean(user)}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                           className="w-full bg-[#081806] border border-[#a3e635]/30 rounded-xl px-4 py-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#a3e635] transition-colors read-only:cursor-not-allowed read-only:opacity-75"
                         />

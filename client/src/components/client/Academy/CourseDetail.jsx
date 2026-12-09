@@ -18,6 +18,7 @@ import {
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
+import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { API_BASE_URL } from '../../../config/api.js';
 
 const CourseDetail = () => {
@@ -474,11 +475,11 @@ const CourseDetail = () => {
                     <img src={user.image} alt="" className="h-9 w-9 rounded-xl border border-[#a3e635]/30 object-cover" />
                   ) : (
                     <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#a3e635]/30 bg-[#a3e635]/10 text-xs font-bold text-[#a3e635]">
-                      {(user.name || user.username || 'S').trim().charAt(0).toUpperCase()}
+                      {getUserDisplayName(user, 'Student').trim().charAt(0).toUpperCase()}
                     </span>
                   )}
                   <p className="text-xs text-gray-400">
-                    Commenting as <span className="font-bold text-white">{user.name || user.username || 'Student'}</span>
+                    Commenting as <span className="font-bold text-white">{getUserDisplayName(user, 'Student')}</span>
                   </p>
                 </div>
 

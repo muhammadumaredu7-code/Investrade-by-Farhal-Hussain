@@ -18,6 +18,7 @@ import {
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
+import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { requestBlogApi } from '../../../utils/blogApi.js';
 import { isBlogVideoEmbedUrl } from '../../../utils/blogMedia.js';
 
@@ -335,7 +336,7 @@ const BlogDetail = () => {
               {user ? (
                 <>
                   <p className="text-xs text-gray-400">
-                    Commenting as <span className="font-bold text-white">{user.username || user.name || user.email}</span>
+                    Commenting as <span className="font-bold text-white">{getUserDisplayName(user)}</span>
                   </p>
                   <textarea
                     rows="3"

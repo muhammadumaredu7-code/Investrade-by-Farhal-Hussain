@@ -18,3 +18,14 @@ export const requestContactApi = async (path = '', options = {}) => {
   }
   return result;
 };
+
+export const uploadSupportVoiceReply = async (messageId, audioBlob, durationSeconds) => {
+  const formData = new FormData();
+  const extension = audioBlob.type.split(';')[0].split('/')[1] || 'webm';
+  formData.append('audio', audioBlob, `voice-message.${extension}`);
+  formData.append('durationSeconds', String(durationSeconds));
+  return requestContactApi(`/messages/${encodeURIComponent(messageId)}/voice-replies`, {
+    method: 'POST',
+    body: formData
+  });
+};

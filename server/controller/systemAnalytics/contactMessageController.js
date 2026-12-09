@@ -1,8 +1,64 @@
 import mongoose from "mongoose";
+import cloudinary from "../../config/cloudinary.js";
 import ContactMessage from "../../model/systemAnalytics/contactMessageModal.js";
+import User from "../../model/User.js";
 
 const MESSAGE_STATUSES = new Set(["new", "in_progress", "resolved"]);
 const SUBMISSION_FIELDS = new Set(["name", "whatsappNumber", "subject", "message"]);
+const MAX_REPLY_LENGTH = 5000;
+const MAX_VOICE_DURATION_SECONDS = 120;
+const SUPPORT_AUDIO_FOLDER = "investrade/support-voice";
+const SUPPORT_AUDIO_MIME_TYPES = new Set([
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/wav",
+    "audio/x-wav"
+]);
+
+const serializeReplies = (replies = []) => replies.map((reply) => {
+    const safeReply = { ...reply };
+    delete safeReply.senderId;
+    return safeReply;
+});
+
+const serializeSupportMessage = (message, profile) => {
+    const { userId, ...safeMessage } = message;
+    safeMessage.replies = serializeReplies(safeMessage.replies);
+    if (!profile) return safeMessage;
+    return {
+        ...safeMessage,
+        name: profile.name ?? safeMessage.name ?? "",
+        email: profile.email ?? safeMessage.email ?? "",
+        whatsappNumber: profile.contact ?? safeMessage.whatsappNumber ?? "",
+        profileImage: profile.image ?? safeMessage.profileImage ?? "",
+        country: profile.country ?? safeMessage.country ?? ""
+    };
+};
+
+const hydrateSupportMessages = async (messages) => {
+    const userIds = [...new Set(messages
+        .map((message) => message.userId)
+        .filter(Boolean)
+        .map(String))];
+    if (userIds.length === 0) return messages.map((message) => serializeSupportMessage(message));
+
+    const profiles = await User.find({ _id: { $in: userIds } })
+        .select("_id name email image contact country")
+        .lean();
+    const profileById = new Map(profiles.map((profile) => [String(profile._id), profile]));
+    return messages.map((message) => serializeSupportMessage(
+        message,
+        profileById.get(String(message.userId))
+    ));
+};
+
+const serializeClientMessage = (message) => {
+    const { userId, profileImage, whatsappNumber, country, ...safeMessage } = message;
+    safeMessage.replies = serializeReplies(safeMessage.replies);
+    return safeMessage;
+};
 
 const sendError = (res, error, operation) => {
     if (error.name === "ValidationError" || error.name === "StrictModeError" || error.name === "CastError") {
@@ -11,6 +67,59 @@ const sendError = (res, error, operation) => {
 
     console.error(`${operation}:`, error);
     return res.status(500).json({ success: false, message: "The support request could not be completed." });
+};
+
+const uploadSupportAudio = (buffer) => new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({
+        folder: SUPPORT_AUDIO_FOLDER,
+        resource_type: "video"
+    }, (error, result) => {
+        if (error) return reject(error);
+        if (!result?.secure_url || !result.public_id) {
+            return reject(new Error("Voice upload did not return a secure media URL."));
+        }
+        return resolve(result);
+    });
+    stream.end(buffer);
+});
+
+const deleteSupportAudio = async (publicId) => {
+    if (!publicId) return;
+    try {
+        await cloudinary.uploader.destroy(publicId, { resource_type: "video" });
+    } catch (error) {
+        console.error("Could not remove an unlinked support voice message.", {
+            name: error.name,
+            code: error.code
+        });
+    }
+};
+
+const findReplyTarget = async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.messageId)) {
+        res.status(400).json({ success: false, message: "Support message ID is invalid." });
+        return null;
+    }
+
+    const supportMessage = await ContactMessage.findById(req.params.messageId);
+    if (!supportMessage) {
+        res.status(404).json({ success: false, message: "Support conversation was not found." });
+        return null;
+    }
+    const isAdmin = req.user.role === "admin";
+    if (!isAdmin && String(supportMessage.userId) !== String(req.user._id)) {
+        res.status(404).json({ success: false, message: "Support conversation was not found." });
+        return null;
+    }
+    return { supportMessage, isAdmin };
+};
+
+const serializeUpdatedReply = async (supportMessage, isAdmin) => {
+    const updatedMessage = supportMessage.toObject();
+    const [serializedMessage] = isAdmin
+        ? await hydrateSupportMessages([updatedMessage])
+        : [serializeClientMessage(updatedMessage)];
+    return serializedMessage;
 };
 
 export const createContactMessage = async (req, res) => {
@@ -80,20 +189,134 @@ export const listContactMessages = async (req, res) => {
         const filter = status === "all" ? {} : { status };
         const [messages, total] = await Promise.all([
             ContactMessage.find(filter)
-                .select("name email whatsappNumber profileImage country subject message status createdAt updatedAt")
+                .select("userId name email whatsappNumber profileImage country subject message status replies createdAt updatedAt")
                 .sort({ createdAt: -1, _id: -1 })
                 .skip((page - 1) * limit)
                 .limit(limit)
                 .lean(),
             ContactMessage.countDocuments(filter)
         ]);
+        const hydratedMessages = await hydrateSupportMessages(messages);
         return res.status(200).json({
             success: true,
-            messages,
+            messages: hydratedMessages,
             pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }
         });
     } catch (error) {
         return sendError(res, error, "Unable to load support messages");
+    }
+};
+
+export const listMyContactMessages = async (req, res) => {
+    try {
+        const messages = await ContactMessage.find({ userId: String(req.user._id) })
+            .select("name email subject message status replies createdAt updatedAt")
+            .sort({ updatedAt: -1, _id: -1 })
+            .limit(100)
+            .lean();
+        return res.status(200).json({
+            success: true,
+            messages: messages.map(serializeClientMessage)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to load your support messages");
+    }
+};
+
+export const addContactMessageReply = async (req, res) => {
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)
+        || Object.keys(req.body).length !== 1 || typeof req.body.message !== "string") {
+        return res.status(400).json({ success: false, message: "Provide only a message to send as your reply." });
+    }
+    const message = req.body.message.trim();
+    if (!message || message.length > MAX_REPLY_LENGTH) {
+        return res.status(400).json({
+            success: false,
+            message: `Replies must contain 1 to ${MAX_REPLY_LENGTH} characters.`
+        });
+    }
+
+    try {
+        const target = await findReplyTarget(req, res);
+        if (!target) return;
+        const { supportMessage, isAdmin } = target;
+
+        supportMessage.replies.push({
+            senderRole: isAdmin ? "admin" : "client",
+            senderId: String(req.user._id),
+            senderName: req.user.name || req.user.email || (isAdmin ? "Investrade Support" : "Client"),
+            senderImage: req.user.image || "",
+            message
+        });
+        supportMessage.status = "in_progress";
+        await supportMessage.save();
+
+        return res.status(201).json({
+            success: true,
+            message: "Your reply has been added to the conversation.",
+            supportMessage: await serializeUpdatedReply(supportMessage, isAdmin)
+        });
+    } catch (error) {
+        return sendError(res, error, "Unable to add support reply");
+    }
+};
+
+export const addContactVoiceReply = async (req, res) => {
+    const mimeType = req.file?.mimetype?.split(";")[0].trim().toLowerCase();
+    const claimedDuration = Number(req.body?.durationSeconds);
+    if (!req.file || !SUPPORT_AUDIO_MIME_TYPES.has(mimeType)) {
+        return res.status(400).json({ success: false, message: "Choose a supported voice recording to send." });
+    }
+    if (!Number.isFinite(claimedDuration) || claimedDuration < 1 || claimedDuration > MAX_VOICE_DURATION_SECONDS) {
+        return res.status(400).json({
+            success: false,
+            message: `Voice notes must be between 1 and ${MAX_VOICE_DURATION_SECONDS} seconds.`
+        });
+    }
+
+    let uploadedAudio;
+    let replySaved = false;
+    try {
+        const target = await findReplyTarget(req, res);
+        if (!target) return;
+        const { supportMessage, isAdmin } = target;
+        uploadedAudio = await uploadSupportAudio(req.file.buffer);
+
+        const cloudDuration = Number(uploadedAudio.duration);
+        const durationSeconds = Math.round(Number.isFinite(cloudDuration) && cloudDuration > 0
+            ? cloudDuration
+            : claimedDuration);
+        if (durationSeconds > MAX_VOICE_DURATION_SECONDS
+            || (Number.isFinite(cloudDuration) && cloudDuration > MAX_VOICE_DURATION_SECONDS + 1)) {
+            await deleteSupportAudio(uploadedAudio.public_id);
+            return res.status(400).json({
+                success: false,
+                message: `Voice notes cannot exceed ${MAX_VOICE_DURATION_SECONDS} seconds.`
+            });
+        }
+
+        supportMessage.replies.push({
+            senderRole: isAdmin ? "admin" : "client",
+            senderId: String(req.user._id),
+            senderName: req.user.name || req.user.email || (isAdmin ? "Investrade Support" : "Client"),
+            senderImage: req.user.image || "",
+            message: "",
+            audioUrl: uploadedAudio.secure_url,
+            audioDurationSeconds: durationSeconds,
+            audioMimeType: mimeType
+        });
+        supportMessage.status = "in_progress";
+        await supportMessage.save();
+        replySaved = true;
+
+        return res.status(201).json({
+            success: true,
+            message: "Your voice message has been added to the conversation.",
+            supportMessage: await serializeUpdatedReply(supportMessage, isAdmin)
+        });
+    } catch (error) {
+        if (!replySaved) await deleteSupportAudio(uploadedAudio?.public_id);
+        return sendError(res, error, "Unable to add support voice message");
     }
 };
 

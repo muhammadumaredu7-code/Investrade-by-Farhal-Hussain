@@ -19,7 +19,8 @@ const AuthProvider = ({ children }) => {
 
   const refreshUser = useCallback(async () => {
     const response = await fetch(`${API_BASE_URL}/api/users/me`, {
-      credentials: "include"
+      credentials: "include",
+      cache: "no-store"
     });
     if (response.status === 401) {
       setUser(null);
@@ -28,6 +29,14 @@ const AuthProvider = ({ children }) => {
     const result = await readResponse(response);
     setUser(result.user);
     return result.user;
+  }, []);
+
+  const updateUser = useCallback((updatedUser) => {
+    if (!updatedUser || typeof updatedUser !== "object") {
+      throw new Error("The updated profile could not be synchronized.");
+    }
+    setUser(updatedUser);
+    return updatedUser;
   }, []);
 
   useEffect(() => {
@@ -105,7 +114,8 @@ const AuthProvider = ({ children }) => {
     resendVerificationCode,
     signOut,
     clearLocalUser,
-    refreshUser
+    refreshUser,
+    updateUser
   }), [
     user,
     isLoading,
@@ -116,7 +126,8 @@ const AuthProvider = ({ children }) => {
     resendVerificationCode,
     signOut,
     clearLocalUser,
-    refreshUser
+    refreshUser,
+    updateUser
   ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

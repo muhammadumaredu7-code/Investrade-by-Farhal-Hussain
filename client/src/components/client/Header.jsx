@@ -17,9 +17,10 @@ import {
 import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
 import { buildSiteSearchIndex, searchSiteIndex } from '../../utils/siteSearch.js';
+import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const getUserInitials = (user) => {
-  const nameParts = (user?.name || user?.email || 'Investrade User')
+  const nameParts = getUserDisplayName(user, 'Investrade User')
     .trim()
     .split(/\s+/)
     .filter(Boolean);
@@ -392,7 +393,7 @@ const Header = () => {
                 <div className="hidden sm:flex items-center gap-2">
                   <Link
                     to="/edit-profile"
-                    aria-label={`Edit profile for ${user.name || user.email}`}
+                    aria-label={`Edit profile for ${getUserDisplayName(user)}`}
                     className="flex min-w-0 max-w-[190px] items-center gap-2 rounded-xl border border-emerald-900/50 bg-[#07130c]/80 px-2 py-1.5 transition-colors hover:border-[#a3e635]/40"
                   >
                     {profileImageFailed ? (
@@ -408,7 +409,7 @@ const Header = () => {
                     )}
                     <span className="min-w-0 text-left leading-tight">
                       <span className="block truncate text-xs font-bold text-white">
-                        {user.name || 'Investrade member'}
+                        {getUserDisplayName(user)}
                       </span>
                       <span className="mt-0.5 block truncate text-[10px] text-gray-400">
                         {user.email}
@@ -490,7 +491,7 @@ const Header = () => {
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold text-white">
-                    {user.name || 'Investrade member'}
+                    {getUserDisplayName(user)}
                   </span>
                   <span className="block truncate text-xs text-gray-400">{user.email}</span>
                 </span>
