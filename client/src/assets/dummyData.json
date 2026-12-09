@@ -28,7 +28,7 @@
         { "title": "Premium Performance", "desc": "Showcase of top-performing trades", "badge": "HOT", "href": "/community" },
         { "title": "Our Blogs", "desc": "Insights and analysis from our experts", "badge": "FEATURED", "href": "/blogs" },
         { "title": "Reviews", "desc": "Read what our clients are saying about us", "badge": "HOT", "href": "/reviews" },
-        { "title": " More", "desc": "Click here for more", "badge": "MORE" }
+        { "title": "Our DREAM Approach", "desc": "Explore our trading philosophy", "badge": "MORE", "href": "/dream" }
       ]
     }
   ],
@@ -63,7 +63,7 @@
     },
     "cta": {
       "text": "Join Academy",
-      "href": "#"
+      "href": "/academy"
     },
     
     "highlights": [
@@ -1687,8 +1687,8 @@
       },
       {
         "id": "5",
-        "label": "Write Blog",
-        "path": "/write-blog",
+        "label": "Browse Blogs",
+        "path": "/blogs",
         "icon": "PenTool"
       },
       {
@@ -2132,23 +2132,16 @@
     "copyrightSuffix": ". All Rights Reserved.",
     "aboutText": "Welcome to Investrade! Dedicated to the world of financial markets! Our mission is to provide you with insightful and comprehensive information about the ever-evolving landscape of finance. Our goal is to empower you with the knowledge and skills you need to make informed decisions in the financial markets.",
     "usefulLinks": [
-      { "label": "About Us", "href": "#" },
+      { "label": "About Us", "href": "/about" },
       { "label": "VIP Groups", "href": "/vip-groups" },
-      { "label": "Trainings", "href": "#" },
-      { "label": "Blogs", "href": "#" },
-      { "label": "Privacy Policy", "href": "#" },
-      { "label": "Terms And Conditions", "href": "#" }
+      { "label": "Trainings", "href": "/academy" },
+      { "label": "Blogs", "href": "/blogs" }
     ],
     "socialLinks": [
-      { "name": "Facebook", "href": "#", "handle": "Facebook" },
-      { "name": "Youtube", "href": "#", "handle": "Youtube" },
-      { "name": "Instagram", "href": "#", "handle": "Instagram" },
       { "name": "Email", "href": "mailto:Info@Investrade.Pk", "handle": "Info@Investrade.Pk" }
     ],
     "communityGroups": [
-      { "name": "Discussion Group", "href": "#" },
-      { "name": "Forex | Crypto | Commodities", "href": "#" },
-      { "name": "PSX Group", "href": "#" }
+      { "name": "Discussion Group", "href": "/community" }
     ],
     "legalLinks": [
       { "label": "Privacy Policy", "href": "/privacy-policy" },

@@ -18,6 +18,9 @@ import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
 import { buildSiteSearchIndex, searchSiteIndex } from '../../utils/siteSearch.js';
 import { getUserDisplayName } from '../../utils/userDisplay.js';
+import { resolveSiteHref } from '../../utils/siteLinks.js';
+
+const isSafeExternalHref = (href) => /^(https?:\/\/|mailto:|tel:)/i.test(href || '');
 
 const getUserInitials = (user) => {
   const nameParts = getUserDisplayName(user, 'Investrade User')
@@ -257,20 +260,24 @@ const Header = () => {
                   onMouseLeave={() => setActiveDropdown(null)}
                 >
                   {nav.type === 'link' ? (
-                    nav.href?.startsWith('/') ? (
+                    resolveSiteHref(nav.href, nav.name)?.startsWith('/') ? (
                       <Link
-                        to={nav.href}
+                        to={resolveSiteHref(nav.href, nav.name)}
                         className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3"
                       >
                         {nav.name}
                       </Link>
-                    ) : (
+                    ) : isSafeExternalHref(resolveSiteHref(nav.href, nav.name)) ? (
                       <a
-                        href={nav.href || '#'}
+                        href={resolveSiteHref(nav.href, nav.name)}
                         className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3"
                       >
                         {nav.name}
                       </a>
+                    ) : (
+                      <span aria-disabled="true" className="flex items-center gap-1 px-2.5 py-2 text-[13px] font-semibold text-gray-500 xl:px-3">
+                        {nav.name}
+                      </span>
                     )
                   ) : (
                     <button className="flex items-center gap-1 border-b-2 border-transparent px-2.5 py-2 text-[13px] font-semibold text-gray-200 transition-all duration-200 hover:border-[#a3e635] hover:text-[#a3e635] xl:px-3">
@@ -287,10 +294,20 @@ const Header = () => {
                   {nav.type === 'dropdown' && activeDropdown === nav.name && (
                     <div className="absolute top-full left-0 w-64 bg-[#06110a] border border-emerald-900/40 rounded-xl shadow-2xl p-2 z-50 backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-200">
                       {nav.items.map((item, i) => {
-                        const ItemLink = item.href?.startsWith('/') ? Link : 'a';
-                        const linkProps = item.href?.startsWith('/')
-                          ? { to: item.href }
-                          : { href: item.href || '#' };
+                        const itemHref = resolveSiteHref(item.href, item.title);
+                        const isInternal = itemHref.startsWith('/');
+                        if (!isInternal && !isSafeExternalHref(itemHref)) {
+                          return (
+                            <span key={i} aria-disabled="true" className="flex flex-col rounded-lg p-2.5 text-gray-500">
+                              <span className="text-sm font-semibold">{item.title}</span>
+                              <span className="mt-0.5 text-xs">{item.desc}</span>
+                            </span>
+                          );
+                        }
+                        const ItemLink = isInternal ? Link : 'a';
+                        const linkProps = isInternal
+                          ? { to: itemHref }
+                          : { href: itemHref };
                         return (
                           <ItemLink
                             key={i}
@@ -320,20 +337,27 @@ const Header = () => {
                     <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-[600px] bg-[#06110a] border border-emerald-900/40 rounded-2xl shadow-2xl p-5 z-50 backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-200">
                       <div className="grid grid-cols-3 gap-4">
                         <div className="col-span-2 grid grid-cols-2 gap-2">
-                          {nav.items.map((item, i) => (
-                            <a
-                              key={i}
-                              href="#"
-                              className="p-3 rounded-xl border border-transparent hover:border-[#a3e635]/40 hover:-translate-y-0.5 transition-all group/mega"
-                            >
-                              <div className="text-sm font-semibold text-gray-200 group-hover/mega:text-emerald-400 transition-colors">
-                                {item.title}
-                              </div>
-                              <div className="text-xs text-gray-400 mt-1 leading-snug">
-                                {item.desc}
-                              </div>
-                            </a>
-                          ))}
+                          {nav.items.map((item, i) => {
+                            const itemClassName = 'p-3 rounded-xl border border-transparent hover:border-[#a3e635]/40 hover:-translate-y-0.5 transition-all group/mega';
+                            const itemHref = resolveSiteHref(item.href, item.title);
+                            if (itemHref.startsWith('/')) {
+                              return (
+                                <Link key={i} to={itemHref} onClick={() => setActiveDropdown(null)} className={itemClassName}>
+                                  <div className="text-sm font-semibold text-gray-200 group-hover/mega:text-emerald-400 transition-colors">{item.title}</div>
+                                  <div className="text-xs text-gray-400 mt-1 leading-snug">{item.desc}</div>
+                                </Link>
+                              );
+                            }
+                            if (isSafeExternalHref(itemHref)) {
+                              return (
+                                <a key={i} href={itemHref} onClick={() => setActiveDropdown(null)} className={itemClassName}>
+                                  <div className="text-sm font-semibold text-gray-200 group-hover/mega:text-emerald-400 transition-colors">{item.title}</div>
+                                  <div className="text-xs text-gray-400 mt-1 leading-snug">{item.desc}</div>
+                                </a>
+                              );
+                            }
+                            return null;
+                          })}
                         </div>
 
                         {/* Mega Menu Featured Card */}
@@ -350,13 +374,34 @@ const Header = () => {
                                 {nav.featured.desc}
                               </p>
                             </div>
-                            <a
-                              href="#"
+                            {resolveSiteHref(nav.featured.href, nav.featured.title).startsWith('/') ? (
+                              <Link
+                                to={resolveSiteHref(nav.featured.href, nav.featured.title)}
+                                onClick={() => setActiveDropdown(null)}
+                                className="mt-3 inline-flex items-center text-xs font-semibold text-emerald-400 hover:text-emerald-300 gap-1 group/btn"
+                              >
+                                Explore Now
+                                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/btn:translate-x-1" />
+                              </Link>
+                            ) : isSafeExternalHref(resolveSiteHref(nav.featured.href, nav.featured.title)) ? (
+                              <a
+                                href={resolveSiteHref(nav.featured.href, nav.featured.title)}
+                                onClick={() => setActiveDropdown(null)}
+                                className="mt-3 inline-flex items-center text-xs font-semibold text-emerald-400 hover:text-emerald-300 gap-1 group/btn"
+                              >
+                                Explore Now
+                                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/btn:translate-x-1" />
+                              </a>
+                            ) : (
+                              <Link
+                                to="/about"
+                              onClick={() => setActiveDropdown(null)}
                               className="mt-3 inline-flex items-center text-xs font-semibold text-emerald-400 hover:text-emerald-300 gap-1 group/btn"
                             >
                               Explore Now
                               <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/btn:translate-x-1" />
-                            </a>
+                              </Link>
+                            )}
                           </div>
                         )}
                       </div>
@@ -552,22 +597,26 @@ const Header = () => {
             {navigation.map((nav, idx) => (
               <div key={idx} className="border-b border-emerald-950/60 pb-1">
                 {nav.type === 'link' ? (
-                  nav.href?.startsWith('/') ? (
+                  resolveSiteHref(nav.href, nav.name)?.startsWith('/') ? (
                     <Link
-                      to={nav.href}
+                      to={resolveSiteHref(nav.href, nav.name)}
                       onClick={() => setMobileMenuOpen(false)}
                       className="block py-2 px-3 text-sm font-semibold text-gray-300 hover:text-emerald-400"
                     >
                       {nav.name}
                     </Link>
-                  ) : (
+                  ) : isSafeExternalHref(resolveSiteHref(nav.href, nav.name)) ? (
                     <a
-                      href={nav.href || '#'}
+                      href={resolveSiteHref(nav.href, nav.name)}
                       onClick={() => setMobileMenuOpen(false)}
                       className="block py-2 px-3 text-sm font-semibold text-gray-300 hover:text-emerald-400"
                     >
                       {nav.name}
                     </a>
+                  ) : (
+                    <span aria-disabled="true" className="block py-2 px-3 text-sm font-semibold text-gray-500">
+                      {nav.name}
+                    </span>
                   )
                 ) : (
                   <div>

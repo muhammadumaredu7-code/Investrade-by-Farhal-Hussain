@@ -31,6 +31,8 @@ import Login from './pages/Login.jsx';
 import SignUp from './pages/SignUp.jsx';
 import { useAuth } from './context/authContext.js';
 import GlobalMotion from './components/GlobalMotion.jsx';
+import GlobalLoadingOverlay from './components/GlobalLoadingOverlay.jsx';
+import LegalNotice from './components/client/LegalNotice.jsx';
 
 const ClientLayout = () => (
   <>
@@ -50,6 +52,7 @@ const App = () => {
   return (
     <div>
       <GlobalMotion />
+      <GlobalLoadingOverlay />
       <Toaster />
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
@@ -57,6 +60,7 @@ const App = () => {
         <Route path="/sign-in" element={<Navigate to="/login" replace />} />
         <Route path="/signup" element={<SignUp />} />
         <Route path="/sign-up" element={<Navigate to="/signup" replace />} />
+        <Route path="/write-blog" element={<Navigate to="/blogs" replace />} />
         <Route path="/verify-code" element={<VerifyCode />} />
         <Route element={<ClientLayout />}>
           <Route path="/home" element={<Home />} />
@@ -75,6 +79,9 @@ const App = () => {
           <Route path="/community" element={<Community />} />
           <Route path="/blogs" element={<MainBlog />} />
           <Route path="/reviews" element={<Reviews />} />
+          <Route path="/privacy-policy" element={<LegalNotice documentType="privacy-policy" />} />
+          <Route path="/terms" element={<LegalNotice documentType="terms" />} />
+          <Route path="/risk-disclosure" element={<LegalNotice documentType="risk-disclosure" />} />
         </Route>
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/dashboard/:userId" element={<RequireAuth><Dashboard /></RequireAuth>} />

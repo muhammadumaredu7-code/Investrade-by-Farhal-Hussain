@@ -161,3 +161,51 @@ test("live market transitions are persisted for the shared admin and client feed
         globalThis.fetch = originalFetch;
     }
 });
+
+test("retries a transient TradingView network failure once", async () => {
+    const signal = {
+        _id: "signal-retry",
+        marketId: "forex",
+        pair: "Gold",
+        type: "BUY / LONG",
+        entry: "3781 - 3785",
+        tp1: "3790",
+        tp2: "3795",
+        tp3: "3798",
+        sl: "3770",
+        status: "PENDING",
+        entryHit: false,
+        tp1Hit: false,
+        tp2Hit: false,
+        tp3Hit: false,
+        closed: false
+    };
+    const originalFind = Signal.find;
+    const originalUpdateOne = Signal.updateOne;
+    const originalFetch = globalThis.fetch;
+    let attempts = 0;
+
+    Signal.find = async () => [signal];
+    Signal.updateOne = async (_filter, update) => {
+        Object.assign(signal, update.$set);
+        return { matchedCount: 1 };
+    };
+    globalThis.fetch = async () => {
+        attempts += 1;
+        if (attempts === 1) throw new TypeError("fetch failed");
+        return {
+            ok: true,
+            json: async () => ({ data: [{ s: "OANDA:XAUUSD", d: [3783] }] })
+        };
+    };
+
+    try {
+        await refreshOpenSignals();
+        assert.equal(attempts, 2);
+        assert.equal(signal.status, "ACTIVE");
+    } finally {
+        Signal.find = originalFind;
+        Signal.updateOne = originalUpdateOne;
+        globalThis.fetch = originalFetch;
+    }
+});

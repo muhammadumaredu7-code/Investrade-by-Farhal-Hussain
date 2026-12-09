@@ -7,9 +7,12 @@ import Reviews from '../../components/client/Reviews.jsx';
 import Team from '../../components/client/teamMember.jsx';
 import DreamSection from '../../components/client/subComponent/Dream.jsx';
 import Ticker from '../../components/client/subComponent/Ticker.jsx';
+import { useAuth } from '../../context/authContext.js';
 
 
 const Home = () => {
+  const { user } = useAuth();
+
   return (
     <div className="min-h-screen overflow-x-clip bg-[#020602] text-white">
       
@@ -20,7 +23,7 @@ const Home = () => {
         <DreamSection />
         <Reviews />
         <MainBlog />
-        <Team />
+        {user?.role === 'admin' && <Team />}
         <Contact />
       </main>
       

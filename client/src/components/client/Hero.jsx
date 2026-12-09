@@ -11,11 +11,15 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { getContentIcon } from './ContentIcons.jsx';
+import { resolveSiteHref } from '../../utils/siteLinks.js';
 
 
 const Hero = () => {
   const { siteContent } = useAppContext();
   const heroData = siteContent.heroData;
+  const primaryCtaHref = resolveSiteHref(heroData.ctaPrimary.href, heroData.ctaPrimary.text) || '/dashboard/products';
+  const secondaryCtaHref = resolveSiteHref(heroData.ctaSecondary.href, heroData.ctaSecondary.text) || '/account-opening';
+  const academyCtaHref = resolveSiteHref(heroData.cta.href, heroData.cta.text) || '/academy';
   const logoSource = heroData.logoUrl || brandLogo;
   const [logoErrorUrl, setLogoErrorUrl] = useState('');
   const [currentSloganIndex, setCurrentSloganIndex] = useState(0);
@@ -106,7 +110,7 @@ const Hero = () => {
         {/* ---------------- 6. CTA BUTTONS ---------------- */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full sm:w-auto mb-16">
           <Link
-            to={heroData.ctaPrimary.href}
+            to={primaryCtaHref}
             className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:shadow-[0_0_45px_rgba(163,230,53,0.7)] hover:-translate-y-1 group cursor-pointer"
           >
             <Bot className="w-5 h-5 text-black stroke-[2.5]" />
@@ -115,21 +119,21 @@ const Hero = () => {
           </Link>
 
           <Link
-            to={heroData.ctaSecondary.href}
+            to={secondaryCtaHref}
             className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-[#081706]/90 hover:bg-[#a3e635]/10 border border-[#a3e635]/30 hover:border-[#a3e635]/60 text-gray-200 hover:text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all duration-300 backdrop-blur-md hover:-translate-y-1 group cursor-pointer"
           >
             <PlayCircle className="w-5 h-5 text-sky-400 group-hover:scale-110 transition-transform" />
             <span>{heroData.ctaSecondary.text}</span>
           </Link>
 
-          <a
-            href={heroData.cta.href}
+          <Link
+            to={academyCtaHref}
             className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-violet-400/10 hover:bg-violet-400/20 border border-violet-300/30 hover:border-violet-300/60 text-violet-100 font-extrabold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all duration-300 backdrop-blur-md hover:-translate-y-1 hover:shadow-[0_0_30px_rgba(167,139,250,0.2)] group cursor-pointer"
           >
             <GraduationCap className="w-5 h-5 text-violet-300 group-hover:scale-110 transition-transform" />
             <span>{heroData.cta.text}</span>
             <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-          </a>
+          </Link>
         </div>
 
         {/* ---------------- 7. HIGHLIGHTS FEATURE BAR (FETCHED FROM JSON) ---------------- */}

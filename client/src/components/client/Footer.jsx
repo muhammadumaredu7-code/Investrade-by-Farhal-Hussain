@@ -1,5 +1,6 @@
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import {
   FaFacebookF,
@@ -17,51 +18,18 @@ import {
 
 import logo from '../../assets/logo2.png';
 import { useAppContext } from '../../context/AppContext';
+import { resolveSiteHref } from '../../utils/siteLinks.js';
 
 const EMPTY_LEGAL_LINKS = [];
 
 const Footer = () => {
-  const { siteContent, getLegalLinkFile } = useAppContext();
+  const { siteContent } = useAppContext();
   const footerData = siteContent.footerData;
   const headerData = siteContent.headerData || {};
   const logoSource = headerData.logoUrl || logo;
   const [failedLogoSource, setFailedLogoSource] = useState('');
-  const [legalDocumentUrls, setLegalDocumentUrls] = useState({});
   const logoError = failedLogoSource === logoSource;
   const legalLinks = footerData?.legalLinks || EMPTY_LEGAL_LINKS;
-
-  useEffect(() => {
-    let isActive = true;
-    const objectUrls = [];
-
-    const loadLegalDocuments = async () => {
-      const entries = await Promise.all(legalLinks.map(async (link, index) => {
-        if (!link.fileId) return [`${link.id || link.label}-${index}`, ''];
-        try {
-          const file = await getLegalLinkFile(link.fileId);
-          if (!file) return [`${link.id || link.label}-${index}`, ''];
-          const url = URL.createObjectURL(file);
-          objectUrls.push(url);
-          return [`${link.id || link.label}-${index}`, url];
-        } catch (error) {
-          console.error(`Unable to load footer legal document "${link.label}".`, error);
-          return [`${link.id || link.label}-${index}`, ''];
-        }
-      }));
-
-      if (isActive) {
-        setLegalDocumentUrls(Object.fromEntries(entries));
-      } else {
-        objectUrls.forEach((url) => URL.revokeObjectURL(url));
-      }
-    };
-
-    loadLegalDocuments();
-    return () => {
-      isActive = false;
-      objectUrls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [getLegalLinkFile, legalLinks]);
 
   if (!footerData) return null;
 
@@ -120,6 +88,8 @@ const Footer = () => {
 
   const isExternalUrl = (url) =>
     typeof url === 'string' && /^https?:\/\//i.test(url);
+  const isInternalHref = (url) => typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
+  const isUsableHref = (url) => isInternalHref(url) || /^(https?:\/\/|mailto:|tel:)/i.test(url || '');
 
   return (
     <footer className="relative w-full overflow-hidden select-none border-t border-emerald-950/80 bg-[#020503] font-sans text-white">
@@ -137,8 +107,8 @@ const Footer = () => {
           {/* COLUMN 1: ABOUT US & LOGO */}
           <div className="space-y-4 lg:col-span-5">
 
-            <a
-              href="/"
+            <Link
+              to="/home"
               aria-label="Investrade home"
               className="group relative inline-flex items-center gap-3"
             >
@@ -162,7 +132,7 @@ const Footer = () => {
                   </span>
                 </div>
               )}
-            </a>
+            </Link>
 
             <div className="space-y-2">
               <h3 className="flex items-center gap-2 text-lg font-extrabold tracking-wide text-white">
@@ -175,14 +145,23 @@ const Footer = () => {
                 {footerData.aboutText}
               </p>
 
-              <a
-                href={footerData.aboutLinkHref || '/about'}
-                className="group inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-400 transition-colors hover:text-emerald-300"
-              >
-                {footerData.aboutLinkText || 'Read More'}
-
-                <FaChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-              </a>
+              {isInternalHref(resolveSiteHref(footerData.aboutLinkHref, footerData.aboutLinkText)) ? (
+                <Link
+                  to={resolveSiteHref(footerData.aboutLinkHref, footerData.aboutLinkText)}
+                  className="group inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-400 transition-colors hover:text-emerald-300"
+                >
+                  {footerData.aboutLinkText || 'Read More'}
+                  <FaChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                </Link>
+              ) : isUsableHref(resolveSiteHref(footerData.aboutLinkHref, footerData.aboutLinkText)) ? (
+                <a
+                  href={resolveSiteHref(footerData.aboutLinkHref, footerData.aboutLinkText)}
+                  className="group inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-400 transition-colors hover:text-emerald-300"
+                >
+                  {footerData.aboutLinkText || 'Read More'}
+                  <FaChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                </a>
+              ) : null}
             </div>
           </div>
 
@@ -193,18 +172,24 @@ const Footer = () => {
             </h3>
 
             <ul className="space-y-2.5">
-              {(footerData.usefulLinks || []).map((link, index) => (
-                <li key={`${link.label}-${index}`}>
-                  <a
-                    href={link.href || '#'}
-                    className="group flex items-center gap-1.5 text-xs text-gray-400 transition-all duration-200 hover:text-emerald-400 sm:text-sm"
-                  >
-                    <span className="h-1 w-1 rounded-full bg-[#a3e635]/0 transition-all duration-200 group-hover:w-2 group-hover:bg-[#a3e635]" />
-
-                    {link.label}
-                  </a>
-                </li>
-              ))}
+              {(footerData.usefulLinks || []).map((link, index) => {
+                const href = resolveSiteHref(link.href, link.label);
+                return (
+                  <li key={`${link.label}-${index}`}>
+                    {isInternalHref(href) ? (
+                      <Link to={href} className="group flex items-center gap-1.5 text-xs text-gray-400 transition-all duration-200 hover:text-emerald-400 sm:text-sm">
+                        <span className="h-1 w-1 rounded-full bg-[#a3e635]/0 transition-all duration-200 group-hover:w-2 group-hover:bg-[#a3e635]" />
+                        {link.label}
+                      </Link>
+                    ) : isUsableHref(href) ? (
+                      <a href={href} className="group flex items-center gap-1.5 text-xs text-gray-400 transition-all duration-200 hover:text-emerald-400 sm:text-sm">
+                        <span className="h-1 w-1 rounded-full bg-[#a3e635]/0 transition-all duration-200 group-hover:w-2 group-hover:bg-[#a3e635]" />
+                        {link.label}
+                      </a>
+                    ) : <span className="text-xs text-gray-500 sm:text-sm">{link.label}</span>}
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
@@ -217,13 +202,16 @@ const Footer = () => {
             <ul className="space-y-3">
               {(footerData.socialLinks || []).map((social, index) => {
                 const Icon = getSocialIcon(social.name);
-                const href = social.href || '#';
+                const href = resolveSiteHref(social.href, social.name);
+                if (!isUsableHref(href)) return null;
                 const external = isExternalUrl(href);
+                const SocialLink = isInternalHref(href) ? Link : 'a';
+                const socialLinkProps = isInternalHref(href) ? { to: href } : { href };
 
                 return (
                   <li key={`${social.name}-${index}`}>
-                    <a
-                      href={href}
+                    <SocialLink
+                      {...socialLinkProps}
                       target={external ? '_blank' : undefined}
                       rel={external ? 'noopener noreferrer' : undefined}
                       aria-label={social.name || 'Social link'}
@@ -236,7 +224,7 @@ const Footer = () => {
                       <span className="truncate">
                         {social.handle || social.name}
                       </span>
-                    </a>
+                    </SocialLink>
                   </li>
                 );
               })}
@@ -251,13 +239,16 @@ const Footer = () => {
 
             <div className="space-y-2.5">
               {(footerData.communityGroups || []).map((group, index) => {
-                const href = group.href || '#';
+                const href = resolveSiteHref(group.href, group.name);
+                if (!isUsableHref(href)) return null;
                 const external = isExternalUrl(href);
+                const GroupLink = isInternalHref(href) ? Link : 'a';
+                const groupLinkProps = isInternalHref(href) ? { to: href } : { href };
 
                 return (
-                  <a
+                  <GroupLink
                     key={`${group.name}-${index}`}
-                    href={href}
+                    {...groupLinkProps}
                     target={external ? '_blank' : undefined}
                     rel={external ? 'noopener noreferrer' : undefined}
                     className="group flex items-center justify-between rounded-xl border border-emerald-900/40 bg-[#051209] p-2.5 shadow-md transition-all duration-300 hover:border-emerald-600/50 hover:bg-[#a3e635]/40"
@@ -273,7 +264,7 @@ const Footer = () => {
                     </span>
 
                     <FaExternalLinkAlt className="ml-2 h-3.5 w-3.5 shrink-0 text-gray-500 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-emerald-400" />
-                  </a>
+                  </GroupLink>
                 );
               })}
             </div>
@@ -310,18 +301,26 @@ const Footer = () => {
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-gray-400 sm:gap-4">
             {legalLinks.map((link, index) => {
-              const documentUrl = legalDocumentUrls[`${link.id || link.label}-${index}`];
-              const href = documentUrl || link.href;
+              const documentUrl = link.fileUrl;
+              const href = documentUrl || resolveSiteHref(link.href, link.label);
               return (
               <span key={`${link.label}-${index}`} className="inline-flex items-center gap-3">
                 {index > 0 && <span>•</span>}
-                {href ? (
+                {documentUrl ? (
                   <a
                     href={href}
                     target={documentUrl ? '_blank' : undefined}
                     rel={documentUrl ? 'noopener noreferrer' : undefined}
                     className="transition-colors hover:text-emerald-400"
                   >
+                    {link.label}
+                  </a>
+                ) : isInternalHref(href) ? (
+                  <Link to={href} className="transition-colors hover:text-emerald-400">
+                    {link.label}
+                  </Link>
+                ) : isUsableHref(href) ? (
+                  <a href={href} className="transition-colors hover:text-emerald-400">
                     {link.label}
                   </a>
                 ) : (

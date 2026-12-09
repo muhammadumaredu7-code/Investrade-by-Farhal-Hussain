@@ -254,7 +254,7 @@ const Team = () => {
               </p>
               <div className="pt-2 flex justify-center">
                 <a
-                  href="#"
+                  href="mailto:Info@Investrade.Pk?subject=Career%20inquiry"
                   className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center gap-2 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.5)] hover:scale-105"
                 >
                   <span>Explore Careers</span>

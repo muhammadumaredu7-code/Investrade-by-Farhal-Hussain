@@ -130,28 +130,40 @@ export const scannerMarketForTicker = (ticker) => {
 };
 
 const fetchMarketPrices = async (market, tickers) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12_000);
-    try {
-        const response = await fetch(`https://scanner.tradingview.com/${market}/scan`, {
-            method: "POST",
-            signal: controller.signal,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                symbols: { tickers, query: { types: [] } },
-                columns: ["close"]
-            })
-        });
-        if (!response.ok) {
-            throw new Error(`TradingView ${market} scan failed (HTTP ${response.status}).`);
+    const body = JSON.stringify({
+        symbols: { tickers, query: { types: [] } },
+        columns: ["close"]
+    });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 12_000);
+        try {
+            const response = await fetch(`https://scanner.tradingview.com/${market}/scan`, {
+                method: "POST",
+                signal: controller.signal,
+                headers: { "Content-Type": "application/json" },
+                body
+            });
+            if (!response.ok) {
+                throw new Error(`TradingView ${market} scan failed (HTTP ${response.status}).`);
+            }
+            const result = await response.json();
+            return new Map((Array.isArray(result?.data) ? result.data : [])
+                .filter((row) => row?.s && Array.isArray(row.d))
+                .map((row) => [String(row.s).toUpperCase(), parseSignalPrice(row.d[0])]));
+        } catch (error) {
+            if (attempt === 0 && error instanceof TypeError) {
+                await new Promise((resolve) => setTimeout(resolve, 300));
+                continue;
+            }
+            throw error;
+        } finally {
+            clearTimeout(timeoutId);
         }
-        const result = await response.json();
-        return new Map((Array.isArray(result?.data) ? result.data : [])
-            .filter((row) => row?.s && Array.isArray(row.d))
-            .map((row) => [String(row.s).toUpperCase(), parseSignalPrice(row.d[0])]));
-    } finally {
-        clearTimeout(timeoutId);
     }
+
+    return new Map();
 };
 
 const hasOutcomeChanged = (signal, outcome) => (
@@ -201,7 +213,7 @@ export const refreshOpenSignals = async () => {
                 }
             }
         } catch (error) {
-            console.error(`Unable to refresh live signals from TradingView ${market}.`, error.message);
+            console.error(`Unable to refresh live signals from TradingView ${market}.`, error);
         }
     }));
 };

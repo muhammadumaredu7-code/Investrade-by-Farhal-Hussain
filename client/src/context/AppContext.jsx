@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import dummyData from '../assets/dummyData.json';
 import { API_BASE_URL } from '../config/api.js';
 import { requestContactApi } from '../utils/contactApi.js';
+import { requestFooterApi } from '../utils/footerApi.js';
 import { useAuth } from './authContext.js';
 
 
@@ -147,77 +148,6 @@ const writeAgreementPdf = async (document) => {
     transaction.onabort = () => {
       database.close();
       reject(transaction.error || new Error('Saving the agreement PDF was interrupted.'));
-    };
-  });
-};
-
-const readLegalLinkFile = async (fileId) => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readonly');
-    const request = transaction.objectStore(AGREEMENT_PDF_STORE).get(fileId);
-    let file = null;
-    request.onsuccess = () => {
-      file = request.result?.file || null;
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      resolve(file);
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The legal document could not be loaded.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Loading the legal document was interrupted.'));
-    };
-  });
-};
-
-const writeLegalLinkFile = async (fileId, file) => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readwrite');
-    transaction.objectStore(AGREEMENT_PDF_STORE).put({
-      id: fileId,
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      file: file.slice(0, file.size, file.type),
-      updatedAt: new Date().toISOString()
-    });
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The legal document could not be saved.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Saving the legal document was interrupted.'));
-    };
-  });
-};
-
-const removeLegalLinkFile = async (fileId) => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readwrite');
-    transaction.objectStore(AGREEMENT_PDF_STORE).delete(fileId);
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The legal document could not be deleted.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Deleting the legal document was interrupted.'));
     };
   });
 };
@@ -418,6 +348,8 @@ export const AppContextProvider = ({ children }) => {
     ...loadSiteContent(),
     blogs: []
   }));
+  const [footerContentLoading, setFooterContentLoading] = useState(true);
+  const [footerContentError, setFooterContentError] = useState('');
   const [contactContentLoading, setContactContentLoading] = useState(true);
   const [contactContentError, setContactContentError] = useState('');
   const [blogsLoading, setBlogsLoading] = useState(true);
@@ -426,6 +358,158 @@ export const AppContextProvider = ({ children }) => {
   const [accountManagementPdf, setAccountManagementPdf] = useState(null);
   const [accountManagementPdfLoaded, setAccountManagementPdfLoaded] = useState(false);
   const [accountManagementPdfError, setAccountManagementPdfError] = useState('');
+
+  const applySavedFooter = useCallback((footer) => {
+    if (!footer || typeof footer !== 'object') {
+      throw new Error('The saved Footer response is invalid.');
+    }
+    const savedFooter = mergeSiteContent(dummyData.footerData, footer);
+    setSiteContent((current) => ({ ...current, footerData: savedFooter }));
+    setFooterContentError('');
+    setFooterContentLoading(false);
+    return savedFooter;
+  }, []);
+
+  const refreshFooterData = useCallback(async () => {
+    setFooterContentLoading(true);
+    setFooterContentError('');
+    try {
+      const result = await requestFooterApi();
+      return applySavedFooter(result.footer);
+    } catch (error) {
+      setFooterContentError(error.message || 'Footer content could not be loaded.');
+      console.error('Unable to load Footer content from the database.', error);
+      throw error;
+    } finally {
+      setFooterContentLoading(false);
+    }
+  }, [applySavedFooter]);
+
+  const saveFooterData = useCallback(async (footerData) => {
+    if (!footerData || typeof footerData !== 'object' || Array.isArray(footerData)) {
+      throw new Error('Footer content must be a valid object.');
+    }
+    const collectionFields = new Set(['usefulLinks', 'socialLinks', 'communityGroups', 'legalLinks']);
+    const metadataFields = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt']);
+    const payload = Object.fromEntries(Object.entries(footerData)
+      .filter(([key]) => !collectionFields.has(key) && !metadataFields.has(key)));
+
+    const result = await requestFooterApi('', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ footerData: payload })
+    });
+    return applySavedFooter(result.footer);
+  }, [applySavedFooter]);
+
+  const addFooterCollectionItem = useCallback(async (collection, item) => {
+    if (!['usefulLinks', 'socialLinks', 'communityGroups'].includes(collection)) {
+      throw new Error('This Footer collection cannot be edited with this action.');
+    }
+    const {
+      _id,
+      id,
+      __v,
+      createdAt,
+      updatedAt,
+      ...payload
+    } = item;
+    void _id;
+    void id;
+    void __v;
+    void createdAt;
+    void updatedAt;
+    const result = await requestFooterApi(`/collections/${collection}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    applySavedFooter(result.footer);
+    return result.item;
+  }, [applySavedFooter]);
+
+  const updateFooterCollectionItem = useCallback(async (collection, itemId, item) => {
+    if (!['usefulLinks', 'socialLinks', 'communityGroups'].includes(collection)) {
+      throw new Error('This Footer collection cannot be edited with this action.');
+    }
+    const {
+      _id,
+      id,
+      __v,
+      createdAt,
+      updatedAt,
+      ...payload
+    } = item;
+    void _id;
+    void id;
+    void __v;
+    void createdAt;
+    void updatedAt;
+    const result = await requestFooterApi(
+      `/collections/${collection}/${encodeURIComponent(itemId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }
+    );
+    applySavedFooter(result.footer);
+    return result.item;
+  }, [applySavedFooter]);
+
+  const deleteFooterCollectionItem = useCallback(async (collection, itemId) => {
+    if (!['usefulLinks', 'socialLinks', 'communityGroups'].includes(collection)) {
+      throw new Error('This Footer collection cannot be edited with this action.');
+    }
+    const result = await requestFooterApi(
+      `/collections/${collection}/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' }
+    );
+    applySavedFooter(result.footer);
+    return result;
+  }, [applySavedFooter]);
+
+  const addFooterLegalDocument = useCallback(async (label, file) => {
+    const formData = new FormData();
+    formData.set('label', label);
+    formData.set('file', file);
+    const result = await requestFooterApi('/collections/legalLinks', {
+      method: 'POST',
+      body: formData
+    });
+    applySavedFooter(result.footer);
+    return result.item;
+  }, [applySavedFooter]);
+
+  const updateFooterLegalDocument = useCallback(async (itemId, label, file) => {
+    const formData = new FormData();
+    formData.set('label', label);
+    if (file) formData.set('file', file);
+    const result = await requestFooterApi(`/collections/legalLinks/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: formData
+    });
+    applySavedFooter(result.footer);
+    return result.item;
+  }, [applySavedFooter]);
+
+  const deleteFooterLegalDocument = useCallback(async (itemId) => {
+    const result = await requestFooterApi(`/collections/legalLinks/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE'
+    });
+    setSiteContent((current) => ({
+      ...current,
+      footerData: {
+        ...current.footerData,
+        legalLinks: current.footerData.legalLinks.filter((item) => item._id !== itemId && item.id !== itemId)
+      }
+    }));
+    return result;
+  }, []);
+
+  useEffect(() => {
+    void refreshFooterData().catch(() => {});
+  }, [refreshFooterData]);
 
   const refreshBlogs = useCallback(async () => {
     setBlogsLoading(true);
@@ -1084,32 +1168,8 @@ export const AppContextProvider = ({ children }) => {
     setAccountManagementPdfError('');
   };
 
-  const getLegalLinkFile = useCallback((fileId) => readLegalLinkFile(fileId), []);
-
-  const saveLegalLinkFile = async (fileId, file) => {
-    const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    const isPdf = file.type === 'application/pdf' && file.name.toLowerCase().endsWith('.pdf');
-    if (!isPdf && !allowedImageTypes.includes(file.type)) {
-      throw new Error('Choose a PDF, JPG, PNG, WebP, or GIF file.');
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      throw new Error('Choose a document smaller than 20 MB.');
-    }
-    if (isPdf) {
-      const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-      if (String.fromCharCode(...signature) !== '%PDF-') {
-        throw new Error('The selected file is not a valid PDF document.');
-      }
-    }
-    await writeLegalLinkFile(fileId, file);
-  };
-
-  const deleteLegalLinkFile = async (fileId) => {
-    if (fileId) await removeLegalLinkFile(fileId);
-  };
-
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
       {children}
     </AppContext.Provider>
   );

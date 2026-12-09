@@ -391,7 +391,7 @@ const managementSections = [
     sources: [{
       key: 'footerData',
       label: 'Footer content',
-      collections: ['socialLinks', 'communityGroups', 'legalLinks']
+      collections: ['usefulLinks', 'socialLinks', 'communityGroups', 'legalLinks']
     }]
   },
   {
@@ -580,8 +580,16 @@ const AdminAnalytics = () => {
     accountManagementPdfError,
     saveAccountManagementPdf,
     deleteAccountManagementPdf,
-    saveLegalLinkFile,
-    deleteLegalLinkFile
+    footerContentLoading,
+    footerContentError,
+    refreshFooterData,
+    saveFooterData,
+    addFooterCollectionItem,
+    updateFooterCollectionItem,
+    deleteFooterCollectionItem,
+    addFooterLegalDocument,
+    updateFooterLegalDocument,
+    deleteFooterLegalDocument
   } = useAppContext();
   const [activeSectionId, setActiveSectionId] = useState('hero');
   const [activeSourceKey, setActiveSourceKey] = useState('heroData');
@@ -592,6 +600,8 @@ const AdminAnalytics = () => {
   const [agreementPdfBusy, setAgreementPdfBusy] = useState(false);
   const [deleteAgreementPdfOpen, setDeleteAgreementPdfOpen] = useState(false);
   const [legalLinkFileBusy, setLegalLinkFileBusy] = useState(false);
+  const [pendingLegalFile, setPendingLegalFile] = useState(null);
+  const [footerContentSaving, setFooterContentSaving] = useState(false);
   const [communityPosts, setCommunityPosts] = useState([]);
   const [communityPostsLoading, setCommunityPostsLoading] = useState(false);
   const [communityPostsError, setCommunityPostsError] = useState('');
@@ -742,6 +752,18 @@ const AdminAnalytics = () => {
       const contentToSave = activeSource.key === 'reviewsData' && !Array.isArray(nextValue)
         ? { ...nextValue, totalCount: nextValue.testimonials?.length || 0 }
         : nextValue;
+      if (activeSource.key === 'footerData') {
+        if (footerContentLoading) {
+          toast.error('Footer content is still loading. Please try again in a moment.');
+          return false;
+        }
+        if (footerContentError) {
+          toast.error('Footer content could not be loaded. Retry before making changes.');
+          return false;
+        }
+        await saveFooterData(contentToSave);
+        return true;
+      }
       if (activeSource.key === 'communityPage') {
         await saveCommunityPage(contentToSave);
         return true;
@@ -817,57 +839,43 @@ const AdminAnalytics = () => {
     event.target.value = '';
     if (!file) return;
 
-    setLegalLinkFileBusy(true);
-    try {
-      const fileId = `legal-link-${crypto.randomUUID()}`;
-      const previousDraftFileId = recordDraft?.fileId;
-      const savedFileId = editingRecordIndex === null ? null : records[editingRecordIndex]?.fileId;
-      await saveLegalLinkFile(fileId, file);
-      updateRecordField('fileId', fileId);
-      updateRecordField('fileName', file.name);
-      updateRecordField('fileType', file.type);
-      if (previousDraftFileId && previousDraftFileId !== savedFileId) {
-        await deleteLegalLinkFile(previousDraftFileId);
-      }
-      toast.success('Legal document uploaded.');
-    } catch (error) {
-      console.error('Unable to save legal link document.', error);
-      toast.error(error.message || 'Legal document could not be uploaded.');
-    } finally {
-      setLegalLinkFileBusy(false);
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Choose a PDF, JPG, PNG, WebP, or GIF file.');
+      return;
     }
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error('Choose a document smaller than 20 MB.');
+      return;
+    }
+
+    setPendingLegalFile(file);
+    updateRecordField('fileName', file.name);
+    updateRecordField('fileType', file.type);
+    toast.success('Document selected. Save the item to upload it.');
   };
 
-  const closeRecordEditor = async () => {
-    const draftFileId = recordDraft?.fileId;
-    const savedFileId = editingRecordIndex === null ? null : records[editingRecordIndex]?.fileId;
+  const closeRecordEditor = () => {
     setRecordDraft(null);
-    if (draftFileId && draftFileId !== savedFileId) {
-      try {
-        await deleteLegalLinkFile(draftFileId);
-      } catch (error) {
-        console.error('Unable to remove the unsaved legal link document.', error);
-      }
-    }
+    setPendingLegalFile(null);
+    setEditingRecordIndex(null);
   };
 
-  const removeLegalLinkFile = async () => {
-    const draftFileId = recordDraft?.fileId;
-    const savedFileId = editingRecordIndex === null ? null : records[editingRecordIndex]?.fileId;
-    updateRecordField('fileId', '');
-    updateRecordField('fileName', '');
-    updateRecordField('fileType', '');
-    if (draftFileId && draftFileId !== savedFileId) {
-      try {
-        await deleteLegalLinkFile(draftFileId);
-      } catch (error) {
-        console.error('Unable to remove the legal link document.', error);
-        toast.error('The uploaded document could not be removed.');
-      }
-    }
+  const removeLegalLinkFile = () => {
+    setPendingLegalFile(null);
+    const savedRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
+    updateRecordField('fileName', savedRecord?.fileName || '');
+    updateRecordField('fileType', savedRecord?.fileType || '');
   };
 
   const openRecordEditor = (index = null) => {
+    if (activeSource.key === 'footerData' && (footerContentLoading || footerContentError)) {
+      toast.error(footerContentLoading
+        ? 'Wait for Footer content to finish loading.'
+        : 'Retry loading Footer content before editing it.');
+      return;
+    }
+    setPendingLegalFile(null);
     if (activeSource.key === 'blogs') {
       const template = records[0] || dummyData.blogs[0];
       const original = index === null ? makeBlankRecord(template) : structuredClone(records[index]);
@@ -905,13 +913,16 @@ const AdminAnalytics = () => {
       return;
     }
 
+    const isLegalLink = activeSource.key === 'footerData' && currentCollection === 'legalLinks';
     const template = records[0]
       || (Array.isArray(currentData) ? dummyData[activeSource.key][0] : getAtPath(dummyData[activeSource.key], collectionPath)?.[0]);
     if (!template) {
       toast.error('No template is available for this content type.');
       return;
     }
-    const original = index === null ? makeBlankRecord(template) : structuredClone(records[index]);
+    const original = index === null
+      ? isLegalLink ? { label: '', fileName: '' } : makeBlankRecord(template)
+      : structuredClone(records[index]);
     if (activeSource.key === 'contactPage' && currentCollection === 'contactInfo') {
       original.contactUrl = original.contactUrl || '';
     }
@@ -979,20 +990,99 @@ const AdminAnalytics = () => {
       return;
     }
 
-    if (nextRecord && typeof nextRecord === 'object' && !Array.isArray(nextRecord)) {
-      const isLegalLink = activeSource.key === 'footerData' && currentCollection === 'legalLinks';
-      if (isLegalLink) {
-        if (!nextRecord.label?.trim()) {
-          toast.error('Enter a legal link label before saving.');
-          return;
-        }
-        if (!nextRecord.fileId) {
-          toast.error('Upload a PDF or image for this legal link before saving.');
-          return;
-        }
-        nextRecord.label = nextRecord.label.trim();
-        delete nextRecord.href;
+    if (activeSource.key === 'footerData' && currentCollection === 'legalLinks') {
+      const label = nextRecord.label?.trim();
+      const existingRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
+      if (!label) {
+        toast.error('Enter a legal link label before saving.');
+        return;
       }
+      if (!pendingLegalFile && !existingRecord?.fileId) {
+        toast.error('Upload a PDF or image for this legal link before saving.');
+        return;
+      }
+
+      setLegalLinkFileBusy(true);
+      try {
+        if (existingRecord) {
+          await updateFooterLegalDocument(existingRecord._id || existingRecord.id, label, pendingLegalFile);
+        } else {
+          await addFooterLegalDocument(label, pendingLegalFile);
+        }
+        setRecordDraft(null);
+        setPendingLegalFile(null);
+        setEditingRecordIndex(null);
+        toast.success(existingRecord ? 'Legal document updated.' : 'Legal document added.');
+      } catch (error) {
+        console.error('Unable to save footer legal document.', error);
+        toast.error(error.message || 'Legal document could not be saved.');
+      } finally {
+        setLegalLinkFileBusy(false);
+      }
+      return;
+    }
+
+    if (
+      activeSource.key === 'footerData'
+      && ['usefulLinks', 'socialLinks', 'communityGroups'].includes(currentCollection)
+    ) {
+      if (footerContentLoading || footerContentError) {
+        toast.error(footerContentLoading
+          ? 'Wait for Footer content to finish loading.'
+          : 'Retry loading Footer content before editing it.');
+        return;
+      }
+
+      const requiredLabel = currentCollection === 'usefulLinks' ? nextRecord.label : nextRecord.name;
+      const href = nextRecord.href?.trim();
+      if (!requiredLabel?.trim() || !href) {
+        toast.error('Enter both a name and destination before saving.');
+        return;
+      }
+      if (currentCollection === 'socialLinks') {
+        if (!(href.startsWith('mailto:') || /^https:\/\//i.test(href))) {
+          toast.error('Enter an HTTPS social profile link or a mailto address.');
+          return;
+        }
+        nextRecord.name = nextRecord.name.trim();
+        nextRecord.handle = nextRecord.handle?.trim() || '';
+      } else {
+        if (!/^(?:\/(?!\/)|https:\/\/|mailto:|tel:)/i.test(href)) {
+          toast.error('Use a site path, HTTPS URL, mailto address, or telephone link.');
+          return;
+        }
+        if (currentCollection === 'usefulLinks') nextRecord.label = nextRecord.label.trim();
+        else nextRecord.name = nextRecord.name.trim();
+      }
+      nextRecord.href = href;
+
+      const existingRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
+      const itemId = existingRecord?._id || existingRecord?.id;
+      if (existingRecord && !itemId) {
+        toast.error('This Footer item is missing its ID and cannot be updated.');
+        return;
+      }
+
+      setFooterContentSaving(true);
+      try {
+        if (existingRecord) {
+          await updateFooterCollectionItem(currentCollection, itemId, nextRecord);
+        } else {
+          await addFooterCollectionItem(currentCollection, nextRecord);
+        }
+        setRecordDraft(null);
+        setEditingRecordIndex(null);
+        toast.success(existingRecord ? 'Footer item updated.' : 'Footer item added.');
+      } catch (error) {
+        console.error('Unable to save Footer item.', error);
+        toast.error(error.message || 'Footer item could not be saved.');
+      } finally {
+        setFooterContentSaving(false);
+      }
+      return;
+    }
+
+    if (nextRecord && typeof nextRecord === 'object' && !Array.isArray(nextRecord)) {
       if (activeSource.key === 'navigation') {
         if (!nextRecord.name?.trim()) {
           toast.error('Enter a navigation label before saving.');
@@ -1146,18 +1236,8 @@ const AdminAnalytics = () => {
       const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
       if (!Array.isArray(currentData)) setAtPath(nextSource, collectionPath, nextCollection);
       if (await commitSource(nextSource)) {
-        if (isLegalLink) {
-          const previousFileId = editingRecordIndex === null ? null : records[editingRecordIndex]?.fileId;
-          if (previousFileId && previousFileId !== nextRecord.fileId) {
-            try {
-              await deleteLegalLinkFile(previousFileId);
-            } catch (error) {
-              console.error('Unable to remove the replaced legal link document.', error);
-              toast.error('Legal link saved, but the previous document could not be removed.');
-            }
-          }
-        }
         setRecordDraft(null);
+        setEditingRecordIndex(null);
         toast.success(editingRecordIndex === null ? 'Item created.' : 'Item updated.');
       }
       return;
@@ -1243,19 +1323,57 @@ const AdminAnalytics = () => {
       }
       return;
     }
-    const deletedRecord = records[deleteRecordIndex];
+    if (activeSource.key === 'footerData' && currentCollection === 'legalLinks') {
+      const itemId = requestedDeleteRecord?._id || requestedDeleteRecord?.id;
+      if (!itemId) {
+        toast.error('This legal document is missing its ID and cannot be deleted.');
+        return;
+      }
+      setLegalLinkFileBusy(true);
+      try {
+        await deleteFooterLegalDocument(itemId);
+        setDeleteRecordIndex(null);
+        toast.success('Legal document deleted.');
+      } catch (error) {
+        console.error('Unable to delete footer legal document.', error);
+        toast.error(error.message || 'Legal document could not be deleted.');
+      } finally {
+        setLegalLinkFileBusy(false);
+      }
+      return;
+    }
+    if (
+      activeSource.key === 'footerData'
+      && ['usefulLinks', 'socialLinks', 'communityGroups'].includes(currentCollection)
+    ) {
+      if (footerContentLoading || footerContentError) {
+        toast.error(footerContentLoading
+          ? 'Wait for Footer content to finish loading.'
+          : 'Retry loading Footer content before editing it.');
+        return;
+      }
+      const itemId = requestedDeleteRecord?._id || requestedDeleteRecord?.id;
+      if (!itemId) {
+        toast.error('This Footer item is missing its ID and cannot be deleted.');
+        return;
+      }
+      setFooterContentSaving(true);
+      try {
+        await deleteFooterCollectionItem(currentCollection, itemId);
+        setDeleteRecordIndex(null);
+        toast.success('Footer item deleted.');
+      } catch (error) {
+        console.error('Unable to delete Footer item.', error);
+        toast.error(error.message || 'Footer item could not be deleted.');
+      } finally {
+        setFooterContentSaving(false);
+      }
+      return;
+    }
     const nextCollection = records.filter((_, index) => index !== deleteRecordIndex);
     const nextSource = Array.isArray(currentData) ? nextCollection : structuredClone(currentData);
     if (!Array.isArray(currentData)) setAtPath(nextSource, collectionPath, nextCollection);
     if (await commitSource(nextSource)) {
-      if (activeSource.key === 'footerData' && currentCollection === 'legalLinks' && deletedRecord?.fileId) {
-        try {
-          await deleteLegalLinkFile(deletedRecord.fileId);
-        } catch (error) {
-          console.error('Unable to remove the deleted legal link document.', error);
-          toast.error('Legal link deleted, but its document could not be removed.');
-        }
-      }
       setDeleteRecordIndex(null);
       toast.success('Item deleted.');
     }
@@ -1298,7 +1416,7 @@ const AdminAnalytics = () => {
     ) && !(
       activeSource.key === 'footerData'
       && currentCollection === 'legalLinks'
-      && ['href', 'fileId', 'fileName', 'fileType'].includes(path)
+      && ['href', 'fileId', 'fileName', 'fileType', 'fileSize', 'fileUrl', 'resourceType'].includes(path)
     ) && !(
       activeSource.key === 'accountOpeningPage'
       && currentCollection === 'psxRegistration.formFields'
@@ -1383,6 +1501,31 @@ const AdminAnalytics = () => {
                   <button
                     type="button"
                     onClick={() => void refreshContactPage().catch(() => {})}
+                    className="shrink-0 font-bold text-rose-100 underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeSource.key === 'footerData' && (
+              <div className={`flex flex-col gap-3 rounded-xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                footerContentError
+                  ? 'border-rose-300/20 bg-rose-300/[0.05] text-rose-100'
+                  : 'border-indigo-300/15 bg-indigo-300/[0.04] text-gray-300'
+              }`}>
+                <p role={footerContentError ? 'alert' : 'status'}>
+                  {footerContentLoading
+                    ? 'Loading the shared Footer content...'
+                    : footerContentError
+                      ? `Footer content is unavailable: ${footerContentError}`
+                      : 'Footer edits are saved to the shared database and appear on client pages. Social profiles need their real URLs configured here.'}
+                </p>
+                {footerContentError && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshFooterData().catch(() => {})}
                     className="shrink-0 font-bold text-rose-100 underline underline-offset-2"
                   >
                     Retry
@@ -1549,6 +1692,7 @@ const AdminAnalytics = () => {
                     disabled={
                       (activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving))
                       || (activeSource.key === 'blogs' && (blogsLoading || blogsError || blogPostSaving))
+                      || (activeSource.key === 'footerData' && (footerContentLoading || footerContentError || footerContentSaving))
                     }
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-3.5 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-emerald-200"
                   >
@@ -1613,6 +1757,7 @@ const AdminAnalytics = () => {
                       : record.description || record.content || record.review || record.desc || record.sub || record.role
                         || (record.options?.length ? `Options: ${record.options.join(', ')}` : '')
                         || (record.visibleFor?.length ? `Shown for: ${record.visibleFor.join(', ')}` : '')
+                        || (activeSource.key === 'footerData' ? record.handle || record.href : '')
                         || record.fileName;
                     return (
                       <article key={record.id || `${activeSource.key}-${index}`} className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-white/[0.07] bg-[#090f0b] p-4">
@@ -1929,7 +2074,7 @@ const AdminAnalytics = () => {
                     </p>
                   )}
               </div>
-              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading || blogMediaUploading} onClick={closeRecordEditor} aria-label="Close item editor" className="rounded-xl border border-white/10 p-2 text-gray-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading} onClick={closeRecordEditor} aria-label="Close item editor" className="rounded-xl border border-white/10 p-2 text-gray-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1940,7 +2085,30 @@ const AdminAnalytics = () => {
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
                     : path === '$value' ? 'Text' : readableLabel(path)}
-                {path === 'mediaType' && activeSource.key === 'blogs' ? (
+                {path === 'name' && activeSource.key === 'footerData' && currentCollection === 'socialLinks' ? (
+                  <select
+                    value={String(value)}
+                    onChange={(event) => updateRecordField(path, event.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  >
+                    <option value="">Choose a platform</option>
+                    {['Email', 'Facebook', 'Instagram', 'YouTube', 'WhatsApp', 'Telegram', 'Discord'].map((platform) => (
+                      <option key={platform} value={platform}>{platform}</option>
+                    ))}
+                    {value && !['Email', 'Facebook', 'Instagram', 'YouTube', 'WhatsApp', 'Telegram', 'Discord'].includes(String(value)) && (
+                      <option value={String(value)}>{String(value)}</option>
+                    )}
+                  </select>
+                ) : path === 'href' && activeSource.key === 'footerData' && currentCollection === 'socialLinks' ? (
+                  <input
+                    type="text"
+                    inputMode="url"
+                    value={String(value)}
+                    onChange={(event) => updateRecordField(path, event.target.value)}
+                    placeholder={recordDraft.name === 'Email' ? 'mailto:info@example.com' : 'https://your-profile.example'}
+                    className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  />
+                ) : path === 'mediaType' && activeSource.key === 'blogs' ? (
                   <select
                     value={String(value)}
                     disabled={blogMediaUploading}
@@ -2092,22 +2260,27 @@ const AdminAnalytics = () => {
                     Upload a PDF or image. The footer link will open this document. Maximum file size: 20 MB.
                   </p>
                 </div>
-                {recordDraft.fileName && (
+                {(pendingLegalFile?.name || recordDraft.fileName) && (
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-2.5">
-                    <span className="min-w-0 break-all text-xs text-gray-200">{recordDraft.fileName}</span>
-                    <button
-                      type="button"
-                      disabled={legalLinkFileBusy}
-                      onClick={removeLegalLinkFile}
-                      className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50"
-                    >
-                      Remove
-                    </button>
+                    <span className="min-w-0 break-all text-xs text-gray-200">
+                      {pendingLegalFile?.name || recordDraft.fileName}
+                      {pendingLegalFile ? ' · Selected, not uploaded yet' : ' · Saved in shared storage'}
+                    </span>
+                    {pendingLegalFile && (
+                      <button
+                        type="button"
+                        disabled={legalLinkFileBusy}
+                        onClick={removeLegalLinkFile}
+                        className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50"
+                      >
+                        Cancel selection
+                      </button>
+                    )}
                   </div>
                 )}
                 <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-300/20 bg-indigo-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-300/15 ${legalLinkFileBusy ? 'pointer-events-none opacity-50' : ''}`}>
                   <Upload className="h-4 w-4" />
-                  {legalLinkFileBusy ? 'Uploading document...' : recordDraft.fileName ? 'Replace document' : 'Upload PDF or image'}
+                  {legalLinkFileBusy ? 'Saving document...' : recordDraft.fileName ? 'Replace document' : 'Upload PDF or image'}
                   <input
                     type="file"
                     accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
@@ -2177,10 +2350,14 @@ const AdminAnalytics = () => {
                 : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
-              <button type="button" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={legalLinkFileBusy || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
                 <Check className="h-4 w-4" />
-                {blogPostSaving
+                {legalLinkFileBusy
+                  ? 'Saving document...'
+                  : footerContentSaving
+                  ? 'Saving Footer...'
+                  : blogPostSaving
                   ? 'Saving blog...'
                   : communityPostSaving
                   ? 'Saving post...'
@@ -2207,14 +2384,16 @@ const AdminAnalytics = () => {
                 <p className="mt-1 text-xs leading-relaxed text-gray-400">
                   {activeSource.key === 'blogs'
                     ? 'This blog will be permanently removed from the shared database and client-facing blog pages.'
-                    : 'This item will be removed from the public content in this browser.'}
+                    : activeSource.key === 'footerData'
+                      ? 'This Footer item will be removed from the shared database and client-facing Footer.'
+                      : 'This item will be removed from the public content in this browser.'}
                 </p>
               </div>
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" disabled={blogPostSaving} onClick={() => setDeleteRecordIndex(null)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50">Cancel</button>
-              <button type="button" disabled={blogPostSaving} onClick={deleteRecord} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300 disabled:opacity-50">
-                {blogPostSaving ? 'Deleting...' : activeSource.key === 'blogs' ? 'Delete blog' : 'Delete item'}
+              <button type="button" disabled={blogPostSaving || legalLinkFileBusy || footerContentSaving} onClick={() => setDeleteRecordIndex(null)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50">Cancel</button>
+              <button type="button" disabled={blogPostSaving || legalLinkFileBusy || footerContentSaving} onClick={deleteRecord} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300 disabled:opacity-50">
+                {blogPostSaving || legalLinkFileBusy || footerContentSaving ? 'Deleting...' : activeSource.key === 'blogs' ? 'Delete blog' : 'Delete item'}
               </button>
             </div>
           </div>
