@@ -10,7 +10,6 @@ const AppContext = createContext(null);
 const ACCOUNT_REQUESTS_STORAGE_KEY = 'investrade-account-requests';
 const DELETED_DEMO_REQUESTS_STORAGE_KEY = 'investrade-deleted-demo-account-requests';
 const SITE_CONTENT_STORAGE_KEY = 'investrade-site-content';
-const SIGNALS_STORAGE_KEY = 'investrade-signals';
 const AGREEMENT_PDF_DATABASE = 'investrade-account-management';
 const AGREEMENT_PDF_STORE = 'documents';
 const AGREEMENT_PDF_ID = 'agreement-form';
@@ -347,7 +346,7 @@ const loadAccountRequests = () => {
 };
 
 export const AppContextProvider = ({ children }) => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const [vipMarkets, setVipMarkets] = useState([]);
   const [vipMarketsLoading, setVipMarketsLoading] = useState(true);
   const [vipMarketsError, setVipMarketsError] = useState('');
@@ -356,7 +355,7 @@ export const AppContextProvider = ({ children }) => {
     subscriptions: [],
     error: ''
   });
-  const currentUserId = user?._id || null;
+  const currentUserId = user?._id || user?.id || null;
   const hasCurrentVipSubscriptionState = Boolean(currentUserId)
     && vipSubscriptionState.userId === currentUserId;
   const vipSubscriptions = hasCurrentVipSubscriptionState ? vipSubscriptionState.subscriptions : [];
@@ -373,17 +372,29 @@ export const AppContextProvider = ({ children }) => {
       };
     });
   }, [currentUserId]);
-  const [signals, setSignals] = useState(() => {
-    try {
-      const storedSignals = window.localStorage.getItem(SIGNALS_STORAGE_KEY);
-      return storedSignals ? JSON.parse(storedSignals) : dummyData.clientDashboardSignalsPage.signals;
-    } catch (error) {
-      console.error('Unable to load saved signals.', error);
-      return dummyData.clientDashboardSignalsPage.signals;
-    }
+  const [signalFeed, setSignalFeed] = useState({
+    userId: null,
+    signals: [],
+    loading: false,
+    error: ''
   });
-  const [signalsLoading, setSignalsLoading] = useState(true);
-  const [signalsError, setSignalsError] = useState('');
+  const signals = signalFeed.userId === currentUserId ? signalFeed.signals : [];
+  const signalsLoading = authLoading
+    || (Boolean(currentUserId) && signalFeed.userId !== currentUserId)
+    || signalFeed.loading;
+  const signalsError = signalFeed.userId === currentUserId ? signalFeed.error : '';
+  const setSignals = useCallback((update) => {
+    setSignalFeed((current) => {
+      const currentSignals = current.userId === currentUserId ? current.signals : [];
+      const nextSignals = typeof update === 'function' ? update(currentSignals) : update;
+      return {
+        userId: currentUserId,
+        signals: Array.isArray(nextSignals) ? nextSignals : [],
+        loading: current.userId === currentUserId ? current.loading : false,
+        error: current.userId === currentUserId ? current.error : ''
+      };
+    });
+  }, [currentUserId]);
   const [academyCourses, setAcademyCourses] = useState([]);
   const [academyCoursesLoading, setAcademyCoursesLoading] = useState(true);
   const [academyCoursesError, setAcademyCoursesError] = useState('');
@@ -828,57 +839,55 @@ export const AppContextProvider = ({ children }) => {
     };
   }, [currentUserId]);
 
-  useEffect(() => {
-    window.localStorage.setItem(SIGNALS_STORAGE_KEY, JSON.stringify(signals));
-  }, [signals]);
+  const refreshSignals = useCallback(async (requestSignal) => {
+    if (!currentUserId) {
+      setSignalFeed({ userId: null, signals: [], loading: false, error: '' });
+      return [];
+    }
 
-  useEffect(() => {
-    let active = true;
-    let requestInFlight = false;
-    const refreshSignals = async () => {
-      if (requestInFlight) return;
-      requestInFlight = true;
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/signals`);
-        const result = await response.json();
-        if (!response.ok || !result?.success || !Array.isArray(result.signals)) {
-          throw new Error(result?.message || 'Live signals could not be loaded.');
-        }
-        if (active) {
-          setSignals(result.signals);
-          setSignalsError('');
-        }
-      } catch (error) {
-        console.error('Unable to refresh live signals from the server.', error);
-        if (active) setSignalsError(error.message || 'Live signals could not be loaded.');
-      } finally {
-        requestInFlight = false;
-        if (active) setSignalsLoading(false);
+    setSignalFeed((current) => ({
+      userId: currentUserId,
+      signals: current.userId === currentUserId ? current.signals : [],
+      loading: true,
+      error: current.userId === currentUserId ? current.error : ''
+    }));
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/signals`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: requestSignal
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.success || !Array.isArray(result.signals)) {
+        throw new Error(result?.message || 'Live signals could not be loaded.');
       }
-    };
-
-    void refreshSignals();
-    const intervalId = window.setInterval(refreshSignals, 30_000);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, []);
+      if (!requestSignal?.aborted) {
+        setSignalFeed((current) => current.userId === currentUserId
+          ? { ...current, signals: result.signals, error: '' }
+          : current);
+      }
+      return result.signals;
+    } catch (error) {
+      if (!requestSignal?.aborted) {
+        setSignalFeed((current) => current.userId === currentUserId
+          ? { ...current, error: error.message || 'Live signals could not be loaded.' }
+          : current);
+      }
+      throw error;
+    } finally {
+      if (!requestSignal?.aborted) {
+        setSignalFeed((current) => current.userId === currentUserId
+          ? { ...current, loading: false }
+          : current);
+      }
+    }
+  }, [currentUserId]);
 
   useEffect(() => {
-    const syncSignalsFromStorage = (event) => {
-      if (event.key !== SIGNALS_STORAGE_KEY || !event.newValue) return;
-      try {
-        const nextSignals = JSON.parse(event.newValue);
-        if (Array.isArray(nextSignals)) setSignals(nextSignals);
-      } catch (error) {
-        console.error('Unable to sync live signals between tabs.', error);
-      }
-    };
-
-    window.addEventListener('storage', syncSignalsFromStorage);
-    return () => window.removeEventListener('storage', syncSignalsFromStorage);
-  }, []);
+    if (!authLoading && !currentUserId) {
+      setSignalFeed({ userId: null, signals: [], loading: false, error: '' });
+    }
+  }, [authLoading, currentUserId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1100,7 +1109,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf, getLegalLinkFile, saveLegalLinkFile, deleteLegalLinkFile }}>
       {children}
     </AppContext.Provider>
   );

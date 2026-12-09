@@ -2,6 +2,9 @@ import Signal from "../model/Signal.js";
 
 const activeStatuses = ["PENDING", "ACTIVE", "TP HIT"];
 const targetKeys = ["tp1", "tp2", "tp3"];
+const minimumRefreshIntervalMs = 5_000;
+let lastRefreshStartedAt = 0;
+let currentRefresh = null;
 
 const extractPrices = (value) => {
     if (typeof value === "number") return Number.isFinite(value) ? [value] : [];
@@ -117,12 +120,12 @@ export const evaluateSignalAtPrice = (signal, currentPrice) => {
     };
 };
 
-const scannerMarketForTicker = (ticker) => {
+export const scannerMarketForTicker = (ticker) => {
     const prefix = ticker.split(":")[0];
     if (prefix === "PSX") return "pakistan";
     if (prefix === "FX") return "forex";
     if (["BITSTAMP", "BINANCE", "COINBASE"].includes(prefix)) return "crypto";
-    if (["OANDA", "COMEX", "NYMEX", "CME"].includes(prefix)) return "cfd";
+    if (["OANDA", "COMEX", "NYMEX", "CME", "BLACKBULL", "PEPPERSTONE"].includes(prefix)) return "cfd";
     return "america";
 };
 
@@ -203,13 +206,29 @@ export const refreshOpenSignals = async () => {
     }));
 };
 
-export const startSignalMonitor = (intervalMs = 60_000) => {
+export const refreshOpenSignalsIfDue = async () => {
+    if (currentRefresh) return currentRefresh;
+    if (Date.now() - lastRefreshStartedAt < minimumRefreshIntervalMs) return;
+
+    lastRefreshStartedAt = Date.now();
+    currentRefresh = refreshOpenSignals();
+    try {
+        await currentRefresh;
+    } catch (error) {
+        lastRefreshStartedAt = 0;
+        throw error;
+    } finally {
+        currentRefresh = null;
+    }
+};
+
+export const startSignalMonitor = (intervalMs = 5_000) => {
     let isRefreshing = false;
     const run = async () => {
         if (isRefreshing) return;
         isRefreshing = true;
         try {
-            await refreshOpenSignals();
+            await refreshOpenSignalsIfDue();
         } catch (error) {
             console.error("Unable to refresh open signals.", error);
         } finally {

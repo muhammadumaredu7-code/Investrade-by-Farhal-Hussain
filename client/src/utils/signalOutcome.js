@@ -38,6 +38,21 @@ export const evaluateSignalOutcome = (signal, currentPrice) => {
   if (status === 'ALL TP HIT') {
     return { status: 'ALL_TP_HIT', label: 'All TP Hit & Closed', hitTps: storedHits, entryReached: true };
   }
+  if (status === 'TP HIT') {
+    const lastHit = storedHits.at(-1);
+    return {
+      status: 'TP_HIT',
+      label: lastHit ? `${lastHit.toUpperCase().replace('TP', 'TP ')} Hit` : 'TP Hit',
+      hitTps: storedHits,
+      entryReached: true
+    };
+  }
+  if (status === 'ACTIVE') {
+    return { status: 'ACTIVE', label: 'ACTIVE', hitTps: storedHits, entryReached: true };
+  }
+  if (status === 'PENDING') {
+    return { status: 'PENDING', label: 'PENDING', hitTps: storedHits, entryReached: false };
+  }
 
   const price = parseSignalPrice(currentPrice);
   const entry = parseSignalEntryRange(signal.entry);

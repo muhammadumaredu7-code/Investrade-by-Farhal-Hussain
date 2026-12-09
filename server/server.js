@@ -29,21 +29,11 @@ const clientOrigins = new Set(
             .split(",")
             .map((origin) => origin.trim())
             .filter(Boolean),
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
         "https://investrade-by-farhal-hussain.vercel.app"
     ]
 );
-const isLocalClientOrigin = (origin) => {
-    try {
-        const { hostname } = new URL(origin);
-        return hostname === "localhost" || hostname === "127.0.0.1";
-    } catch {
-        return false;
-    }
-};
-if (process.env.NODE_ENV !== "production" && [...clientOrigins].every(isLocalClientOrigin)) {
-    clientOrigins.add("http://localhost:5173");
-    clientOrigins.add("http://127.0.0.1:5173");
-}
 app.use(cors({
     origin: [...clientOrigins],
     credentials: true

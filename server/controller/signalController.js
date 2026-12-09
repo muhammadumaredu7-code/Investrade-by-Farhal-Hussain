@@ -1,4 +1,33 @@
 import Signal from "../model/Signal.js";
+import { VipSubscription } from "../model/Product.js";
+import { refreshOpenSignalsIfDue } from "../services/signalMonitor.js";
+
+const resolveSignalMarketId = (...values) => {
+    const keys = values
+        .filter(Boolean)
+        .map((value) => String(value).trim().toLowerCase().replace(/[^a-z0-9]/g, ""));
+
+    if (keys.some((key) => key.includes("psx") || key.includes("pakistanstockexchange"))) return "psx";
+    if (keys.some((key) => key.includes("pmex") || key.includes("pakistanmercantile"))) return "pmex";
+    if (keys.some((key) => key.includes("forex") || key.includes("foreignexchange"))) return "forex";
+    return null;
+};
+
+const getAccessibleMarkets = async (user) => {
+    if (user.role === "admin") return null;
+    const subscriptions = await VipSubscription.find({
+        userId: String(user._id),
+        status: "Active",
+        $or: [{ expiryDate: null }, { expiryDate: { $gt: new Date() } }]
+    }).select("marketId marketName badge").lean();
+    return [...new Set(subscriptions
+        .map((subscription) => resolveSignalMarketId(
+            subscription.marketId,
+            subscription.marketName,
+            subscription.badge
+        ))
+        .filter(Boolean))];
+};
 
 const editableFields = [
     "marketId", "pair", "type", "entry", "tp1", "tp2", "tp3",
@@ -17,6 +46,15 @@ const getPayload = (body = {}) => {
 export const listSignals = async (req, res) => {
     try {
         const filter = {};
+        const accessibleMarkets = await getAccessibleMarkets(req.user);
+        if (accessibleMarkets && req.query.marketId
+            && !accessibleMarkets.includes(String(req.query.marketId).trim().toLowerCase())) {
+            return res.status(200).json({ success: true, count: 0, signals: [] });
+        }
+        if (!accessibleMarkets || accessibleMarkets.length > 0) {
+            await refreshOpenSignalsIfDue();
+        }
+        if (accessibleMarkets) filter.marketId = { $in: accessibleMarkets };
         if (req.query.marketId) filter.marketId = req.query.marketId;
         if (req.query.status) filter.status = req.query.status.toUpperCase();
         if (req.query.type) filter.type = new RegExp(req.query.type, "i");
@@ -32,6 +70,10 @@ export const getSignalById = async (req, res) => {
     try {
         const signal = await Signal.findById(req.params.signalId);
         if (!signal) {
+            return res.status(404).json({ success: false, message: "Signal not found" });
+        }
+        const accessibleMarkets = await getAccessibleMarkets(req.user);
+        if (accessibleMarkets && !accessibleMarkets.includes(signal.marketId)) {
             return res.status(404).json({ success: false, message: "Signal not found" });
         }
         return res.status(200).json({ success: true, signal });

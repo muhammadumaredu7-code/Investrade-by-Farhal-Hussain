@@ -11,10 +11,10 @@ import { adminAuth, protect } from "../middleware/Auth.js";
 
 const router = express.Router();
 
+router.use(protect);
 router.get("/", listSignals);
 router.get("/:signalId", getSignalById);
 
-router.use(protect);
 router.use(adminAuth);
 router.post("/", createSignal);
 router.patch("/:signalId/status", updateSignalStatus);

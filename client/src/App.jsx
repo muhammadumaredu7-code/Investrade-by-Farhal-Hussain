@@ -30,6 +30,7 @@ import AdminWorkspace from './pages/admin/AdminWorkspace.jsx';
 import Login from './pages/Login.jsx';
 import SignUp from './pages/SignUp.jsx';
 import { useAuth } from './context/authContext.js';
+import GlobalMotion from './components/GlobalMotion.jsx';
 
 const ClientLayout = () => (
   <>
@@ -48,6 +49,7 @@ const RequireAuth = ({ children }) => {
 const App = () => {
   return (
     <div>
+      <GlobalMotion />
       <Toaster />
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />

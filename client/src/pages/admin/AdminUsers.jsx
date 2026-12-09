@@ -229,34 +229,34 @@ const AdminUsers = () => {
   });
 
   return (
-    <div className="bg-[#020602] min-h-screen text-white flex selection:bg-amber-400 selection:text-black overflow-hidden relative">
+    <div className="relative flex min-h-screen w-full min-w-0 overflow-x-hidden bg-[#020602] text-white selection:bg-amber-400 selection:text-black">
       {/* ---------------- 1. ADMIN SIDEBAR ---------------- */}
       <AdminSidebar />
 
       {/* ---------------- 2. MAIN CONTENT AREA ---------------- */}
-      <main className="flex-1 lg:ml-72 p-4 sm:p-8 pt-20 lg:pt-8 relative z-10 space-y-8 max-w-7xl">
+      <main className="relative z-10 ml-0 w-full min-w-0 flex-1 space-y-6 p-4 pt-20 sm:space-y-8 sm:p-6 lg:ml-72 lg:w-[calc(100%-18rem)] lg:flex-none lg:p-8 lg:pt-8">
         
         {/* Background Ambient Glow */}
         <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[600px] sm:w-[800px] h-[400px] bg-gradient-to-tr from-amber-400/20 via-yellow-500/15 to-transparent rounded-full blur-[180px] pointer-events-none animate-pulse"></div>
 
         {/* ---------------- 3. PAGE HEADER ---------------- */}
-        <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-[#0e0c02] via-[#1c1800] to-[#0e0c02] border border-amber-400/35 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
+        <div className="flex min-w-0 flex-col justify-between gap-5 rounded-3xl border border-amber-400/35 bg-gradient-to-r from-[#0e0c02] via-[#1c1800] to-[#0e0c02] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl sm:p-7 md:flex-row md:items-center">
+          <div className="min-w-0 space-y-2">
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-black uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '6s' }} />
               <span>{data.badge}</span>
             </div>
 
-            <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
+            <h1 className="break-words text-2xl font-black tracking-tight text-white sm:text-4xl">
               {data.heading}
             </h1>
 
-            <p className="text-xs sm:text-sm text-gray-300 leading-relaxed max-w-2xl">
+            <p className="max-w-2xl text-xs leading-relaxed text-gray-300 sm:text-sm">
               {data.subheading}
             </p>
           </div>
 
-          <div className="px-5 py-3 rounded-2xl bg-[#1c1800] border border-amber-400/30 text-amber-300 font-mono text-xs font-extrabold flex items-center gap-2 shrink-0">
+          <div className="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border border-amber-400/30 bg-[#1c1800] px-5 py-3 font-mono text-xs font-extrabold text-amber-300 sm:w-auto">
             <UserCheck className="w-4 h-4" />
             <span>Total Users: {users.length}</span>
           </div>
@@ -266,26 +266,29 @@ const AdminUsers = () => {
         {isLoading && (
           <p role="status" className="text-center text-sm text-gray-400">Loading user records from MongoDB…</p>
         )}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-[#080702]/90 border border-amber-400/30 shadow-xl backdrop-blur-xl">
+        <div className="flex min-w-0 flex-col gap-4 rounded-2xl border border-amber-400/30 bg-[#080702]/90 p-3 shadow-xl backdrop-blur-xl sm:p-4 lg:flex-row lg:items-center lg:justify-between">
           
           {/* Search Box */}
-          <div className="relative flex-1 max-w-md">
+          <div className="relative w-full min-w-0 lg:max-w-md lg:flex-1">
             <Search className="w-4 h-4 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Search by name, email, or country..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#121003] border border-amber-400/30 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+              aria-label="Search users by name, email, phone, or country"
+              className="min-h-11 w-full rounded-xl border border-amber-400/30 bg-[#121003] pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:border-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50"
             />
           </div>
 
           {/* Role Filter Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+          <div role="group" aria-label="Filter users by role" className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto pb-1 lg:justify-end lg:pb-0">
             {['ALL', 'Client', 'VIP Client', 'Team Member', 'Admin'].map((role) => (
               <button
                 key={role}
+                type="button"
                 onClick={() => setRoleFilter(role)}
+                aria-pressed={roleFilter === role}
                 className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                   roleFilter === role
                     ? 'bg-amber-400 text-black shadow-[0_0_15px_rgba(251,191,36,0.4)]'
@@ -300,16 +303,122 @@ const AdminUsers = () => {
         </div>
 
         {/* ---------------- 5. USERS DIRECTORY TABLE ---------------- */}
-        <div className="p-6 sm:p-8 rounded-3xl bg-[#080702]/90 border border-amber-400/30 shadow-2xl backdrop-blur-xl space-y-6">
-          <div className="flex items-center justify-between border-b border-amber-400/20 pb-4">
-            <h3 className="text-lg font-black text-white flex items-center gap-2">
+        <div className="min-w-0 space-y-5 rounded-3xl border border-amber-400/30 bg-[#080702]/90 p-4 shadow-2xl backdrop-blur-xl sm:space-y-6 sm:p-6 lg:p-8">
+          <div className="flex min-w-0 items-center justify-between gap-3 border-b border-amber-400/20 pb-4">
+            <h3 className="flex min-w-0 items-center gap-2 text-base font-black text-white sm:text-lg">
               <Users className="w-5 h-5 text-amber-400" />
-              User Accounts Directory ({filteredUsers.length})
+              <span className="min-w-0 break-words">User Accounts Directory ({filteredUsers.length})</span>
             </h3>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="space-y-3 xl:hidden">
+            {filteredUsers.length === 0 && !isLoading ? (
+              <p className="rounded-2xl border border-white/10 bg-white/[0.025] px-4 py-8 text-center text-sm text-gray-400">
+                No users match your search or role filter.
+              </p>
+            ) : filteredUsers.map((user) => {
+              const isAdmin = user.role === 'Admin';
+              const isActive = user.status === 'Active';
+
+              return (
+                <article key={user.id} className="min-w-0 space-y-4 rounded-2xl border border-amber-400/15 bg-[#0b0d08] p-4 shadow-lg">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <UserAvatar user={user} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <h4 className="break-words text-sm font-black text-white">{user.name}</h4>
+                        {isAdmin && <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-label="Administrator" />}
+                      </div>
+                      <p className="mt-1 break-all text-[10px] font-bold text-amber-300">
+                        {user.username ? `@${user.username}` : user.badge || user.email}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-black uppercase ${
+                      isActive
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-red-500/40 bg-red-500/15 text-red-300'
+                    }`}>
+                      {user.status}
+                    </span>
+                  </div>
+
+                  <dl className="grid min-w-0 grid-cols-1 gap-3 border-t border-white/[0.07] pt-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <dt className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Email</dt>
+                      <dd className="mt-1 flex min-w-0 items-start gap-2 break-all text-xs text-gray-200">
+                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span>{user.email}</span>
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Phone</dt>
+                      <dd className="mt-1 flex min-w-0 items-start gap-2 break-all text-xs text-gray-300">
+                        <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span>{user.phone || 'Not provided'}</span>
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Country</dt>
+                      <dd className="mt-1 break-words text-xs font-semibold text-white">{user.country || 'Not provided'}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[9px] font-bold uppercase tracking-wider text-gray-500">System role</dt>
+                      <dd className="mt-1">
+                        <span className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-[9px] font-black uppercase ${
+                          isAdmin
+                            ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
+                            : user.role === 'VIP Client'
+                              ? 'border-yellow-400/40 bg-yellow-400/10 text-yellow-200'
+                              : user.role === 'Team Member'
+                                ? 'border-cyan-400/40 bg-cyan-400/10 text-cyan-200'
+                                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                        }`}>
+                          {user.role}
+                        </span>
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="grid grid-cols-3 gap-2 border-t border-white/[0.07] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => handleEditClick(user)}
+                      aria-label={`Edit ${user.name}`}
+                      className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border border-amber-400/30 bg-[#121003] px-1 text-[9px] font-bold text-amber-200 transition hover:bg-amber-400 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    >
+                      <Edit className="h-3.5 w-3.5 shrink-0" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleUserStatus(user.id)}
+                      aria-label={`${isActive ? 'Suspend' : 'Activate'} ${user.name}`}
+                      className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border px-1 text-[9px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                        isActive
+                          ? 'border-amber-400/30 bg-[#121003] text-amber-200 hover:bg-red-500/20 hover:text-red-200'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      {isActive ? <Lock className="h-3.5 w-3.5 shrink-0" /> : <Unlock className="h-3.5 w-3.5 shrink-0" />}
+                      <span>{isActive ? 'Suspend' : 'Activate'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteUser(user.id, user.name)}
+                      aria-label={`Delete ${user.name}`}
+                      className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border border-red-500/30 bg-[#121003] px-1 text-[9px] font-bold text-red-200 transition hover:bg-red-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden min-w-0 overflow-x-auto xl:block">
+            <table className="w-full min-w-[900px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-amber-400/20 text-[11px] font-black uppercase text-gray-400">
                   <th className="py-3 px-4">User Profile</th>
@@ -321,6 +430,13 @@ const AdminUsers = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-amber-400/10 text-xs">
+                {filteredUsers.length === 0 && !isLoading && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-400">
+                      No users match your search or role filter.
+                    </td>
+                  </tr>
+                )}
                 {filteredUsers.map((user) => {
                   const isAdmin = user.role === 'Admin';
                   const isActive = user.status === 'Active';
@@ -357,7 +473,7 @@ const AdminUsers = () => {
                       </td>
 
                       {/* Country */}
-                      <td className="py-4 px-4 font-extrabold text-white flex items-center gap-1.5 pt-6">
+                      <td className="max-w-40 break-words px-4 py-4 font-extrabold text-white">
                         <span>{user.country || 'Not provided'}</span>
                       </td>
 
@@ -437,22 +553,24 @@ const AdminUsers = () => {
 
       {/* ---------------- 6. EDIT USER MODAL ---------------- */}
       {editingUser && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#080702] border border-amber-400/40 rounded-3xl p-6 sm:p-8 max-w-lg w-full space-y-6 relative shadow-[0_0_50px_rgba(251,191,36,0.35)] animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-50 flex min-h-full items-start justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm sm:items-center sm:p-5">
+          <div className="relative my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-lg space-y-5 overflow-y-auto overscroll-contain rounded-3xl border border-amber-400/40 bg-[#080702] p-5 shadow-[0_0_50px_rgba(251,191,36,0.35)] animate-in fade-in duration-300 sm:max-h-[calc(100dvh-2.5rem)] sm:space-y-6 sm:p-8">
             
             <button
+              type="button"
               onClick={() => setEditingUser(null)}
-              className="absolute top-5 right-5 text-gray-400 hover:text-white p-1 rounded-lg hover:bg-amber-400/10"
+              aria-label="Close edit user dialog"
+              className="absolute right-4 top-4 rounded-lg p-2 text-gray-400 transition hover:bg-amber-400/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:right-5 sm:top-5"
             >
-              <X className="w-5 h-5" />
+              <X className="h-5 w-5" />
             </button>
 
-            <div className="space-y-1">
-              <h3 className="text-xl font-black text-white flex items-center gap-2">
+            <div className="min-w-0 space-y-1 pr-9">
+              <h3 className="flex min-w-0 items-center gap-2 text-lg font-black text-white sm:text-xl">
                 <Edit className="w-5 h-5 text-amber-400" />
-                Edit User: <span className="text-amber-300">{editingUser.name}</span>
+                <span className="min-w-0 break-words">Edit User: <span className="text-amber-300">{editingUser.name}</span></span>
               </h3>
-              <p className="text-xs text-gray-400">Modify credentials, contact information, and security permissions.</p>
+              <p className="text-xs leading-relaxed text-gray-400">Modify credentials, contact information, and security permissions.</p>
             </div>
 
             <form onSubmit={handleSaveUser} className="space-y-4">
@@ -558,18 +676,18 @@ const AdminUsers = () => {
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-3 flex items-center justify-end gap-3">
+              <div className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
-                  className="px-5 py-3 rounded-xl bg-[#121003] border border-amber-400/20 text-gray-300 text-xs font-bold hover:text-white"
+                  className="min-h-11 w-full rounded-xl border border-amber-400/20 bg-[#121003] px-5 py-3 text-xs font-bold text-gray-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:w-auto"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="px-6 py-3 rounded-xl bg-amber-400 text-black font-extrabold text-xs flex items-center gap-2 hover:bg-yellow-300 transition-all cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-6 py-3 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(251,191,36,0.4)] transition-all hover:bg-yellow-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 sm:w-auto"
                 >
                   <Save className="w-4 h-4 stroke-[2.5]" />
                   <span>Save User Changes</span>

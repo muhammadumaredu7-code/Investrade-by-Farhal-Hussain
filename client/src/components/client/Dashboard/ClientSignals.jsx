@@ -16,6 +16,7 @@ import {
   Activity,
   Lock,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 
 import ClientSidebar from './Sidebar.jsx';
@@ -124,7 +125,8 @@ const ClientSignals = () => {
     vipSubscriptionsLoading,
     vipSubscriptionsError,
     signalsLoading,
-    signalsError
+    signalsError,
+    refreshSignals
   } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState('forex');
   const [now, setNow] = useState(() => Date.now());
@@ -137,6 +139,30 @@ const ClientSignals = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    let controller;
+    const loadSignals = () => {
+      controller?.abort();
+      controller = new AbortController();
+      void refreshSignals(controller.signal).catch((error) => {
+        if (active && error.name !== 'AbortError') {
+          console.error('Unable to refresh client signals.', error);
+        }
+      });
+    };
+
+    loadSignals();
+    const intervalId = window.setInterval(loadSignals, 5_000);
+    window.addEventListener('focus', loadSignals);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', loadSignals);
+    };
+  }, [refreshSignals]);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
@@ -217,8 +243,12 @@ const ClientSignals = () => {
           </div>
         )}
         {signalsError && (
-          <div role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200">
-            Live signals could not be refreshed: {signalsError}
+          <div role="alert" className="flex flex-col gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200 sm:flex-row sm:items-center sm:justify-between">
+            <span>Live signals could not be refreshed: {signalsError}</span>
+            <button type="button" onClick={() => refreshSignals().catch((error) => console.error('Unable to retry live signals.', error))} disabled={signalsLoading} className="inline-flex items-center gap-2 self-start rounded-lg border border-red-300/30 px-3 py-2 font-bold transition hover:bg-red-300/10 disabled:opacity-50 sm:self-auto">
+              <RefreshCw className={`h-3.5 w-3.5 ${signalsLoading ? 'animate-spin' : ''}`} />
+              Retry
+            </button>
           </div>
         )}
 
@@ -421,13 +451,13 @@ const ClientSignals = () => {
                   ? 'SL Hit & Closed'
                   : isAllTpHit
                     ? 'All TP Hit & Closed'
+                    : isManuallyClosed
+                      ? 'Manually Closed'
                     : hitLevels.length > 0
                       ? `${hitLevel} Hit`
                       : isPending
                         ? 'PENDING'
-                        : isManuallyClosed
-                          ? 'Manually Closed'
-                          : 'ACTIVE';
+                        : 'ACTIVE';
 
                 return (
                   <div
@@ -437,10 +467,10 @@ const ClientSignals = () => {
                         ? 'border-red-500/70 shadow-[0_0_28px_rgba(239,68,68,0.18)]'
                         : isAllTpHit
                           ? 'border-emerald-400/70 shadow-[0_0_28px_rgba(52,211,153,0.18)]'
-                          : hitLevels.length > 0
-                            ? 'border-amber-400/70'
-                            : isManuallyClosed
-                              ? 'border-gray-400/60'
+                          : isManuallyClosed
+                            ? 'border-gray-400/60'
+                            : hitLevels.length > 0
+                              ? 'border-amber-400/70'
                               : 'border-white/10 hover:border-violet-300/25'
                     }`}
                   >
@@ -471,17 +501,17 @@ const ClientSignals = () => {
                             ? 'border-red-400/60 bg-red-500/20 text-red-200 animate-pulse'
                             : isAllTpHit
                               ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                              : hitLevels.length > 0
-                                ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
-                          : isActive
-                            ? 'border-amber-300/30 bg-amber-400/10 text-amber-200'
-                            : isPending
-                              ? 'border-sky-300/30 bg-sky-400/10 text-sky-200'
                               : isManuallyClosed
                                 ? 'border-gray-300/30 bg-gray-400/10 text-gray-200'
-                            : isTpHit
-                              ? 'border-emerald-300/30 bg-emerald-400/10 text-emerald-200'
-                              : 'border-rose-300/30 bg-rose-400/10 text-rose-200'
+                                : hitLevels.length > 0
+                                  ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
+                                  : isActive
+                                    ? 'border-amber-300/30 bg-amber-400/10 text-amber-200'
+                                    : isPending
+                                      ? 'border-sky-300/30 bg-sky-400/10 text-sky-200'
+                                      : isTpHit
+                                        ? 'border-emerald-300/30 bg-emerald-400/10 text-emerald-200'
+                                        : 'border-rose-300/30 bg-rose-400/10 text-rose-200'
                         }`}
                       >
                         {isActive && <Activity className="w-3 h-3 text-amber-300 animate-spin" />}

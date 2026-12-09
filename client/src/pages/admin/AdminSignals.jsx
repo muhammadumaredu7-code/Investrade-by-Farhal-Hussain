@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Sparkles,
   Zap,
@@ -12,7 +12,8 @@ import {
   TrendingDown,
   Send,
   X,
-  Search
+  Search,
+  RefreshCw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -187,15 +188,10 @@ const toTradingViewSymbol = (value, marketId = 'forex') => {
   return '';
 };
 
-const TradingViewLivePrice = ({ pair, marketId, compact = false, onPriceChange }) => {
+const TradingViewLivePrice = ({ pair, marketId, compact = false }) => {
   const symbol = toTradingViewSymbol(pair, marketId);
   const [quote, setQuote] = useState(null);
   const [quoteStatus, setQuoteStatus] = useState('loading');
-  const onPriceChangeRef = useRef(onPriceChange);
-
-  useEffect(() => {
-    onPriceChangeRef.current = onPriceChange;
-  }, [onPriceChange]);
 
   useEffect(() => {
     if (!symbol) {
@@ -254,7 +250,6 @@ const TradingViewLivePrice = ({ pair, marketId, compact = false, onPriceChange }
               changeAbs: Number(row[6])
             });
             setQuoteStatus('ready');
-            if (typeof onPriceChangeRef.current === 'function') onPriceChangeRef.current(price);
           }
           return;
         } catch (error) {
@@ -333,7 +328,7 @@ const TradingViewLivePrice = ({ pair, marketId, compact = false, onPriceChange }
 
 const AdminSignals = () => {
   const data = dummyData.clientDashboardSignalsPage;
-  const { signals, setSignals, signalsLoading, signalsError } = useAppContext();
+  const { signals, setSignals, signalsLoading, signalsError, refreshSignals } = useAppContext();
   const [selectedMarket, setSelectedMarket] = useState('forex'); // 'forex', 'psx', 'pmex'
   const [isSavingSignal, setIsSavingSignal] = useState(false);
 
@@ -343,7 +338,6 @@ const AdminSignals = () => {
   const [symbolResults, setSymbolResults] = useState([]);
   const [symbolSearchLoading, setSymbolSearchLoading] = useState(false);
   const [symbolCategory, setSymbolCategory] = useState('All');
-  const [liveSignalPrices, setLiveSignalPrices] = useState({});
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL');
@@ -363,6 +357,30 @@ const AdminSignals = () => {
     analyst: 'Master Strategist',
     notes: ''
   });
+
+  useEffect(() => {
+    let active = true;
+    let controller;
+    const loadSignals = () => {
+      controller?.abort();
+      controller = new AbortController();
+      void refreshSignals(controller.signal).catch((error) => {
+        if (active && error.name !== 'AbortError') {
+          console.error('Unable to refresh admin signals.', error);
+        }
+      });
+    };
+
+    loadSignals();
+    const intervalId = window.setInterval(loadSignals, 5_000);
+    window.addEventListener('focus', loadSignals);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', loadSignals);
+    };
+  }, [refreshSignals]);
 
   useEffect(() => {
     const query = String(signalForm.pair || '').trim();
@@ -498,13 +516,6 @@ const AdminSignals = () => {
     showToast(msg, { duration: 3000, position: 'top-right' });
   };
 
-  const handleLivePriceChange = useCallback((signalId, price) => {
-    setLiveSignalPrices((current) => {
-      if (current[signalId] === price) return current;
-      return { ...current, [signalId]: price };
-    });
-  }, []);
-
   // Filter Signals by Selected Market Tab
   const activeMarketSignals = signals
     .filter((signal) => signal.marketId === selectedMarket)
@@ -572,15 +583,30 @@ const AdminSignals = () => {
 
     setIsSavingSignal(true);
     try {
-      const payload = {
-        ...signalForm,
-        status: 'PENDING',
-        entryHit: false,
-        tp1Hit: false,
-        tp2Hit: false,
-        tp3Hit: false,
-        closed: false
-      };
+      const existingSignal = editingSignalId
+        ? signals.find((signal) => signal.id === editingSignalId)
+        : null;
+      const payload = existingSignal
+        ? {
+            ...signalForm,
+            status: existingSignal.status,
+            entryHit: existingSignal.entryHit,
+            tp1Hit: existingSignal.tp1Hit,
+            tp2Hit: existingSignal.tp2Hit,
+            tp3Hit: existingSignal.tp3Hit,
+            closed: existingSignal.closed
+          }
+        : editingSignalId
+          ? { ...signalForm, status: undefined }
+          : {
+            ...signalForm,
+            status: 'PENDING',
+            entryHit: false,
+            tp1Hit: false,
+            tp2Hit: false,
+            tp3Hit: false,
+            closed: false
+          };
       const result = await requestSignalApi(
         editingSignalId ? `/${encodeURIComponent(editingSignalId)}` : '',
         editingSignalId ? 'PATCH' : 'POST',
@@ -703,8 +729,12 @@ const AdminSignals = () => {
           </div>
         )}
         {signalsError && (
-          <div role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200">
-            Live signals could not be refreshed: {signalsError}
+          <div role="alert" className="flex flex-col gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs text-red-200 sm:flex-row sm:items-center sm:justify-between">
+            <span>Live signals could not be refreshed: {signalsError}</span>
+            <button type="button" onClick={() => refreshSignals().catch((error) => triggerToast(error.message || 'Signals could not be refreshed.', true))} disabled={signalsLoading} className="inline-flex items-center gap-2 self-start rounded-lg border border-red-300/30 px-3 py-2 font-bold transition hover:bg-red-300/10 disabled:opacity-50 sm:self-auto">
+              <RefreshCw className={`h-3.5 w-3.5 ${signalsLoading ? 'animate-spin' : ''}`} />
+              Retry
+            </button>
           </div>
         )}
 
@@ -798,7 +828,7 @@ const AdminSignals = () => {
               const isBuy = sig.type.includes('BUY');
               const isActive = sig.status === 'ACTIVE';
               const isTpHit = sig.status === 'TP HIT';
-              const outcome = evaluateSignalOutcome(sig, liveSignalPrices[sig.id]);
+              const outcome = evaluateSignalOutcome(sig);
 
               return (
                 <div
@@ -903,7 +933,6 @@ const AdminSignals = () => {
                     pair={sig.pair}
                     marketId={sig.marketId}
                     compact
-                    onPriceChange={(price) => handleLivePriceChange(sig.id, price)}
                   />
 
                   {/* TP Breakdown */}

@@ -8,7 +8,7 @@
     "server": "nodemon server.js",
     "start": "node server.js",
     "generate:jwt-secret": "node scripts/generateJwtSecret.js",
-    "test": "node --test controller/accountManagmentController.test.js controller/authController.test.js controller/courseController.test.js controller/systemAnalytics/blogsController.test.js controller/systemAnalytics/communityController.test.js controller/systemAnalytics/contactMessageController.test.js services/accountManagementSecurity.test.js services/emailVerification.test.js controller/userController.test.js middleware/Auth.test.js routes/tradingViewScannerRoutes.test.js"
+    "test": "node --test controller/accountManagmentController.test.js controller/authController.test.js controller/courseController.test.js controller/signalController.test.js controller/systemAnalytics/blogsController.test.js controller/systemAnalytics/communityController.test.js controller/systemAnalytics/contactMessageController.test.js services/accountManagementSecurity.test.js services/emailVerification.test.js services/signalMonitor.test.js controller/userController.test.js middleware/Auth.test.js routes/tradingViewScannerRoutes.test.js"
   },
   "keywords": [],
   "author": "",

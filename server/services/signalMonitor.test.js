@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import Signal from "../model/Signal.js";
 import {
     evaluateSignalAtPrice,
     parseSignalPrice,
-    resolveTradingViewTicker
+    refreshOpenSignals,
+    resolveTradingViewTicker,
+    scannerMarketForTicker
 } from "./signalMonitor.js";
 
 const baseSignal = {
@@ -27,12 +30,15 @@ test("parses currencies and entry zones for monitored signals", () => {
     assert.equal(resolveTradingViewTicker("EUR/USD", "forex"), "FX:EURUSD");
     assert.equal(resolveTradingViewTicker("Gold", "forex"), "OANDA:XAUUSD");
     assert.equal(resolveTradingViewTicker("Gold", "pmex"), "COMEX:GC1!");
+    assert.equal(scannerMarketForTicker("BLACKBULL:XAUUSD"), "cfd");
+    assert.equal(scannerMarketForTicker("PEPPERSTONE:XAUUSD"), "cfd");
 });
 
 test("entry zones activate only at prices inside the inclusive range", () => {
     assert.equal(evaluateSignalAtPrice(baseSignal, 1.0825).status, "ACTIVE");
     assert.equal(evaluateSignalAtPrice(baseSignal, 1.086).status, "PENDING");
     assert.equal(evaluateSignalAtPrice(baseSignal, 1.079).status, "PENDING");
+    assert.equal(evaluateSignalAtPrice(baseSignal, 1.074).status, "PENDING");
 });
 
 test("each target remains hit cumulatively and all targets close the signal", () => {
@@ -90,4 +96,68 @@ test("sell signals evaluate their entry, targets, and stop loss in reverse", () 
     assert.equal(evaluateSignalAtPrice(sellSignal, 1.084).status, "ACTIVE");
     assert.equal(evaluateSignalAtPrice({ ...sellSignal, entryHit: true }, 1.079).status, "TP HIT");
     assert.equal(evaluateSignalAtPrice({ ...sellSignal, entryHit: true }, 1.091).status, "SL HIT");
+});
+
+test("live market transitions are persisted for the shared admin and client feed", async () => {
+    const signal = {
+        _id: "signal-1",
+        marketId: "forex",
+        pair: "Gold",
+        type: "BUY / LONG",
+        entry: "3781 - 3785",
+        tp1: "3790",
+        tp2: "3795",
+        tp3: "3798",
+        sl: "3770",
+        status: "PENDING",
+        entryHit: false,
+        tp1Hit: false,
+        tp2Hit: false,
+        tp3Hit: false,
+        closed: false
+    };
+    const updates = [];
+    const originalFind = Signal.find;
+    const originalUpdateOne = Signal.updateOne;
+    const originalFetch = globalThis.fetch;
+    let currentPrice = 3783;
+
+    Signal.find = async () => [signal];
+    Signal.updateOne = async (_filter, update) => {
+        updates.push(update.$set);
+        return { matchedCount: 1 };
+    };
+    globalThis.fetch = async (url, options) => {
+        assert.match(url, /\/cfd\/scan$/);
+        assert.equal(JSON.parse(options.body).symbols.tickers[0], "OANDA:XAUUSD");
+        return {
+            ok: true,
+            json: async () => ({ data: [{ s: "OANDA:XAUUSD", d: [currentPrice] }] })
+        };
+    };
+
+    try {
+        await refreshOpenSignals();
+        assert.equal(updates.at(-1).status, "ACTIVE");
+        assert.equal(updates.at(-1).entryHit, true);
+
+        currentPrice = 3790;
+        await refreshOpenSignals();
+        assert.equal(updates.at(-1).status, "TP HIT");
+        assert.equal(updates.at(-1).tp1Hit, true);
+
+        currentPrice = 3795;
+        await refreshOpenSignals();
+        assert.equal(updates.at(-1).tp2Hit, true);
+
+        currentPrice = 3798;
+        await refreshOpenSignals();
+        assert.equal(updates.at(-1).status, "ALL TP HIT");
+        assert.equal(updates.at(-1).closed, true);
+        assert.equal(updates.at(-1).tp3Hit, true);
+    } finally {
+        Signal.find = originalFind;
+        Signal.updateOne = originalUpdateOne;
+        globalThis.fetch = originalFetch;
+    }
 });
