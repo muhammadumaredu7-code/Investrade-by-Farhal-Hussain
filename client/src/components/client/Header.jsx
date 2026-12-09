@@ -85,6 +85,40 @@ const withAboutNavigation = (items) => {
   ));
 };
 
+const withServicesNavigation = (items) => {
+  const servicesIndex = items.findIndex((item) => item.name?.trim().toLowerCase() === 'services');
+  const servicesItem = servicesIndex === -1
+    ? { name: 'Services', type: 'dropdown', items: [] }
+    : items[servicesIndex];
+  const serviceItems = servicesItem.type === 'dropdown' && Array.isArray(servicesItem.items)
+    ? [...servicesItem.items]
+    : [];
+  const requiredItems = [
+    {
+      title: 'Trading Solutions',
+      desc: 'Explore Investrade services and trading tools.',
+      badge: 'NEW',
+      href: '/services',
+    },
+    {
+      title: 'Contact Us',
+      desc: 'Speak with our support team.',
+      href: '/contact',
+    },
+  ];
+
+  requiredItems.forEach((requiredItem) => {
+    if (!serviceItems.some((item) => item.href === requiredItem.href)) {
+      serviceItems.push(requiredItem);
+    }
+  });
+
+  const updatedServicesItem = { ...servicesItem, type: 'dropdown', items: serviceItems };
+  return servicesIndex === -1
+    ? [...items, updatedServicesItem]
+    : items.map((item, index) => (index === servicesIndex ? updatedServicesItem : item));
+};
+
 const ProfileAvatar = ({ user, onImageError, className }) => (
   user.image ? (
     <img
@@ -115,10 +149,10 @@ const Header = () => {
   } = useAppContext();
   const navigate = useNavigate();
   const headerData = siteContent.headerData || {};
-  const navigation = useMemo(() => withAboutNavigation((siteContent.navigation || []).filter((item) => (
+  const navigation = useMemo(() => withAboutNavigation(withServicesNavigation((siteContent.navigation || []).filter((item) => (
     item.href !== '/dashboard/products'
     && item.name?.trim().toLowerCase() !== 'my products'
-  ))), [siteContent.navigation]);
+  )))), [siteContent.navigation]);
   const logoSource = headerData.logoUrl || logo;
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

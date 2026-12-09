@@ -33,6 +33,8 @@ import { useAuth } from './context/authContext.js';
 import GlobalMotion from './components/GlobalMotion.jsx';
 import GlobalLoadingOverlay from './components/GlobalLoadingOverlay.jsx';
 import LegalNotice from './components/client/LegalNotice.jsx';
+import Contact from './components/client/Contact.jsx';
+import Multicards from './components/client/subComponent/Multicards.jsx';
 
 const ClientLayout = () => (
   <>
@@ -66,6 +68,8 @@ const App = () => {
           <Route path="/home" element={<Home />} />
           <Route path="/about" element={<About />} />
           <Route path="/dream" element={<DreamPage />} />
+          <Route path="/services" element={<Multicards />} />
+          <Route path="/contact" element={<Contact />} />
           <Route path="/blog/:id" element={<BlogDetail />} />
           <Route path="/account-opening" element={<AccountOpening />} />
           <Route path="/account-management" element={<AccountManagement />} />
