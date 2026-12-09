@@ -38,6 +38,7 @@ const isCloudinaryBlogMedia = (value, mediaType, mediaPublicId) => {
 };
 
 const authorSchema = new mongoose.Schema({
+    userId: { type: String, trim: true, default: "", maxlength: 100, select: false },
     name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
     role: { type: String, trim: true, default: "", maxlength: 160 },
     avatar: {
@@ -113,6 +114,12 @@ const blogSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true,
+    toJSON: {
+        transform: (_document, result) => {
+            if (result.author) delete result.author.userId;
+            return result;
+        }
+    },
     optimisticConcurrency: true,
     strict: "throw"
 });
@@ -143,6 +150,8 @@ blogSchema.index({ id: 1 }, { unique: true });
 blogSchema.index({ slug: 1 }, { unique: true });
 blogSchema.index({ category: 1, createdAt: -1 });
 blogSchema.index({ mediaType: 1, createdAt: -1 });
+blogSchema.index({ "author.userId": 1 });
+blogSchema.index({ "comments.userId": 1 });
 
 const Blog = mongoose.models.Blog || mongoose.model("Blog", blogSchema);
 

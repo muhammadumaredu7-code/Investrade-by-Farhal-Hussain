@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 const instructorSchema = new mongoose.Schema({
+    userId: { type: String, trim: true, default: "", select: false },
     name: { type: String, required: true, trim: true },
     role: { type: String, trim: true, default: "" },
     avatar: { type: String, trim: true, default: "" },
@@ -55,11 +56,17 @@ const courseSchema = new mongoose.Schema({
             delete result._id;
             delete result.__v;
             delete result.thumbnailPublicId;
-            if (result.instructor) delete result.instructor.avatarPublicId;
+            if (result.instructor) {
+                delete result.instructor.avatarPublicId;
+                delete result.instructor.userId;
+            }
             return result;
         }
     }
 });
+
+courseSchema.index({ "instructor.userId": 1 });
+courseSchema.index({ "comments.userId": 1 });
 
 const Course = mongoose.models.Course || mongoose.model("Course", courseSchema);
 

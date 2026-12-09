@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import cloudinary from "../config/cloudinary.js";
 import EmailVerification from "../model/EmailVerification.js";
 import User from "../model/User.js";
+import { syncUserProfileReferences } from "../services/userProfileSync.js";
 import {
     assertEmailDeliveryConfigured,
     sendVerificationCode
@@ -49,6 +50,19 @@ const handleControllerError = (res, error, message) => {
     return res.status(500).json({ success: false, message });
 };
 
+const synchronizeProfileReferences = async (user, previousUser = null) => {
+    try {
+        await syncUserProfileReferences(user, previousUser);
+    } catch (error) {
+        console.error("Profile was saved, but linked profile records could not all be synchronized.", error);
+        const syncError = new Error(
+            "Your profile was saved, but some linked records could not be synchronized. Please retry."
+        );
+        syncError.status = 503;
+        throw syncError;
+    }
+};
+
 export const getCurrentUser = async (req, res) => {
     if (!req.user) {
         return res.status(200).json({ success: true, user: null });
@@ -92,6 +106,7 @@ export const updateCurrentUser = async (req, res) => {
             runValidators: true
         });
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        await synchronizeProfileReferences(user, req.user);
         return res.status(200).json({ success: true, user: publicUser(user) });
     } catch (error) {
         return handleControllerError(res, error, "Your profile could not be updated.");
@@ -386,6 +401,13 @@ export const uploadCurrentUserImage = async (req, res) => {
         const user = await User.findById(req.user._id).select("+imagePublicId");
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
+        const previousUser = {
+            _id: user._id,
+            name: user.name,
+            username: user.username,
+            email: user.email,
+            image: user.image
+        };
         const previousPublicId = user.imagePublicId;
         let uploaded;
         try {
@@ -406,6 +428,7 @@ export const uploadCurrentUserImage = async (req, res) => {
             }
             throw error;
         }
+        await synchronizeProfileReferences(user, previousUser);
 
         let warning;
         if (previousPublicId && previousPublicId !== uploaded.public_id) {
@@ -438,10 +461,18 @@ export const deleteCurrentUserImage = async (req, res) => {
         const user = await User.findById(req.user._id).select("+imagePublicId");
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
 
+        const previousUser = {
+            _id: user._id,
+            name: user.name,
+            username: user.username,
+            email: user.email,
+            image: user.image
+        };
         const previousPublicId = user.imagePublicId;
         user.image = "";
         user.imagePublicId = "";
         await user.save();
+        await synchronizeProfileReferences(user, previousUser);
 
         let warning;
         if (previousPublicId) {
@@ -752,6 +783,7 @@ export const updateUserById = async (req, res) => {
             runValidators: true
         });
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        await synchronizeProfileReferences(user);
         return res.status(200).json({ success: true, user: publicUser(user) });
     } catch (error) {
         return handleControllerError(res, error, "User could not be updated.");

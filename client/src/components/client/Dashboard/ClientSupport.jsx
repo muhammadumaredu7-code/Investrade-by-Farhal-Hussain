@@ -44,12 +44,13 @@ const fetchMySupportMessages = async () => {
 };
 
 const Avatar = ({ name, image, currentUserImage, className = '' }) => {
-  const [imageFailed, setImageFailed] = useState(false);
   const source = image || currentUserImage;
+  const [failedImage, setFailedImage] = useState('');
+  const imageFailed = failedImage === source;
   return (
     <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.06] text-xs font-bold text-cyan-100 ${className}`}>
       {source && !imageFailed ? (
-        <img src={source} alt="" onError={() => setImageFailed(true)} className="h-full w-full object-cover" />
+        <img src={source} alt="" onError={() => setFailedImage(source)} className="h-full w-full object-cover" />
       ) : (
         name?.trim()?.[0]?.toUpperCase() || <UserRound className="h-4 w-4" aria-hidden="true" />
       )}

@@ -35,7 +35,9 @@ const AuthProvider = ({ children }) => {
     if (!updatedUser || typeof updatedUser !== "object") {
       throw new Error("The updated profile could not be synchronized.");
     }
-    setUser(updatedUser);
+    setUser((currentUser) => currentUser
+      ? { ...currentUser, ...updatedUser }
+      : updatedUser);
     return updatedUser;
   }, []);
 

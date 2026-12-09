@@ -35,7 +35,7 @@ const AdminSidebar = () => {
   const { user: currentUser, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
-  const [profileImageFailed, setProfileImageFailed] = useState(false);
+  const [failedProfileImage, setFailedProfileImage] = useState('');
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationOpen, setNotificationOpen] = useState(false);
@@ -51,6 +51,7 @@ const AdminSidebar = () => {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join('');
+  const profileImageFailed = failedProfileImage === currentUser?.image;
 
   const loadNotifications = useCallback(async () => {
     const response = await fetch(`${API_BASE_URL}/api/products/vip-notifications`, {
@@ -345,7 +346,7 @@ const AdminSidebar = () => {
                   src={currentUser.image}
                   alt=""
                   referrerPolicy="no-referrer"
-                  onError={() => setProfileImageFailed(true)}
+                  onError={() => setFailedProfileImage(currentUser.image)}
                   className="w-11 h-11 rounded-xl object-cover border-2 border-amber-400/50 group-hover:border-amber-400 transition-colors"
                 />
               ) : (

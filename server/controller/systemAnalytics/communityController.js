@@ -167,11 +167,13 @@ const findPost = (postId) => CommunityPost.findOne({ id: postId });
 
 const serializePost = (
     post,
-    userId = "",
+    currentUser = null,
     includeModerationDetails = false,
     bannedUserIds = new Set(),
     adminUserIds = new Set()
 ) => {
+    const user = currentUser && typeof currentUser === "object" ? currentUser : null;
+    const userId = String(user?._id ?? currentUser ?? "");
     const result = typeof post.toObject === "function" ? post.toObject() : { ...post };
     if (result.author) result.author = { ...result.author };
     result.mediaUrl = result.mediaUrl || result.image || "";
@@ -180,6 +182,15 @@ const serializePost = (
     result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
     result.isLiked = Boolean(userId && likedBy.includes(String(userId)));
     delete result.likedBy;
+    if (
+        user
+        && result.author
+        && !result.isUnavailable
+        && String(result.author.userId || "") === userId
+    ) {
+        result.author.name = getCommunityAuthorName(user);
+        result.author.avatar = user.image || "";
+    }
     if (includeModerationDetails) {
         result.author.isCommunityBanned = bannedUserIds.has(String(result.author.userId || ""));
         result.author.isAdmin = adminUserIds.has(String(result.author.userId || ""));
@@ -202,6 +213,14 @@ const serializePost = (
     }
     result.comments = (result.comments || []).map((comment) => {
         const serializedComment = typeof comment.toObject === "function" ? comment.toObject() : { ...comment };
+        if (
+            user
+            && !serializedComment.isUnavailable
+            && String(serializedComment.userId || "") === userId
+        ) {
+            serializedComment.userName = getCommunityAuthorName(user);
+            serializedComment.userAvatar = user.image || "";
+        }
         if (includeModerationDetails) {
             serializedComment.isCommunityBanned = bannedUserIds.has(String(serializedComment.userId || ""));
             serializedComment.isAdmin = adminUserIds.has(String(serializedComment.userId || ""));
@@ -223,7 +242,7 @@ const serializePost = (
 const serializePosts = async (posts, user) => {
     const includeModerationDetails = user?.role === "admin";
     if (!includeModerationDetails) {
-        return posts.map((post) => serializePost(post, user?._id));
+        return posts.map((post) => serializePost(post, user));
     }
 
     const userIds = [...new Set(posts.flatMap((post) => [
@@ -239,7 +258,7 @@ const serializePosts = async (posts, user) => {
             if (member.role === "admin") adminUserIds.add(String(member._id));
         }
     }
-    return posts.map((post) => serializePost(post, user?._id, true, bannedUserIds, adminUserIds));
+    return posts.map((post) => serializePost(post, user, true, bannedUserIds, adminUserIds));
 };
 
 const rejectCommunityBan = (req, res) => {
@@ -252,8 +271,8 @@ const rejectCommunityBan = (req, res) => {
 };
 
 const getCommunityAuthorName = (user) => (
-    user.username?.trim()
-    || user.name?.trim()
+    user.name?.trim()
+    || user.username?.trim()
     || user.email?.trim()
     || "Community Member"
 );
@@ -527,7 +546,7 @@ export const createPublicCommunityPost = async (req, res) => {
         return res.status(201).json({
             success: true,
             message: "Community post published successfully.",
-            post: serializePost(post, req.user?._id)
+            post: serializePost(post, req.user)
         });
     } catch (error) {
         return sendError(res, error, "Unable to create community post");
@@ -562,7 +581,7 @@ export const setCommunityPostLike = async (req, res) => {
         }
         return res.status(200).json({
             success: true,
-            post: serializePost(post, userId)
+            post: serializePost(post, req.user)
         });
     } catch (error) {
         return sendError(res, error, "Unable to update community post like");
@@ -603,7 +622,7 @@ export const addCommunityPostComment = async (req, res) => {
         return res.status(201).json({
             success: true,
             message: "Comment posted.",
-            post: serializePost(post, req.user?._id)
+            post: serializePost(post, req.user)
         });
     } catch (error) {
         return sendError(res, error, "Unable to add community post comment");
@@ -684,7 +703,7 @@ export const updateCommunityPost = async (req, res) => {
         }
         post.set(nextPayload);
         await post.save();
-        return res.status(200).json({ success: true, message: "Community post updated successfully.", post: serializePost(post, req.user?._id) });
+        return res.status(200).json({ success: true, message: "Community post updated successfully.", post: serializePost(post, req.user) });
     } catch (error) {
         return sendError(res, error, "Unable to update community post");
     }

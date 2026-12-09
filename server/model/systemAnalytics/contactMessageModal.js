@@ -55,6 +55,9 @@ const contactMessageSchema = new mongoose.Schema({
     strict: "throw"
 });
 
+contactMessageSchema.index({ userId: 1 });
+contactMessageSchema.index({ "replies.senderId": 1 });
+
 const ContactMessage = mongoose.models.ContactMessage
     || mongoose.model("ContactMessage", contactMessageSchema);
 

@@ -3,7 +3,13 @@ import bcrypt from "bcrypt";
 import nodemailer from "nodemailer";
 import { afterEach, test } from "node:test";
 import cloudinary from "../config/cloudinary.js";
+import Blog from "../model/systemAnalytics/blogsModal.js";
+import CommunityPost from "../model/systemAnalytics/communityPostModal.js";
+import ContactMessage from "../model/systemAnalytics/contactMessageModal.js";
+import Course from "../model/Course.js";
+import CourseEnrollment from "../model/CourseEnrollment.js";
 import EmailVerification from "../model/EmailVerification.js";
+import { ProductPurchase, VipSubscription } from "../model/Product.js";
 import User from "../model/User.js";
 import {
     deleteCurrentUser,
@@ -33,6 +39,18 @@ const replaceMethod = (target, method, implementation) => {
         });
     }
     target[method] = implementation;
+};
+
+const mockProfileSyncUpdates = () => {
+    [
+        Blog,
+        CommunityPost,
+        ContactMessage,
+        Course,
+        CourseEnrollment,
+        ProductPurchase,
+        VipSubscription
+    ].forEach((model) => replaceMethod(model, "updateMany", async () => ({ acknowledged: true })));
 };
 
 const restoreMethods = () => {
@@ -123,6 +141,7 @@ test("public team directory only returns active team profiles and safe fields", 
 });
 
 test("profile update persists E.164 phone, country, username, PSX account number, and MT5 ID", async () => {
+    mockProfileSyncUpdates();
     let update;
     const user = {
         _id: "profile-user",
@@ -185,6 +204,7 @@ test("profile update rejects non-international phone numbers before database wri
 });
 
 test("admin can assign a team member responsibility and it is returned in the user profile", async () => {
+    mockProfileSyncUpdates();
     let update;
     const user = {
         _id: "team-member",
@@ -431,6 +451,7 @@ test("password change rejects weak passwords and passwordless accounts", async (
 });
 
 test("profile image upload stores its Cloudinary URL and removes the replaced asset", async () => {
+    mockProfileSyncUpdates();
     const user = {
         _id: "profile-user",
         name: "Test User",
@@ -482,6 +503,7 @@ test("profile image upload stores its Cloudinary URL and removes the replaced as
 });
 
 test("profile image deletion clears the database URL and Cloudinary asset", async () => {
+    mockProfileSyncUpdates();
     const user = {
         _id: "profile-user",
         name: "Test User",

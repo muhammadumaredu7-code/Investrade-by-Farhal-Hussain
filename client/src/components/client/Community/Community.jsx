@@ -129,7 +129,7 @@ const Community = () => {
     return () => {
       active = false;
     };
-  }, [isAuthLoading, user?._id, fetchPosts]);
+  }, [isAuthLoading, user?._id, user?.name, user?.username, user?.image, fetchPosts]);
 
   const refreshPosts = async () => {
     setPostsLoading(true);

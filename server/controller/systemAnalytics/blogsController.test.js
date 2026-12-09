@@ -149,7 +149,7 @@ test("blog comments are saved with the authenticated account and sanitized in re
 
     assert.equal(response.statusCode, 201);
     assert.equal(blog.comments[0].userId, "member-1");
-    assert.equal(blog.comments[0].userName, "market-member");
+    assert.equal(blog.comments[0].userName, "Account Name");
     assert.equal(blog.comments[0].comment, "Helpful analysis.");
     assert.equal(response.body.blog.comments[0].comment, "Helpful analysis.");
     assert.equal("userId" in response.body.blog.comments[0], false);
@@ -191,6 +191,7 @@ test("admin blog creation derives timestamp, reading time, and author from the s
     assert.ok(createdPayload.createdAt instanceof Date);
     assert.equal(createdPayload.readTime, "1 min read");
     assert.deepEqual(createdPayload.author, {
+        userId: "admin-1",
         name: "Portfolio Analyst",
         role: "Admin",
         avatar: "https://example.com/admin.png"

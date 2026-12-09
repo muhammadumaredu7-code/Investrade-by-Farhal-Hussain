@@ -36,6 +36,7 @@ const makeSlug = (value) => value
     .replace(/^-|-$/g, "");
 
 const getBlogAuthor = (user) => ({
+    userId: String(user._id),
     name: user.name?.trim() || user.username?.trim() || user.email?.trim() || "Investrade Admin",
     role: user.role === "admin" ? "Admin" : "Investrade Author",
     avatar: user.image || ""
@@ -190,6 +191,7 @@ const findBlog = (blogId) => Blog.findOne({
 
 const serializeBlog = (blog, userId = "") => {
     const result = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
+    if (result.author) delete result.author.userId;
     if (result.createdAt) result.publishDate = formatPublishDate(new Date(result.createdAt));
     const likedBy = Array.isArray(result.likedBy) ? result.likedBy.map(String) : [];
     result.likesCount = Math.max(Number(result.likesCount) || 0, likedBy.length);
@@ -204,8 +206,8 @@ const serializeBlog = (blog, userId = "") => {
 };
 
 const getBlogUserName = (user) => (
-    user.username?.trim()
-    || user.name?.trim()
+    user.name?.trim()
+    || user.username?.trim()
     || user.email?.trim()
     || "Investrade Member"
 );

@@ -30,7 +30,7 @@ const ClientSidebar = () => {
   const { user: currentUser, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
-  const [profileImageFailed, setProfileImageFailed] = useState(false);
+  const [failedProfileImage, setFailedProfileImage] = useState('');
   const sidebarData = dummyData.dashboardSidebar;
 
   if (!sidebarData) return null;
@@ -53,6 +53,7 @@ const ClientSidebar = () => {
     : currentUser?.role === 'vip_client'
       ? 'VIP Client'
       : 'Client Account';
+  const profileImageFailed = failedProfileImage === currentUser?.image;
 
   const handleLogout = async () => {
     try {
@@ -179,7 +180,7 @@ const ClientSidebar = () => {
                   src={currentUser.image}
                   alt=""
                   referrerPolicy="no-referrer"
-                  onError={() => setProfileImageFailed(true)}
+                  onError={() => setFailedProfileImage(currentUser.image)}
                   className="h-11 w-11 rounded-xl border-2 border-white/20 object-cover transition-all duration-300 group-hover:border-[#a3e635]/70 group-hover:shadow-[0_0_16px_rgba(163,230,53,0.2)]"
                 />
               ) : (

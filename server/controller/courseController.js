@@ -114,6 +114,7 @@ const getImageUpdate = async (req, payload, course = null) => {
         if (avatarProvided) {
             const instructor = payload.instructor || (course ? course.instructor.toObject() : {});
             if (course) {
+                instructor.userId = course.instructor.userId || "";
                 instructor.name = course.instructor.name;
                 instructor.avatar = course.instructor.avatar;
                 instructor.avatarPublicId = course.instructor.avatarPublicId || "";
@@ -148,18 +149,26 @@ const isNotFoundError = (error) => error.name === "CastError";
 const isBadRequestError = (error) => error.name === "ValidationError" || error.message.startsWith("Invalid JSON")
     || error.message.startsWith("Image must");
 
-const serializeInteraction = (course, userId = "") => ({
-    likesCount: Number(course.likesCount) || 0,
-    likedByMe: Boolean(userId && course.likedBy?.some((likedById) => String(likedById) === String(userId))),
-    comments: (course.comments || []).map((comment) => ({
-        id: comment.id || comment._id?.toString?.() || "",
-        userName: comment.userName || "Student",
-        userAvatar: comment.userAvatar || "",
-        date: comment.date || "",
-        createdAt: comment.createdAt || null,
-        comment: comment.comment || ""
-    }))
-});
+const serializeInteraction = (course, currentUser = null) => {
+    const userId = String(currentUser?._id ?? currentUser ?? "");
+    const user = currentUser && typeof currentUser === "object" ? currentUser : null;
+    const currentUserName = user?.name?.trim() || user?.username?.trim() || "Student";
+    return {
+        likesCount: Number(course.likesCount) || 0,
+        likedByMe: Boolean(userId && course.likedBy?.some((likedById) => String(likedById) === userId)),
+        comments: (course.comments || []).map((comment) => {
+            const isCurrentUserComment = user && String(comment.userId || "") === userId;
+            return {
+                id: comment.id || comment._id?.toString?.() || "",
+                userName: isCurrentUserComment ? currentUserName : comment.userName || "Student",
+                userAvatar: isCurrentUserComment ? user.image || "" : comment.userAvatar || "",
+                date: comment.date || "",
+                createdAt: comment.createdAt || null,
+                comment: comment.comment || ""
+            };
+        })
+    };
+};
 
 const respondWithInteractionError = (res, error, fallbackMessage) => {
     if (isNotFoundError(error)) {
@@ -178,7 +187,7 @@ export const getCourseInteractions = async (req, res) => {
         }
         return res.status(200).json({
             success: true,
-            interaction: serializeInteraction(course, req.user?._id)
+            interaction: serializeInteraction(course, req.user)
         });
     } catch (error) {
         return respondWithInteractionError(res, error, "Unable to load course feedback.");
@@ -212,7 +221,7 @@ export const setCourseLike = async (req, res) => {
         }
         return res.status(200).json({
             success: true,
-            interaction: serializeInteraction(course, userId)
+            interaction: serializeInteraction(course, req.user)
         });
     } catch (error) {
         return respondWithInteractionError(res, error, "Unable to update your course like.");
@@ -251,7 +260,7 @@ export const addCourseComment = async (req, res) => {
         }
         return res.status(201).json({
             success: true,
-            interaction: serializeInteraction(course, req.user?._id),
+            interaction: serializeInteraction(course, req.user),
             message: "Comment posted."
         });
     } catch (error) {
@@ -309,6 +318,7 @@ export const createCourse = async (req, res) => {
             : "";
         payload.instructor = {
             ...payload.instructor,
+            userId: String(req.user._id),
             name: getUploaderName(req.user),
             role: instructorRole || "Course Instructor",
             avatar: req.user.image || ""
@@ -330,12 +340,15 @@ export const updateCourse = async (req, res) => {
     let uploaded = [];
     try {
         const course = await Course.findById(req.params.courseId)
-            .select("+thumbnailPublicId +instructor.avatarPublicId");
+            .select("+thumbnailPublicId +instructor.avatarPublicId +instructor.userId");
         if (!course) {
             return res.status(404).json({ success: false, message: "Course not found" });
         }
 
         const payload = getPayload(req.body);
+        if (payload.instructor && course.instructor?.userId && !payload.instructor.userId) {
+            payload.instructor.userId = course.instructor.userId;
+        }
         const images = await getImageUpdate(req, payload, course);
         uploaded = images.uploaded;
         Object.assign(course, payload);

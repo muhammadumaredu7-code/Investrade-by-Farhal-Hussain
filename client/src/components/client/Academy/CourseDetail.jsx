@@ -96,7 +96,7 @@ const CourseDetail = () => {
     return () => {
       active = false;
     };
-  }, [course?.id, currentUserId, interactionRetryKey]);
+  }, [course?.id, currentUserId, user?.name, user?.username, user?.image, interactionRetryKey]);
 
   if (!course) {
     return (

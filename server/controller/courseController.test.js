@@ -48,7 +48,7 @@ test("course interactions return persisted counts and sanitized comments", async
             likedBy: ["member-1"],
             comments: [{
                 id: "comment-1",
-                userId: "member-2",
+                userId: "member-1",
                 userName: "A Student",
                 userAvatar: "https://example.com/avatar.png",
                 date: "2026-11-30T10:00:00.000Z",
@@ -61,13 +61,20 @@ test("course interactions return persisted counts and sanitized comments", async
     const response = createResponse();
     await getCourseInteractions({
         params: { courseId: "course-1" },
-        user: { _id: "member-1" }
+        user: {
+            _id: "member-1",
+            name: "Updated Student",
+            username: "updated-student",
+            image: "https://example.com/updated-avatar.png"
+        }
     }, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.interaction.likesCount, 4);
     assert.equal(response.body.interaction.likedByMe, true);
     assert.equal(response.body.interaction.comments[0].comment, "Helpful course");
+    assert.equal(response.body.interaction.comments[0].userName, "Updated Student");
+    assert.equal(response.body.interaction.comments[0].userAvatar, "https://example.com/updated-avatar.png");
     assert.equal("userId" in response.body.interaction.comments[0], false);
 });
 
@@ -99,6 +106,7 @@ test("course creation snapshots the authenticated uploader's profile as instruct
 
     assert.equal(response.statusCode, 201);
     assert.equal(createdCourse.instructor.name, "Course Uploader");
+    assert.equal(createdCourse.instructor.userId, "admin-1");
     assert.equal(createdCourse.instructor.avatar, "https://example.com/uploader.png");
     assert.equal(createdCourse.instructor.avatarPublicId, "");
     assert.equal(createdCourse.instructor.role, "Senior Instructor");

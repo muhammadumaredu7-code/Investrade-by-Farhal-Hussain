@@ -95,6 +95,8 @@ const communityPostSchema = new mongoose.Schema({
 communityPostSchema.index({ id: 1 }, { unique: true });
 communityPostSchema.index({ category: 1, createdAt: -1 });
 communityPostSchema.index({ createdAt: -1 });
+communityPostSchema.index({ "author.userId": 1 });
+communityPostSchema.index({ "comments.userId": 1 });
 
 const CommunityPost = mongoose.models.CommunityPost
     || mongoose.model("CommunityPost", communityPostSchema);

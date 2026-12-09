@@ -113,14 +113,14 @@ test("community page endpoint returns default copy before an admin saves page se
     assert.deepEqual(response.body.communityPage.initialPosts, []);
 });
 
-test("community feed personalizes like state and hides liker identifiers", async () => {
+test("community feed refreshes the signed-in profile and hides liker identifiers", async () => {
     replaceMethod("find", () => ({
         sort() { return this; },
         skip() { return this; },
         limit() { return this; },
         lean: async () => [{
             id: "post-1",
-            author: { userId: "member-1", name: "Member", role: "Community Member", avatar: "" },
+            author: { userId: "member-2", name: "Old Name", role: "Community Member", avatar: "" },
             likesCount: 2,
             likedBy: ["member-1", "member-2"],
             comments: [{ id: "comment-1", userId: "member-2", text: "Good setup" }]
@@ -131,15 +131,24 @@ test("community feed personalizes like state and hides liker identifiers", async
     const response = createResponse();
     await listCommunityPosts({
         query: { page: "1", limit: "20" },
-        user: { _id: "member-2" }
+        user: {
+            _id: "member-2",
+            name: "Updated Member",
+            username: "updated-handle",
+            image: "https://example.com/updated-avatar.png"
+        }
     }, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.initialPosts[0].isLiked, true);
     assert.equal(response.body.initialPosts[0].likesCount, 2);
     assert.equal("likedBy" in response.body.initialPosts[0], false);
+    assert.equal(response.body.initialPosts[0].author.name, "Updated Member");
+    assert.equal(response.body.initialPosts[0].author.avatar, "https://example.com/updated-avatar.png");
     assert.equal("userId" in response.body.initialPosts[0].author, false);
     assert.equal("userId" in response.body.initialPosts[0].comments[0], false);
+    assert.equal(response.body.initialPosts[0].comments[0].userName, "Updated Member");
+    assert.equal(response.body.initialPosts[0].comments[0].userAvatar, "https://example.com/updated-avatar.png");
 });
 
 test("admin community feed exposes moderation targets and current ban status", async () => {
@@ -196,7 +205,7 @@ test("authenticated community posts use the account profile and allow no image",
 
     assert.equal(response.statusCode, 201);
     assert.equal(createdPost.author.userId, "member-1");
-    assert.equal(createdPost.author.name, "market-member");
+    assert.equal(createdPost.author.name, "Verified Account");
     assert.equal(createdPost.author.avatar, "https://example.com/avatar.png");
     assert.equal(createdPost.content, "Watching the key support level.");
     assert.equal(createdPost.image, "");
@@ -597,7 +606,7 @@ test("community comments are trimmed and attributed to the signed-in account", a
 
     assert.equal(response.statusCode, 201);
     assert.equal(post.comments[0].userId, "member-1");
-    assert.equal(post.comments[0].userName, "market-member");
+    assert.equal(post.comments[0].userName, "Account Name");
     assert.equal(post.comments[0].text, "Useful analysis.");
     assert.equal(response.body.post.comments[0].text, "Useful analysis.");
     assert.equal("userId" in response.body.post.comments[0], false);
