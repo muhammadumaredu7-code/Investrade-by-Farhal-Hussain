@@ -35,6 +35,7 @@ import GlobalLoadingOverlay from './components/GlobalLoadingOverlay.jsx';
 import LegalNotice from './components/client/LegalNotice.jsx';
 import Contact from './components/client/Contact.jsx';
 import Multicards from './components/client/subComponent/Multicards.jsx';
+import PaymentComplete from './pages/PaymentComplete.jsx';
 
 const ClientLayout = () => (
   <>
@@ -86,6 +87,7 @@ const App = () => {
           <Route path="/privacy-policy" element={<LegalNotice documentType="privacy-policy" />} />
           <Route path="/terms" element={<LegalNotice documentType="terms" />} />
           <Route path="/risk-disclosure" element={<LegalNotice documentType="risk-disclosure" />} />
+          <Route path="/payment-complete" element={<PaymentComplete />} />
         </Route>
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/dashboard/:userId" element={<RequireAuth><Dashboard /></RequireAuth>} />

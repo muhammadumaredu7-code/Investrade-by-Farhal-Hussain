@@ -11,7 +11,9 @@ import {
   Send,
   BookOpen,
   ArrowLeft,
-  Video
+  Video,
+  CreditCard,
+  Coins
 } from 'lucide-react';
 
 
@@ -20,6 +22,7 @@ import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { API_BASE_URL } from '../../../config/api.js';
+import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
 
 const CourseDetail = () => {
   const { id } = useParams();
@@ -128,8 +131,7 @@ const CourseDetail = () => {
     setIsPaymentModalOpen(true);
   };
 
-  const handlePaymentSubmit = async (e) => {
-    e.preventDefault();
+  const handlePaymentSubmit = async (paymentMethod) => {
     if (!user) {
       setCheckoutError('Sign in to create your Academy enrollment.');
       return;
@@ -138,26 +140,11 @@ const CourseDetail = () => {
     setCheckoutError('');
     setIsProcessing(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/course-enrollments/checkout`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ courseId: course.id, paymentMethod: 'demo' })
+      await startPaymentCheckout({
+        itemType: 'course',
+        itemId: course.id,
+        paymentMethod
       });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.enrollment) {
-        throw new Error(result.message || 'Course enrollment could not be saved.');
-      }
-
-      await refreshCourseEnrollments();
-      setIsPaymentModalOpen(false);
-      toast.success(
-        `Demo enrollment confirmed. No real payment was charged.${result.emailDelivery?.customer ? ' Receipt emailed.' : ''}`,
-        { duration: 5000 }
-      );
-      if (result.warnings?.length) {
-        toast.error(result.warnings.join(' '), { duration: 6000 });
-      }
     } catch (error) {
       setCheckoutError(error.message || 'Course enrollment could not be saved.');
     } finally {
@@ -570,10 +557,10 @@ const CourseDetail = () => {
               </button>
             </div>
 
-            <div className="rounded-2xl border border-amber-300/25 bg-amber-300/[0.06] p-4">
-              <p className="text-sm font-bold text-amber-100">Demo checkout — no real payment</p>
+            <div className="rounded-2xl border border-cyan-300/25 bg-cyan-300/[0.06] p-4">
+              <p className="text-sm font-bold text-cyan-100">Choose a secure payment provider</p>
               <p className="mt-2 text-xs leading-relaxed text-gray-300">
-                This project does not have a live payment gateway configured. Confirming creates a database enrollment and a demo receipt; it does not charge a card or transfer money.
+                Normal payment uses Safepay. Crypto payment uses Binance Pay. You will be redirected to the selected provider.
               </p>
             </div>
             {checkoutError && (
@@ -581,15 +568,32 @@ const CourseDetail = () => {
                 {checkoutError}
               </p>
             )}
-            <form onSubmit={handlePaymentSubmit}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
-                type="submit"
+                type="button"
+                onClick={() => void handlePaymentSubmit('normal')}
                 disabled={isProcessing}
-                className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black shadow-[0_0_20px_rgba(163,230,53,0.3)] transition hover:bg-[#84cc16] disabled:cursor-wait disabled:opacity-60"
+                className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
               >
-                {isProcessing ? 'Saving enrollment…' : 'Confirm demo enrollment'}
+                <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
+                <span>
+                  <span className="block text-sm font-black text-white">Normal payment</span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
+                </span>
               </button>
-            </form>
+              <button
+                type="button"
+                onClick={() => void handlePaymentSubmit('crypto')}
+                disabled={isProcessing}
+                className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
+              >
+                <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
+                <span>
+                  <span className="block text-sm font-black text-white">Pay with crypto</span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}

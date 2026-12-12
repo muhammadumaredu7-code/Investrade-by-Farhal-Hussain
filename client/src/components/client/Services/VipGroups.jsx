@@ -18,7 +18,7 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../../config/api.js';
+import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
 
 const VipGroups = () => {
   const data = dummyData.vipGroupsPage;
@@ -26,8 +26,7 @@ const VipGroups = () => {
     vipMarkets: markets,
     vipMarketsLoading,
     vipMarketsError,
-    refreshVipMarkets,
-    setVipSubscriptions
+    refreshVipMarkets
   } = useAppContext();
   const [selectedMarketId, setSelectedMarketId] = useState(() => (
     markets.find((market) => market.id === 'psx')?.id || markets[0]?.id || ''
@@ -96,8 +95,6 @@ const VipGroups = () => {
 
   const handlePurchaseClick = (pkg) => {
     setSelectedPackage(pkg);
-    setIsProofStep(false);
-    setPaymentProof(null);
     setIsModalOpen(true);
   };
 
@@ -108,46 +105,17 @@ const VipGroups = () => {
     }, 5000);
   };
 
-  const handlePaymentSubmit = async (e) => {
-    e.preventDefault();
-    if (paymentMethod === 'qr' && !paymentProof) {
-      triggerToast('Please upload your payment screenshot or slip to continue.');
-      return;
-    }
-
+  const handlePaymentSubmit = async (paymentMethod) => {
     setIsProcessing(true);
     try {
-      const body = new FormData();
-      body.append('marketId', currentMarket.id);
-      body.append('duration', selectedPackage.duration);
-      body.append('paymentMethod', paymentMethod);
-      body.append('autoRecurring', String(paymentMethod === 'card' && autoRecurring));
-      if (paymentMethod === 'qr' && paymentProof) body.append('paymentProof', paymentProof);
-
-      const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions/checkout`, {
-        method: 'POST',
-        credentials: 'include',
-        body
+      await startPaymentCheckout({
+        itemType: 'vip',
+        itemId: currentMarket.id,
+        plan: selectedPackage.duration,
+        paymentMethod
       });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.subscription) {
-        throw new Error(result.message || 'VIP subscription request could not be saved.');
-      }
-
-      setVipSubscriptions((current) => [
-        result.subscription,
-        ...current.filter((subscription) => subscription.id !== result.subscription.id)
-      ]);
-      setIsModalOpen(false);
-      const emailStatus = result.emailDelivery?.customer && result.emailDelivery?.adminsSent
-        ? 'Receipt and admin notification emails were sent.'
-        : 'Subscription is active, but one or more notification emails could not be sent.';
-      triggerToast(`${result.message || 'Your demo VIP subscription is active.'} ${emailStatus} ${result.warnings?.join(' ') || ''}`);
-      setCardDetails({ name: '', cardNumber: '', expiry: '', cvv: '' });
-      setPaymentProof(null);
-      setIsProofStep(false);
     } catch (error) {
-      triggerToast(error.message || 'VIP subscription request could not be saved.');
+      triggerToast(error.message || 'Payment checkout could not be started.');
     } finally {
       setIsProcessing(false);
     }
@@ -348,10 +316,37 @@ const VipGroups = () => {
               </button>
             </div>
 
-            <p className="rounded-xl border border-amber-400/30 bg-amber-400/[0.08] px-4 py-3 text-xs leading-relaxed text-amber-100">
-              <strong>Demo mode:</strong> this checkout activates immediately for testing. No real card charge or bank transfer is processed.
+            <p className="rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] px-4 py-3 text-xs leading-relaxed text-cyan-100">
+              Choose a secure provider. Normal payments are handled by Safepay; crypto payments are handled by Binance Pay.
             </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => void handlePaymentSubmit('normal')}
+                className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
+              >
+                <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
+                <span>
+                  <span className="block text-sm font-black text-white">Normal payment</span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => void handlePaymentSubmit('crypto')}
+                className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
+              >
+                <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
+                <span>
+                  <span className="block text-sm font-black text-white">Pay with crypto</span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
+                </span>
+              </button>
+            </div>
 
+            <div className="hidden">
             {/* Payment Method Switcher */}
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -472,8 +467,7 @@ const VipGroups = () => {
             )}
 
             {/* METHOD 2: SCAN QR CODE METHOD */}
-            {paymentMethod === 'qr' && (
-              isProofStep ? (
+            {paymentMethod === 'qr' && isProofStep && (
                 <form onSubmit={handlePaymentSubmit} className="space-y-4">
                   <div className="space-y-1 text-center">
                     <h4 className="text-sm font-extrabold text-white">Upload Payment Proof</h4>
@@ -503,7 +497,9 @@ const VipGroups = () => {
                     {isProcessing ? 'Confirming Payment...' : 'Submit Payment Proof'}
                   </button>
                 </form>
-              ) : (
+            )}
+
+            {paymentMethod === 'qr' && !isProofStep && (
                 <div className="space-y-4 text-center">
                   <div className="p-4 rounded-2xl bg-white border border-[#a3e635] inline-block shadow-[0_0_25px_rgba(163,230,53,0.3)]">
                     {/* Generated Dynamic QR Code Placeholder */}
@@ -528,11 +524,11 @@ const VipGroups = () => {
                     I Have Completed The Transfer
                   </button>
                 </div>
-              )
             )}
 
           </div>
         </div>
+      </div>
       )}
     </div>
   );

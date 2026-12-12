@@ -245,7 +245,13 @@ const sendProductPurchaseEmails = async (purchase) => {
     };
 };
 
-const serializeVipSubscription = (subscription) => subscription.toJSON();
+const serializeVipSubscription = (subscription, user = null) => ({
+    ...subscription.toJSON(),
+    customerName: user?.name || subscription.customerName,
+    customerEmail: user?.email || subscription.customerEmail,
+    customerImage: user?.image || "",
+    customerPhone: user?.contact || ""
+});
 
 const handleVipSubscriptionError = (res, error, fallbackMessage) => {
     if (error.code === 11000) {
@@ -756,9 +762,16 @@ export const updateProductPurchaseStatus = async (req, res) => {
 export const listVipSubscriptions = async (_req, res) => {
     try {
         const subscriptions = await VipSubscription.find().sort({ createdAt: -1 });
+        const userIds = [...new Set(subscriptions.map((subscription) => String(subscription.userId)))];
+        const users = userIds.length
+            ? await User.find({ _id: { $in: userIds } }).select("name email image contact")
+            : [];
+        const usersById = new Map(users.map((user) => [String(user._id), user]));
         return res.status(200).json({
             success: true,
-            subscriptions: subscriptions.map(serializeVipSubscription)
+            subscriptions: subscriptions.map((subscription) =>
+                serializeVipSubscription(subscription, usersById.get(String(subscription.userId)))
+            )
         });
     } catch (error) {
         return handleVipSubscriptionError(res, error, "VIP subscriptions could not be loaded.");
@@ -769,7 +782,11 @@ export const getVipSubscriptionById = async (req, res) => {
     try {
         const subscription = await VipSubscription.findById(req.params.subscriptionId);
         if (!subscription) return res.status(404).json({ success: false, message: "VIP subscription not found." });
-        return res.status(200).json({ success: true, subscription: serializeVipSubscription(subscription) });
+        const user = await User.findById(subscription.userId).select("name email image contact");
+        return res.status(200).json({
+            success: true,
+            subscription: serializeVipSubscription(subscription, user)
+        });
     } catch (error) {
         return handleVipSubscriptionError(res, error, "VIP subscription could not be loaded.");
     }

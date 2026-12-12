@@ -9,13 +9,12 @@ import {
   X,
   Package,
   CreditCard,
-  QrCode,
-  Lock,
-  Upload
+  Coins
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../../config/api.js';
+import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -24,9 +23,6 @@ const ProductDetail = () => {
   const [planSelection, setPlanSelection] = useState(null);
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('card');
-  const [isProofStep, setIsProofStep] = useState(false);
-  const [paymentProof, setPaymentProof] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [purchase, setPurchase] = useState(null);
@@ -118,41 +114,16 @@ const ProductDetail = () => {
     return new Date(item.expiresAt).getTime() > currentTime;
   });
 
-  const completePurchase = async () => {
-    if (paymentMethod === 'qr' && !paymentProof) {
-      setCheckoutError('Choose a screenshot or PDF to continue the QR demo checkout.');
-      return;
-    }
-
+  const handlePaymentSubmit = async (paymentMethod) => {
     setCheckoutError('');
     setIsProcessing(true);
     try {
-      const body = new FormData();
-      body.append('productId', product.id);
-      body.append('duration', selectedPlan.duration);
-      body.append('paymentMethod', paymentMethod);
-      if (paymentMethod === 'qr' && paymentProof) body.append('paymentProof', paymentProof);
-
-      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/checkout`, {
-        method: 'POST',
-        credentials: 'include',
-        body
+      await startPaymentCheckout({
+        itemType: 'product',
+        itemId: product.id,
+        plan: selectedPlan.duration,
+        paymentMethod
       });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.purchase) {
-        throw new Error(result.message || 'Product subscription could not be saved.');
-      }
-
-      setPurchase({
-        ...result.purchase,
-        emailDelivery: result.emailDelivery,
-        warnings: result.warnings
-      });
-      setMyPurchases((current) => [
-        result.purchase,
-        ...current.filter((item) => item.id !== result.purchase.id)
-      ]);
-      setIsSuccess(true);
     } catch (error) {
       setCheckoutError(error.message || 'Product subscription could not be saved.');
     } finally {
@@ -160,18 +131,10 @@ const ProductDetail = () => {
     }
   };
 
-  const handlePurchaseSubmit = (e) => {
-    e.preventDefault();
-    void completePurchase();
-  };
-
   const openPurchaseModal = () => {
     setIsSuccess(false);
-    setIsProofStep(false);
-    setPaymentProof(null);
     setCheckoutError('');
     setPurchase(null);
-    setPaymentMethod('card');
     setIsPurchaseModalOpen(true);
   };
 
@@ -444,89 +407,35 @@ const ProductDetail = () => {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { id: 'card', label: 'Card (Demo)', Icon: CreditCard },
-                    { id: 'qr', label: 'QR (Demo)', Icon: QrCode }
-                  ].map(({ id: method, label, Icon }) => (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => {
-                        setPaymentMethod(method);
-                        setIsProofStep(false);
-                        setPaymentProof(null);
-                        setCheckoutError('');
-                      }}
-                      className={`flex items-center justify-center gap-2 rounded-2xl border p-3.5 text-xs font-black transition ${
-                        paymentMethod === method
-                          ? 'border-[#a3e635] bg-[#a3e635] text-black'
-                          : 'border-[#a3e635]/20 bg-[#081806] text-gray-300 hover:border-[#a3e635]/40'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" /> {label}
-                    </button>
-                  ))}
+                <p className="rounded-xl border border-cyan-300/25 bg-cyan-300/[0.06] p-4 text-xs leading-relaxed text-cyan-100">
+                  Choose a secure provider. Normal payment uses Safepay; crypto payment uses Binance Pay.
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePaymentSubmit('normal')}
+                    disabled={isProcessing}
+                    className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
+                  >
+                    <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
+                    <span>
+                      <span className="block text-sm font-black text-white">Normal payment</span>
+                      <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePaymentSubmit('crypto')}
+                    disabled={isProcessing}
+                    className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
+                  >
+                    <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
+                    <span>
+                      <span className="block text-sm font-black text-white">Pay with crypto</span>
+                      <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
+                    </span>
+                  </button>
                 </div>
-
-                {paymentMethod === 'card' ? (
-                  <div className="space-y-4">
-                    <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-4 text-xs leading-relaxed text-amber-100">
-                      <Lock className="mr-2 inline h-4 w-4 align-text-bottom" />
-                      No card payment is processed because this site has no payment processor connected. This option only records a demo subscription and never collects card details.
-                    </p>
-                    <div className="rounded-xl border border-white/10 bg-black/20 p-4 text-xs text-gray-300">
-                      Demo plan amount: <span className="font-extrabold text-[#a3e635]">{selectedPlan.pricePKR}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void completePurchase()}
-                      disabled={isProcessing}
-                      className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16] disabled:cursor-wait disabled:opacity-60"
-                    >
-                      {isProcessing ? 'Saving subscription...' : 'Activate demo subscription'}
-                    </button>
-                  </div>
-                ) : isProofStep ? (
-                  <form onSubmit={handlePurchaseSubmit} className="space-y-4">
-                    <div className="space-y-1 text-center">
-                      <h4 className="text-sm font-extrabold text-white">Upload Demo QR Proof</h4>
-                      <p className="text-xs text-gray-400">Attach an image or PDF to complete this demo flow. No real transfer is required.</p>
-                    </div>
-                    <label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#a3e635]/40 bg-[#081806] p-5 hover:border-[#a3e635]">
-                      <Upload className="h-6 w-6 text-[#a3e635]" />
-                      <span className="text-xs font-bold text-gray-200">{paymentProof?.name || 'Choose screenshot or payment slip'}</span>
-                      <span className="text-[10px] text-gray-400">Image or PDF</span>
-                      <input
-                        type="file"
-                        required
-                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                        onChange={(event) => {
-                          setPaymentProof(event.target.files?.[0] || null);
-                          setCheckoutError('');
-                        }}
-                        className="sr-only"
-                      />
-                    </label>
-                    <button type="submit" disabled={isProcessing || !paymentProof} className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16] disabled:opacity-60">
-                      {isProcessing ? 'Saving subscription...' : 'Activate demo subscription'}
-                    </button>
-                  </form>
-                ) : (
-                  <div className="space-y-4 text-center">
-                    <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-left text-[11px] leading-relaxed text-amber-100">
-                      Demo mode only — no real payment or bank transfer is processed. Do not send money using any demo payment information.
-                    </p>
-                    <div className="mx-auto flex h-36 w-36 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#a3e635]/40 bg-[#081806]">
-                      <QrCode className="h-12 w-12 text-[#a3e635]" />
-                      <span className="rounded-full bg-amber-300/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-amber-200">Demo only</span>
-                    </div>
-                    <p className="text-xs text-gray-400">This option records a demo QR selection and sample proof only.</p>
-                    <button type="button" onClick={() => { setIsProofStep(true); setCheckoutError(''); }} className="w-full rounded-xl bg-[#a3e635] py-3.5 text-xs font-extrabold text-black hover:bg-[#84cc16]">
-                      Continue demo checkout
-                    </button>
-                  </div>
-                )}
               </>
             )}
           </div>

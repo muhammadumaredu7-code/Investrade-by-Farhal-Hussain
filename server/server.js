@@ -20,6 +20,7 @@ import footerRoutes from "./routes/systemAnalytics/footerRoutes.js";
 import communityRoutes from "./routes/systemAnalytics/communityRoutes.js";
 import accountsOpenRoutes from "./routes/systemAnalytics/accountsOpenRoutes.js";
 import tradingViewScannerRoutes from "./routes/tradingViewScannerRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
 
 
 const app = express()
@@ -39,11 +40,9 @@ app.use(cors({
     credentials: true
 }))
 
-// API to listen to Stripe Webhooks
-
-
-app.use(express.json({ limit: "8mb" }));
 app.use(cookieParser());
+app.use('/api/payments', paymentRoutes);
+app.use(express.json({ limit: "8mb" }));
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/products', productRoutes);

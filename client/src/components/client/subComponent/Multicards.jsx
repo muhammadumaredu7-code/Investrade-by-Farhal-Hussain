@@ -396,31 +396,6 @@ const CardMicroWidget = ({ id }) => {
  * - Linked Liquid-Fill CTA Button
  */
 const GlassyServiceCard = ({ service, index, isVisible }) => {
-  const cardRef = useRef(null);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
-  const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0 });
-  const [isHovered, setIsHovered] = useState(false);
-
-  const handleMouseMove = (e) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    setMousePos({ x, y });
-
-    // Smooth 3D perspective tilt (-7deg to +7deg)
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    const rotateY = ((x - centerX) / centerX) * 7;
-    const rotateX = -((y - centerY) / centerY) * 7;
-    setTilt({ rotateX, rotateY });
-  };
-
-  const handleMouseLeave = () => {
-    setIsHovered(false);
-    setTilt({ rotateX: 0, rotateY: 0 });
-  };
-
   const { Icon, iconTheme } = service;
 
   return (
@@ -438,53 +413,15 @@ const GlassyServiceCard = ({ service, index, isVisible }) => {
       <Link
         to={service.href}
         aria-label={`View ${service.title}`}
-        ref={cardRef}
-        onMouseMove={handleMouseMove}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={handleMouseLeave}
-        style={{
-          transformStyle: 'preserve-3d',
-          transform: isHovered
-            ? `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) translateY(-10px)`
-            : 'rotateX(0deg) rotateY(0deg) translateY(0px)',
-          transition: isHovered
-            ? 'transform 110ms ease-out, box-shadow 350ms ease'
-            : 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 450ms ease',
-        }}
-        className="group relative h-full rounded-[26px] p-[1.5px] cursor-pointer select-none overflow-hidden bg-emerald-500/15 hover:shadow-[0_28px_70px_-15px_rgba(71,255,0,0.28)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#47FF00]"
+        style={{ background: service.conicGradient }}
+        className="group relative h-full rounded-[26px] p-[1.5px] cursor-pointer select-none overflow-hidden bg-emerald-500/15 transition-transform duration-300 ease-out hover:-translate-y-1.5 hover:shadow-[0_20px_45px_-18px_rgba(71,255,0,0.28)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#47FF00]"
       >
-        {/* Continuous Rotating Conic-Gradient Neon Lime/Emerald Border Beam */}
-        <div
-          className="pointer-events-none absolute -inset-[100%] opacity-40 group-hover:opacity-100 transition-opacity duration-500 animate-spinBorder"
-          style={{
-            background: service.conicGradient,
-            animationDuration: isHovered ? '2.6s' : '6.5s',
-          }}
-        />
-
-        {/* Cursor-Tracking Edge Spotlight */}
-        <div
-          className="pointer-events-none absolute -inset-px rounded-[26px] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-          style={{
-            background: `radial-gradient(380px circle at ${mousePos.x}px ${mousePos.y}px, #47FF00, transparent 45%)`,
-          }}
-        />
-
         {/* Inner Frosted Obsidian-Emerald Glass Container */}
         <div
-          style={{ transformStyle: 'preserve-3d' }}
-          className="relative h-full w-full rounded-[24.5px] bg-[#060B07]/90 backdrop-blur-2xl p-6 sm:p-7 flex flex-col justify-between overflow-hidden border border-emerald-400/10"
+          className="relative h-full w-full rounded-[24.5px] bg-[#060B07] p-6 sm:p-7 flex flex-col justify-between overflow-hidden border border-emerald-400/10"
         >
           {/* Ambient Top-Right Emerald Aurora */}
           <div className="pointer-events-none absolute -top-24 -right-24 w-52 h-52 rounded-full bg-gradient-to-br from-[#47FF00]/20 to-emerald-700/10 blur-2xl opacity-60 group-hover:opacity-100 group-hover:scale-125 transition-all duration-500" />
-
-          {/* Interactive Surface Spotlight Overlay */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
-            style={{
-              background: `radial-gradient(340px circle at ${mousePos.x}px ${mousePos.y}px, ${service.glowRgba}, transparent 65%)`,
-            }}
-          />
 
           {/* Diagonal Holographic Shimmer Sweep on Hover */}
           <div className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out bg-gradient-to-r from-transparent via-[#47FF00]/[0.08] to-transparent skew-x-12" />
@@ -578,36 +515,11 @@ const GlassyServiceCard = ({ service, index, isVisible }) => {
  * Interactive Kinetic Hero Heading with Character/Word Reveal & Hover Laser Effects
  */
 const AnimatedHeroHeading = ({ isVisible }) => {
-  const headingRef = useRef(null);
-  const [cursorPos, setCursorPos] = useState({ x: 50, y: 50 });
-  const [isHeadingHovered, setIsHeadingHovered] = useState(false);
-
   const line1Words = ['Dominate', 'The', 'Markets', 'With'];
   const line2Words = ['Bull-Grade', 'Precision'];
 
-  const handleHeadingMouseMove = (e) => {
-    if (!headingRef.current) return;
-    const rect = headingRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    setCursorPos({ x, y });
-  };
-
   return (
-    <div
-      ref={headingRef}
-      onMouseMove={handleHeadingMouseMove}
-      onMouseEnter={() => setIsHeadingHovered(true)}
-      onMouseLeave={() => setIsHeadingHovered(false)}
-      className="group/heading relative inline-block cursor-default select-none mb-5 px-2 py-1"
-    >
-      {/* Interactive Cursor-Tracking Neon Halo behind Heading */}
-      <div
-        className="pointer-events-none absolute -inset-6 rounded-full opacity-0 group-hover/heading:opacity-100 transition-opacity duration-500 blur-2xl"
-        style={{
-          background: `radial-gradient(260px circle at ${cursorPos.x}% ${cursorPos.y}%, rgba(71, 255, 0, 0.25), transparent 70%)`,
-        }}
-      />
+    <div className="group/heading relative inline-block cursor-default select-none mb-5 px-2 py-1">
 
       <h1 className="relative z-10 text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.15]">
         {/* First Line: Kinetic Word & Letter Lift on Hover */}
@@ -653,7 +565,7 @@ const AnimatedHeroHeading = ({ isVisible }) => {
               {word.split('').map((char, cIdx) => (
                 <span
                   key={cIdx}
-                  className="inline-block animate-gradientFlow bg-gradient-to-r from-[#80FF4D] via-[#47FF00] via-emerald-300 to-[#65FF2E] bg-[length:220%_auto] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(71,255,0,0.3)] transition-all duration-300 hover:-translate-y-2 hover:scale-115 hover:brightness-125 hover:drop-shadow-[0_0_25px_rgba(71,255,0,0.95)]"
+                  className="inline-block bg-gradient-to-r from-[#80FF4D] via-[#47FF00] to-[#65FF2E] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(71,255,0,0.3)] transition-all duration-300 hover:-translate-y-1 hover:scale-105"
                 >
                   {char}
                 </span>
@@ -662,11 +574,7 @@ const AnimatedHeroHeading = ({ isVisible }) => {
           ))}
 
           {/* Animated Laser Underline Beam that expands & sweeps on Hover */}
-          <span
-            className={`block mx-auto mt-2.5 h-[3px] rounded-full bg-gradient-to-r from-transparent via-[#47FF00] to-transparent shadow-[0_0_18px_#47FF00] transition-all duration-500 ease-out ${
-              isHeadingHovered ? 'w-full opacity-100 scale-x-100' : 'w-1/2 opacity-55 scale-x-90'
-            }`}
-          />
+          <span className="block mx-auto mt-2.5 h-[3px] w-1/2 rounded-full bg-gradient-to-r from-transparent via-[#47FF00] to-transparent shadow-[0_0_18px_#47FF00] opacity-70 transition-all duration-500 ease-out group-hover/heading:w-full group-hover/heading:opacity-100" />
         </span>
       </h1>
     </div>
@@ -831,25 +739,6 @@ export default function Multicards() {
     <div className="min-h-screen w-full bg-[#030504] text-white selection:bg-[#47FF00]/30 selection:text-[#65FF2E] overflow-x-hidden font-sans">
       {/* Custom End-Level Keyframe Animations */}
       <style>{`
-        @keyframes spinBorder {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-        @keyframes gradientFlow {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
-        }
-        @keyframes floatAurora {
-          0%, 100% { transform: translate(0px, 0px) scale(1); }
-          50% { transform: translate(30px, -25px) scale(1.1); }
-        }
-        @keyframes floatParticle {
-          0% { transform: translateY(0px) scale(0.8); opacity: 0; }
-          30% { opacity: 0.85; }
-          70% { opacity: 0.6; }
-          100% { transform: translateY(-110px) scale(1.2); opacity: 0; }
-        }
         @keyframes dashWave {
           0% { stroke-dasharray: 0 300; }
           100% { stroke-dasharray: 300 0; }
@@ -861,24 +750,6 @@ export default function Multicards() {
         @keyframes fadeIn {
           from { opacity: 0; }
           to { opacity: 1; }
-        }
-        .animate-spinBorder {
-          animation: spinBorder linear infinite;
-        }
-        .animate-gradientFlow {
-          animation: gradientFlow 4.5s ease infinite;
-        }
-        .animate-float-aurora {
-          animation: floatAurora 13s ease-in-out infinite;
-        }
-        .animate-particle-1 {
-          animation: floatParticle 6s ease-in-out infinite;
-        }
-        .animate-particle-2 {
-          animation: floatParticle 8s ease-in-out infinite 2s;
-        }
-        .animate-particle-3 {
-          animation: floatParticle 7s ease-in-out infinite 4s;
         }
         .animate-dashWave {
           animation: dashWave 2.4s ease-out forwards;
@@ -896,7 +767,7 @@ export default function Multicards() {
       >
         {/* Background Obsidian Cyber-Grid */}
         <div
-          className="pointer-events-none fixed inset-0 opacity-25"
+          className="pointer-events-none absolute inset-0 opacity-20"
           style={{
             backgroundImage: `
               linear-gradient(to right, rgba(71, 255, 0, 0.08) 1px, transparent 1px),
@@ -908,17 +779,6 @@ export default function Multicards() {
               'radial-gradient(ellipse 85% 75% at 50% 45%, black 35%, transparent 100%)',
           }}
         />
-
-        {/* Ambient Emerald & Neon Lime Aurora Orbs */}
-        <div className="pointer-events-none fixed top-16 left-[6%] w-80 sm:w-[460px] h-80 sm:h-[460px] rounded-full bg-[#47FF00]/12 blur-[140px] animate-float-aurora" />
-        <div className="pointer-events-none fixed bottom-10 right-[6%] w-80 sm:w-[460px] h-80 sm:h-[460px] rounded-full bg-emerald-600/15 blur-[150px] animate-float-aurora" />
-
-        {/* Floating Green Liquidity Particles */}
-        <div className="pointer-events-none fixed inset-0 overflow-hidden">
-          <span className="absolute bottom-24 left-[18%] w-1.5 h-1.5 rounded-full bg-[#47FF00] shadow-[0_0_10px_#47FF00] animate-particle-1" />
-          <span className="absolute bottom-32 left-[52%] w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_12px_#34d399] animate-particle-2" />
-          <span className="absolute bottom-20 right-[22%] w-1.5 h-1.5 rounded-full bg-[#65FF2E] shadow-[0_0_10px_#65FF2E] animate-particle-3" />
-        </div>
 
         {/* Section Hero Header with Kinetic Animations & Hover Effects */}
         <div className="relative z-10 text-center max-w-4xl mx-auto mb-14 sm:mb-16">

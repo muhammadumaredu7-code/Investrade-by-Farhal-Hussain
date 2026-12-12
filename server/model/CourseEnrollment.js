@@ -13,8 +13,8 @@ const courseEnrollmentSchema = new mongoose.Schema({
     instructorName: { type: String, trim: true, default: "", maxlength: 100 },
     pricePKR: { type: String, required: true, trim: true, maxlength: 40 },
     priceUSD: { type: String, trim: true, default: "", maxlength: 40 },
-    paymentMethod: { type: String, required: true, enum: ["demo", "admin_grant"] },
-    paymentStatus: { type: String, required: true, enum: ["Demo", "Waived"] },
+    paymentMethod: { type: String, required: true, enum: ["demo", "admin_grant", "normal", "crypto"] },
+    paymentStatus: { type: String, required: true, enum: ["Demo", "Waived", "Paid"] },
     isDemo: { type: Boolean, default: true },
     status: {
         type: String,

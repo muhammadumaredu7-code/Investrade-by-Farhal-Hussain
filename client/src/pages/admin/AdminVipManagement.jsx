@@ -9,6 +9,7 @@ import {
   Clock3,
   Edit,
   Globe2,
+  Phone,
   Plus,
   RotateCcw,
   Save,
@@ -182,6 +183,7 @@ const AdminVipManagement = () => {
     const searchText = [
       subscription.customerName,
       subscription.customerEmail,
+      subscription.customerPhone,
       subscription.id,
       subscription.marketName,
       subscription.plan,
@@ -664,10 +666,14 @@ const AdminVipManagement = () => {
                 <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="mb-3 flex min-w-0 items-center gap-3">
-                      <img src={profileAvatar} alt={subscription.customerName || 'VIP client'} className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover" />
+                      <img src={subscription.customerImage || profileAvatar} alt={subscription.customerName || 'VIP client'} className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-white">{subscription.customerName || 'VIP client'}</p>
                         <p className="truncate text-xs text-gray-400">{subscription.customerEmail || 'No email recorded'}</p>
+                        <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-gray-400">
+                          <Phone className="h-3 w-3 shrink-0 text-gray-500" aria-hidden="true" />
+                          {subscription.customerPhone || 'No phone recorded'}
+                        </p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
