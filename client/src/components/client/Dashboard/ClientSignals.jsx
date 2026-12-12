@@ -144,6 +144,7 @@ const ClientSignals = () => {
     let active = true;
     let controller;
     const loadSignals = () => {
+      if (document.hidden) return;
       controller?.abort();
       controller = new AbortController();
       void refreshSignals(controller.signal).catch((error) => {
@@ -165,7 +166,9 @@ const ClientSignals = () => {
   }, [refreshSignals]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 1000);
     return () => window.clearInterval(interval);
   }, []);
 

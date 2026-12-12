@@ -25,7 +25,7 @@ const Reviews = () => {
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [currentIndex, isAutoplay, data]);
+  }, [isAutoplay, data?.testimonials?.length]);
 
   if (!data || !data.testimonials.length) return null;
 
@@ -44,7 +44,7 @@ const Reviews = () => {
     <section className="w-full bg-[#020602] text-white font-sans py-20 px-4 sm:px-6 lg:px-8 relative overflow-hidden select-none border-t border-[#a3e635]/20">
       
       {/* ---------------- 1. BACKGROUND NEON GLOWS & GRID ---------------- */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] sm:w-[850px] h-[380px] bg-gradient-to-r from-[#a3e635]/15 via-[#bef264]/10 to-[#84cc16]/15 rounded-full blur-[160px] pointer-events-none animate-pulse"></div>
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] sm:w-[850px] h-[380px] bg-gradient-to-r from-[#a3e635]/10 via-[#bef264]/8 to-[#84cc16]/10 rounded-full opacity-60 pointer-events-none"></div>
 
       {/* Cyber Grid */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)] opacity-30 pointer-events-none"></div>
@@ -86,9 +86,9 @@ const Reviews = () => {
           onMouseLeave={() => setIsAutoplay(true)}
         >
           {/* Outer Neon Glow */}
-          <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/30 via-[#bef264]/20 to-[#84cc16]/30 rounded-3xl blur-2xl opacity-75 animate-pulse"></div>
+          <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/20 via-[#bef264]/15 to-[#84cc16]/20 rounded-3xl opacity-55"></div>
 
-          <div className="relative rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/35 p-8 sm:p-12 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl transition-all duration-500">
+          <div className="relative rounded-3xl bg-[#040e04] border border-[#a3e635]/35 p-8 sm:p-12 shadow-[0_25px_60px_rgba(0,0,0,0.95)] transition-all duration-500">
             
             <Quote className="absolute top-6 right-8 w-20 h-20 text-[#a3e635]/10 pointer-events-none" />
 
@@ -96,7 +96,7 @@ const Reviews = () => {
               
               {/* Profile Image & Status Badge */}
               <div className="relative shrink-0 group">
-                <div className="absolute -inset-1.5 bg-gradient-to-tr from-[#a3e635] to-[#84cc16] rounded-2xl blur opacity-75 group-hover:opacity-100 transition-opacity"></div>
+                <div className="absolute -inset-1.5 bg-gradient-to-tr from-[#a3e635] to-[#84cc16] rounded-2xl opacity-60"></div>
                 
                 <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden border-2 border-[#a3e635]/50 shadow-xl">
                   <img

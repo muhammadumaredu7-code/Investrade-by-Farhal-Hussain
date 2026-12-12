@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 
 /* DreamSection — scroll-driven "DREAM" section (React + Tailwind).
    Usage:  import DreamSection from "./DreamSection";   <DreamSection />
@@ -9,6 +9,19 @@ const serif = { fontFamily: "'Instrument Serif', Georgia, serif" };
 const mono = { fontFamily: "'JetBrains Mono', monospace" };
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+const DREAM_LETTERS = [["D", "Discipline"], ["R", "Routine"], ["E", "Education"], ["A", "Action"], ["M", "Mentality"]];
+const DREAM_POINTS = [[0, 888], [690, 632], [1170, 502], [1648, 380], [1913, 300]];
+const DREAM_BARS = 52;
+
+const yAt = (x) => {
+  for (let i = 1; i < DREAM_POINTS.length; i++) {
+    if (x <= DREAM_POINTS[i][0]) {
+      const [x0, y0] = DREAM_POINTS[i - 1], [x1, y1] = DREAM_POINTS[i];
+      return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+    }
+  }
+  return 300;
+};
 
 function useProgress(ref) {
   const [p, setP] = useState(0);
@@ -26,12 +39,16 @@ function useProgress(ref) {
       if (rafId === null) rafId = requestAnimationFrame(loop);
     };
 
-    const loop = () => {
+    let lastPaint = 0;
+    const loop = (now) => {
       current.current = lerp(current.current, target.current, 0.09);
       if (Math.abs(target.current - current.current) < 0.0002) {
         current.current = target.current;
       }
-      setP(current.current);
+      if (now - lastPaint >= 33) {
+        setP(current.current);
+        lastPaint = now;
+      }
       rafId = Math.abs(target.current - current.current) < 0.0002
         ? null
         : requestAnimationFrame(loop);
@@ -74,6 +91,7 @@ const DreamStyle = () => (
 .dream-card:hover{transform:translateY(-4px);box-shadow:0 28px 50px -12px rgba(0,0,0,.22);background-color:rgba(255,255,255,.94)}
 .dream-row{transition:transform .25s ease,background-color .25s ease,padding-left .25s ease}
 .dream-row:hover{background-color:rgba(0,0,0,.045);padding-left:6px;border-radius:8px}
+@media (max-width:767px){.dream-letter{filter:none!important}}
 `}</style>
 );
 
@@ -81,24 +99,12 @@ export default function DreamSection() {
   const ref = useRef(null);
   const p = useProgress(ref);
   const mob = useMobile();
-  const L = [["D", "Discipline"], ["R", "Routine"], ["E", "Education"], ["A", "Action"], ["M", "Mentality"]];
-  const P = [[0, 888], [690, 632], [1170, 502], [1648, 380], [1913, 300]];
-  const yAt = (x) => {
-    for (let i = 1; i < P.length; i++) {
-      if (x <= P[i][0]) {
-        const [x0, y0] = P[i - 1], [x1, y1] = P[i];
-        return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
-      }
-    }
-    return 300;
-  };
-  const N = 52;
-  const K = Array.from({ length: N }, (_, k) => {
+  const K = useMemo(() => Array.from({ length: DREAM_BARS }, (_, k) => {
     const x = 20 + k * 36;
     const cy = yAt(x) - 22 + ((k * 37) % 40) - 20;
     const h = 14 + ((k * 23) % 34);
     return { x, cy, h, w: 14 + ((k * 7) % 3), up: k % 5 !== 2 && k % 7 !== 3 };
-  });
+  }), []);
   const bgT = clamp(p / 0.1);
   const c = clamp((p - 0.18) / 0.62);
   const mix = (a, b) => Math.round(a + (b - a) * bgT);
@@ -130,7 +136,7 @@ export default function DreamSection() {
           }}
         />
         <div className="absolute inset-x-0 top-[14%] z-10 mx-auto grid w-[94vw] grid-cols-5 text-center md:w-[56vw]">
-          {L.map(([l, w], i) => {
+          {DREAM_LETTERS.map(([l, w], i) => {
             const t = clamp((p - 0.05 - i * 0.07) / 0.09);
             return (
               <div
@@ -185,7 +191,7 @@ export default function DreamSection() {
             />
           </g>
           {K.map((d, k) => {
-            const active = k < c * N;
+            const active = k < c * DREAM_BARS;
             return (
               <g
                 key={k}

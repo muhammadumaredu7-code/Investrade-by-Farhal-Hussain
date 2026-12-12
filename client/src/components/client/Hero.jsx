@@ -29,16 +29,20 @@ const Hero = () => {
   useEffect(() => {
     if (!heroData || !heroData.slogans || !heroData.slogans.length) return;
 
+    let transitionTimeout;
     const interval = setInterval(() => {
       setFadeState(false);
 
-      setTimeout(() => {
+      transitionTimeout = setTimeout(() => {
         setCurrentSloganIndex((prev) => (prev + 1) % heroData.slogans.length);
         setFadeState(true);
       }, 400);
     }, 3200);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(transitionTimeout);
+    };
   }, [heroData]);
 
   if (!heroData) return null;
@@ -48,7 +52,7 @@ const Hero = () => {
       
       {/* ---------------- 1. BACKGROUND NEON GLOWS & CYBER MESH ---------------- */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(163,230,53,0.18)_0%,transparent_65%)] pointer-events-none"></div>
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] sm:w-[900px] h-[400px] sm:h-[500px] bg-gradient-to-tr from-[#84cc16]/25 via-[#a3e635]/15 to-transparent rounded-full blur-[160px] pointer-events-none animate-pulse"></div>
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] sm:w-[900px] h-[400px] sm:h-[500px] bg-gradient-to-tr from-[#84cc16]/20 via-[#a3e635]/12 to-transparent rounded-full opacity-70 pointer-events-none"></div>
 
       {/* Cyber Grid Pattern */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_40%,#000_70%,transparent_100%)] opacity-40 pointer-events-none"></div>
@@ -68,7 +72,7 @@ const Hero = () => {
 
         {/* ---------------- 3. FLOATING LOGO IMAGE ---------------- */}
         <div className="relative mb-6 group cursor-pointer w-full flex justify-center items-center">
-          <div className="absolute w-[280px] sm:w-[450px] md:w-[550px] h-24 sm:h-36 bg-gradient-to-r from-[#a3e635]/30 via-[#bef264]/40 to-[#84cc16]/30 rounded-full blur-3xl opacity-85 group-hover:opacity-100 transition-opacity duration-700 animate-pulse pointer-events-none"></div>
+          <div className="absolute w-[280px] sm:w-[450px] md:w-[550px] h-24 sm:h-36 bg-gradient-to-r from-[#a3e635]/20 via-[#bef264]/25 to-[#84cc16]/20 rounded-full opacity-70 pointer-events-none"></div>
 
           {logoErrorUrl !== logoSource ? (
             <img

@@ -41,11 +41,19 @@ const GlobalMotion = () => {
 
     revealElements(document.body, observer);
 
+    let frameId = null;
+    const pendingNodes = [];
     const mutationObserver = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
         mutation.addedNodes.forEach((node) => {
-          if (node instanceof Element) revealElements(node, observer);
+          if (node instanceof Element) pendingNodes.push(node);
         });
+      });
+      if (frameId !== null) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        const nodes = pendingNodes.splice(0);
+        nodes.forEach((node) => revealElements(node, observer));
       });
     });
     mutationObserver.observe(document.body, { childList: true, subtree: true });
@@ -53,6 +61,7 @@ const GlobalMotion = () => {
     return () => {
       mutationObserver.disconnect();
       observer?.disconnect();
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
     };
   }, []);
 

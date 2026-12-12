@@ -1,41 +1,47 @@
+import { lazy, Suspense } from 'react';
 import { Toaster } from "react-hot-toast";
-import Home from './pages/client/Home.jsx';
-import DreamPage from './pages/client/DreamPage.jsx';
-import Dashboard from './pages/client/Dashboard/Dashboard.jsx';
-import ClientVipGroups from './components/client/Dashboard/ClientVipGroups.jsx';
-import ClientCourses from './components/client/Dashboard/ClientCourses.jsx';
-import ClientSignals from './components/client/Dashboard/ClientSignals.jsx';
-import ClientSubscribedProducts from './components/client/Dashboard/ClientSubscribedProducts.jsx';
-import ClientSupport from './components/client/Dashboard/ClientSupport.jsx';
-import EditProfile from './pages/EditProfile.jsx';
-import VerifyCode from './pages/VerifyCode.jsx';
 import Header from './components/client/Header.jsx';
-import About from './components/client/subComponent/AboutDetails.jsx';
-import BlogDetail from './components/client/subComponent/BlogDetails.jsx';
-import AccountOpening from './components/client/Services/AccountOpening.jsx';
-import AccountManagement from './components/client/Services/AccountManagement.jsx';
-import PsxRegistration from './components/client/Services/PsxRegistration.jsx';
-import VipGroups from './components/client/Services/VipGroups.jsx';
-import Products from './components/client/Products/Products.jsx';
-import ProductDetail from './components/client/Products/ProductDetail.jsx';
-import Academy from './components/client/Academy/Academy.jsx';
-import CourseDetail from './components/client/Academy/CourseDetail.jsx';
-import MarketWatch from './components/client/MarketWatch/MarketWatch.jsx';
-import Community from './components/client/Community/Community.jsx';
-import MainBlog from './components/client/mainBlog.jsx';
-import Reviews from './components/client/Reviews.jsx';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import Footer from './components/client/Footer.jsx';
-import AdminWorkspace from './pages/admin/AdminWorkspace.jsx';
-import Login from './pages/Login.jsx';
-import SignUp from './pages/SignUp.jsx';
 import { useAuth } from './context/authContext.js';
 import GlobalMotion from './components/GlobalMotion.jsx';
 import GlobalLoadingOverlay from './components/GlobalLoadingOverlay.jsx';
-import LegalNotice from './components/client/LegalNotice.jsx';
-import Contact from './components/client/Contact.jsx';
-import Multicards from './components/client/subComponent/Multicards.jsx';
-import PaymentComplete from './pages/PaymentComplete.jsx';
+
+const Home = lazy(() => import('./pages/client/Home.jsx'));
+const DreamPage = lazy(() => import('./pages/client/DreamPage.jsx'));
+const Dashboard = lazy(() => import('./pages/client/Dashboard/Dashboard.jsx'));
+const ClientVipGroups = lazy(() => import('./components/client/Dashboard/ClientVipGroups.jsx'));
+const ClientCourses = lazy(() => import('./components/client/Dashboard/ClientCourses.jsx'));
+const ClientSignals = lazy(() => import('./components/client/Dashboard/ClientSignals.jsx'));
+const ClientSubscribedProducts = lazy(() => import('./components/client/Dashboard/ClientSubscribedProducts.jsx'));
+const ClientSupport = lazy(() => import('./components/client/Dashboard/ClientSupport.jsx'));
+const EditProfile = lazy(() => import('./pages/EditProfile.jsx'));
+const VerifyCode = lazy(() => import('./pages/VerifyCode.jsx'));
+const About = lazy(() => import('./components/client/subComponent/AboutDetails.jsx'));
+const BlogDetail = lazy(() => import('./components/client/subComponent/BlogDetails.jsx'));
+const AccountOpening = lazy(() => import('./components/client/Services/AccountOpening.jsx'));
+const AccountManagement = lazy(() => import('./components/client/Services/AccountManagement.jsx'));
+const PsxRegistration = lazy(() => import('./components/client/Services/PsxRegistration.jsx'));
+const VipGroups = lazy(() => import('./components/client/Services/VipGroups.jsx'));
+const Products = lazy(() => import('./components/client/Products/Products.jsx'));
+const ProductDetail = lazy(() => import('./components/client/Products/ProductDetail.jsx'));
+const Academy = lazy(() => import('./components/client/Academy/Academy.jsx'));
+const CourseDetail = lazy(() => import('./components/client/Academy/CourseDetail.jsx'));
+const MarketWatch = lazy(() => import('./components/client/MarketWatch/MarketWatch.jsx'));
+const Community = lazy(() => import('./components/client/Community/Community.jsx'));
+const MainBlog = lazy(() => import('./components/client/mainBlog.jsx'));
+const Reviews = lazy(() => import('./components/client/Reviews.jsx'));
+const AdminWorkspace = lazy(() => import('./pages/admin/AdminWorkspace.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const SignUp = lazy(() => import('./pages/SignUp.jsx'));
+const LegalNotice = lazy(() => import('./components/client/LegalNotice.jsx'));
+const Contact = lazy(() => import('./components/client/Contact.jsx'));
+const Multicards = lazy(() => import('./components/client/subComponent/Multicards.jsx'));
+const PaymentComplete = lazy(() => import('./pages/PaymentComplete.jsx'));
+
+const RouteFallback = () => (
+  <div className="min-h-[40vh] bg-[#020602]" role="status" aria-label="Loading page" />
+);
 
 const ClientLayout = () => (
   <>
@@ -57,6 +63,7 @@ const App = () => {
       <GlobalMotion />
       <GlobalLoadingOverlay />
       <Toaster />
+      <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
         <Route path="/login" element={<Login />} />
@@ -103,6 +110,7 @@ const App = () => {
         <Route path="/admin/*" element={<RequireAuth><AdminWorkspace /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </div>
   )
 }

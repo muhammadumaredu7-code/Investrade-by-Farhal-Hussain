@@ -202,6 +202,7 @@ const TradingViewLivePrice = ({ pair, marketId, compact = false }) => {
     let active = true;
 
     const fetchQuote = async () => {
+      if (document.hidden) return;
       setQuoteStatus('loading');
       const prefix = symbol.split(':')[0];
       let markets = ['america', 'forex', 'crypto', 'cfd', 'pakistan'];
@@ -362,6 +363,7 @@ const AdminSignals = () => {
     let active = true;
     let controller;
     const loadSignals = () => {
+      if (document.hidden) return;
       controller?.abort();
       controller = new AbortController();
       void refreshSignals(controller.signal).catch((error) => {
