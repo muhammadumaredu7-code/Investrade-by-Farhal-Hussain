@@ -11,9 +11,7 @@ import {
   Send,
   BookOpen,
   ArrowLeft,
-  Video,
-  CreditCard,
-  Coins
+  Video
 } from 'lucide-react';
 
 
@@ -23,6 +21,7 @@ import { useAuth } from '../../../context/authContext.js';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { API_BASE_URL } from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
+import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
 const CourseDetail = () => {
   const { id } = useParams();
@@ -542,7 +541,7 @@ const CourseDetail = () => {
             <div className="flex items-center justify-between border-b border-[#a3e635]/20 pb-4">
               <div>
                 <span className="px-3 py-1 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-[10px] font-black uppercase">
-                  Demo Enrollment
+                  Course Checkout
                 </span>
                 <h3 className="text-xl font-black text-white mt-1">{course.title}</h3>
                 <p className="text-sm font-bold text-[#a3e635] mt-1">Listed price: {course.pricePKR} ({course.priceUSD})</p>
@@ -551,49 +550,20 @@ const CourseDetail = () => {
                 type="button"
                 aria-label="Close checkout"
                 onClick={() => setIsPaymentModalOpen(false)}
-                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer"
+                disabled={isProcessing}
+                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer disabled:cursor-wait disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-2xl border border-cyan-300/25 bg-cyan-300/[0.06] p-4">
-              <p className="text-sm font-bold text-cyan-100">Choose a secure payment provider</p>
-              <p className="mt-2 text-xs leading-relaxed text-gray-300">
-                Normal payment uses Safepay. Crypto payment uses Binance Pay. You will be redirected to the selected provider.
-              </p>
-            </div>
-            {checkoutError && (
-              <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">
-                {checkoutError}
-              </p>
-            )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => void handlePaymentSubmit('normal')}
-                disabled={isProcessing}
-                className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
-              >
-                <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
-                <span>
-                  <span className="block text-sm font-black text-white">Normal payment</span>
-                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handlePaymentSubmit('crypto')}
-                disabled={isProcessing}
-                className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
-              >
-                <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
-                <span>
-                  <span className="block text-sm font-black text-white">Pay with crypto</span>
-                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
-                </span>
-              </button>
-            </div>
+            <PaymentProviderOptions
+              onSelect={(paymentMethod) => void handlePaymentSubmit(paymentMethod)}
+              fiatPrice={course.pricePKR}
+              cryptoPrice={course.priceUSD}
+              isProcessing={isProcessing}
+              error={checkoutError}
+            />
           </div>
         </div>
       )}

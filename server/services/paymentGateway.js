@@ -48,7 +48,9 @@ const getProviderErrorMessage = (payload, fallback) =>
     payload?.message
     || payload?.error?.message
     || payload?.error_description
+    || payload?.errorMessage
     || payload?.data?.message
+    || payload?.data?.errorMessage
     || fallback;
 
 const extractSafepayTracker = (payload) =>

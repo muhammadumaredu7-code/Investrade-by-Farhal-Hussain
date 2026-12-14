@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
+    createBinanceCheckout,
     isPaidStatus,
     extractSafepayStatus,
     verifyBinanceWebhook,
@@ -53,6 +54,49 @@ test("Binance Pay webhook signature includes timestamp and nonce", () => {
     assert.equal(verifyBinanceWebhook({ rawBody, timestamp, nonce, signature: "invalid" }), false);
     if (originalSecret === undefined) delete process.env.BINANCE_PAY_API_SECRET;
     else process.env.BINANCE_PAY_API_SECRET = originalSecret;
+});
+
+test("Binance checkout surfaces the provider's error message", async () => {
+    const envNames = [
+        "BINANCE_PAY_API_KEY",
+        "BINANCE_PAY_API_SECRET",
+        "BINANCE_PAY_CERTIFICATE_SN"
+    ];
+    const originalEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+    const originalFetch = globalThis.fetch;
+    process.env.BINANCE_PAY_API_KEY = "test-api-key";
+    process.env.BINANCE_PAY_API_SECRET = "test-api-secret";
+    process.env.BINANCE_PAY_CERTIFICATE_SN = "test-certificate";
+    globalThis.fetch = async () => ({
+        ok: false,
+        status: 400,
+        text: async () => JSON.stringify({
+            status: "FAIL",
+            code: "400202",
+            errorMessage: "Invalid signature"
+        })
+    });
+
+    try {
+        await assert.rejects(
+            createBinanceCheckout({
+                amount: 25,
+                merchantTradeNo: "INV-TEST",
+                itemTitle: "Test item",
+                itemId: "test-item",
+                redirectUrl: "https://example.com/return",
+                cancelUrl: "https://example.com/cancel",
+                webhookUrl: "https://example.com/webhook"
+            }),
+            /Invalid signature/
+        );
+    } finally {
+        globalThis.fetch = originalFetch;
+        for (const name of envNames) {
+            if (originalEnv[name] === undefined) delete process.env[name];
+            else process.env[name] = originalEnv[name];
+        }
+    }
 });
 
 test("Safepay callback references are normalized before database lookup", () => {

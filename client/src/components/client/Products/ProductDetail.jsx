@@ -7,14 +7,13 @@ import {
   Cpu,
   ArrowLeft,
   X,
-  Package,
-  CreditCard,
-  Coins
+  Package
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
+import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -375,12 +374,6 @@ const ProductDetail = () => {
               </button>
             </div>
 
-            {checkoutError && (
-              <p role="alert" className="rounded-xl border border-rose-300/25 bg-rose-300/[0.07] p-3 text-xs leading-relaxed text-rose-100">
-                {checkoutError}
-              </p>
-            )}
-
             {isSuccess ? (
               <div className="py-6 text-center space-y-3">
                 <CheckCircle2 className="w-12 h-12 text-[#a3e635] mx-auto" />
@@ -406,37 +399,13 @@ const ProductDetail = () => {
                 </Link>
               </div>
             ) : (
-              <>
-                <p className="rounded-xl border border-cyan-300/25 bg-cyan-300/[0.06] p-4 text-xs leading-relaxed text-cyan-100">
-                  Choose a secure provider. Normal payment uses Safepay; crypto payment uses Binance Pay.
-                </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => void handlePaymentSubmit('normal')}
-                    disabled={isProcessing}
-                    className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
-                  >
-                    <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
-                    <span>
-                      <span className="block text-sm font-black text-white">Normal payment</span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handlePaymentSubmit('crypto')}
-                    disabled={isProcessing}
-                    className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
-                  >
-                    <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
-                    <span>
-                      <span className="block text-sm font-black text-white">Pay with crypto</span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
-                    </span>
-                  </button>
-                </div>
-              </>
+              <PaymentProviderOptions
+                onSelect={(paymentMethod) => void handlePaymentSubmit(paymentMethod)}
+                fiatPrice={selectedPlan.pricePKR}
+                cryptoPrice={selectedPlan.priceUSD}
+                isProcessing={isProcessing}
+                error={checkoutError}
+              />
             )}
           </div>
         </div>

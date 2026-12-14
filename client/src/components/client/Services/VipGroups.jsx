@@ -11,7 +11,6 @@ import {
   Lock,
   ArrowRight,
   RefreshCw,
-  BellRing,
   Upload
 } from 'lucide-react';
 
@@ -19,6 +18,7 @@ import {
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
+import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
 const VipGroups = () => {
   const data = dummyData.vipGroupsPage;
@@ -49,8 +49,7 @@ const VipGroups = () => {
     cvv: ''
   });
 
-  // Toaster Message State
-  const [toastMessage, setToastMessage] = useState(null);
+  const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -94,18 +93,13 @@ const VipGroups = () => {
     || markets[0];
 
   const handlePurchaseClick = (pkg) => {
+    setCheckoutError('');
     setSelectedPackage(pkg);
     setIsModalOpen(true);
   };
 
-  const triggerToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 5000);
-  };
-
   const handlePaymentSubmit = async (paymentMethod) => {
+    setCheckoutError('');
     setIsProcessing(true);
     try {
       await startPaymentCheckout({
@@ -115,7 +109,7 @@ const VipGroups = () => {
         paymentMethod
       });
     } catch (error) {
-      triggerToast(error.message || 'Payment checkout could not be started.');
+      setCheckoutError(error.message || 'Payment checkout could not be started.');
     } finally {
       setIsProcessing(false);
     }
@@ -123,23 +117,6 @@ const VipGroups = () => {
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black relative">
-
-      {/* ---------------- TOASTER MESSAGE NOTIFICATION ---------------- */}
-      {toastMessage && (
-        <div className="fixed top-24 right-4 sm:right-8 z-50 max-w-md p-4 rounded-2xl bg-[#081f08] border-2 border-[#a3e635] text-white shadow-[0_0_30px_rgba(163,230,53,0.6)] flex items-start gap-3 animate-in fade-in slide-in-from-top-5 duration-300">
-          <BellRing className="w-6 h-6 text-[#a3e635] shrink-0 mt-0.5 animate-bounce" />
-          <div className="space-y-0.5 text-xs">
-            <span className="font-extrabold text-[#a3e635] block text-sm">Investrade VIP Notification</span>
-            <p className="text-gray-200 leading-relaxed font-medium">{toastMessage}</p>
-          </div>
-          <button
-            onClick={() => setToastMessage(null)}
-            className="p-1 text-gray-400 hover:text-white ml-auto"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
 
       <main className="pt-28 pb-20 px-4 sm:px-6 lg:px-8 relative select-none">
         {/* Background Ambient Glows */}
@@ -309,42 +286,23 @@ const VipGroups = () => {
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer"
+                disabled={isProcessing}
+                aria-label="Close checkout"
+                className="p-2 rounded-xl bg-[#081806] text-gray-400 hover:text-white border border-[#a3e635]/30 cursor-pointer disabled:cursor-wait disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] px-4 py-3 text-xs leading-relaxed text-cyan-100">
-              Choose a secure provider. Normal payments are handled by Safepay; crypto payments are handled by Binance Pay.
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => void handlePaymentSubmit('normal')}
-                className="flex min-h-24 items-center gap-3 rounded-2xl border border-[#a3e635]/30 bg-[#081806] p-4 text-left transition hover:border-[#a3e635] disabled:opacity-60"
-              >
-                <CreditCard className="h-6 w-6 shrink-0 text-[#a3e635]" />
-                <span>
-                  <span className="block text-sm font-black text-white">Normal payment</span>
-                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">Card / bank payment through Safepay</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => void handlePaymentSubmit('crypto')}
-                className="flex min-h-24 items-center gap-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/[0.06] p-4 text-left transition hover:border-cyan-300 disabled:opacity-60"
-              >
-                <Coins className="h-6 w-6 shrink-0 text-cyan-300" />
-                <span>
-                  <span className="block text-sm font-black text-white">Pay with crypto</span>
-                  <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">USDT payment through Binance Pay</span>
-                </span>
-              </button>
-            </div>
+            <PaymentProviderOptions
+              onSelect={(paymentMethod) => void handlePaymentSubmit(paymentMethod)}
+              fiatPrice={selectedPackage.pricePKR}
+              cryptoPrice={selectedPackage.priceUSD}
+              isProcessing={isProcessing}
+              error={checkoutError}
+            />
 
             <div className="hidden">
             {/* Payment Method Switcher */}

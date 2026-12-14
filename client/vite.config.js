@@ -9,6 +9,13 @@ export default defineConfig({
     tailwindcss()
   ],
   server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    hmr: {
+      host: '127.0.0.1',
+      protocol: 'ws'
+    },
     headers: {
       'Cross-Origin-Opener-Policy': 'unsafe-none'
     },
