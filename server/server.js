@@ -28,6 +28,8 @@ import { seedReviewsIfEmpty } from "./controller/reviewController.js";
 
 
 const app = express()
+let initializationPromise;
+
 const clientOrigins = new Set(
     [
         ...(process.env.CLIENT_URL || "http://localhost:5173")
@@ -67,22 +69,40 @@ app.use('/api/reviews', reviewRoutes);
 
 app.get('/', (req, res) => res.send("API is working"))
 
-
-
 const PORT = process.env.PORT || 5000;
 
-const startServer = async () => {
-    try {
-        await connectDB();
-        await seedVipGroupsIfEmpty();
-        await seedMulticardsIfEmpty();
-        await seedReviewsIfEmpty();
-        startSignalMonitor();
-        app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-    } catch (error) {
-        console.error("Failed to start server:", error.message);
-        process.exit(1);
+const initializeApp = () => {
+    if (!initializationPromise) {
+        initializationPromise = (async () => {
+            await connectDB();
+            await seedVipGroupsIfEmpty();
+            await seedMulticardsIfEmpty();
+            await seedReviewsIfEmpty();
+            if (!process.env.VERCEL) startSignalMonitor();
+        })().catch((error) => {
+            initializationPromise = undefined;
+            throw error;
+        });
     }
+
+    return initializationPromise;
 };
 
-startServer();
+const handler = async (req, res) => {
+    await initializeApp();
+    return app(req, res);
+};
+
+export default handler;
+
+if (!process.env.VERCEL) {
+    const startServer = async () => {
+        await initializeApp();
+        app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    };
+
+    startServer().catch((error) => {
+        console.error("Failed to start server:", error.message);
+        process.exit(1);
+    });
+}
