@@ -377,7 +377,7 @@ const ProductDetail = () => {
             {isSuccess ? (
               <div className="py-6 text-center space-y-3">
                 <CheckCircle2 className="w-12 h-12 text-[#a3e635] mx-auto" />
-                <h4 className="text-xl font-black text-white">Demo subscription activated</h4>
+                <h4 className="text-xl font-black text-white">Subscription activated</h4>
                 <p className="text-xs leading-relaxed text-gray-300">
                   Your product subscription is active. No real payment was processed or charged.
                 </p>

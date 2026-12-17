@@ -338,7 +338,7 @@ const VipGroups = () => {
             {paymentMethod === 'card' && (
               <form onSubmit={handlePaymentSubmit} className="space-y-4">
                 <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2 text-xs leading-relaxed text-amber-100">
-                  Demo card checkout: no card is charged. Our team confirms payment before activating your subscription. Card details are not saved.
+                  Card checkout is unavailable. No card is charged; our team confirms payment before activating your subscription. Card details are not saved.
                 </p>
                 
                 {/* Auto Recurring Toggle */}
@@ -347,7 +347,7 @@ const VipGroups = () => {
                     <RefreshCw className="w-5 h-5 text-[#a3e635] animate-spin" style={{ animationDuration: '8s' }} />
                     <div>
                       <div className="text-xs font-extrabold text-white">Auto-Debit Monthly Subscription</div>
-                      <div className="text-[10px] text-gray-400">Demo preference only; no automatic charge is triggered</div>
+                      <div className="text-[10px] text-gray-400">Preference only; no automatic charge is triggered</div>
                     </div>
                   </div>
                   <button

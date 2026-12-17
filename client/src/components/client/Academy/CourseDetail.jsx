@@ -302,7 +302,7 @@ const CourseDetail = () => {
                   onClick={openPaymentModal}
                   className="w-full px-8 py-3.5 rounded-xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] text-black font-extrabold text-xs shadow-[0_0_20px_rgba(163,230,53,0.5)] hover:scale-105 transition-all cursor-pointer"
                 >
-                  ENROLL IN DEMO MODE
+                  ENROLL
                 </button>
               ) : (
                 <Link
@@ -312,7 +312,7 @@ const CourseDetail = () => {
                   SIGN IN TO ENROLL
                 </Link>
               )}
-              <p className="text-[10px] text-gray-500">Demo enrollment only. No real payment is processed.</p>
+              <p className="text-[10px] text-gray-500">Enrollment preview only. No real payment is processed.</p>
             </div>
           </div>
 

@@ -4,6 +4,7 @@ import ContactMessage from "../model/systemAnalytics/contactMessageModal.js";
 import Course from "../model/Course.js";
 import CourseEnrollment from "../model/CourseEnrollment.js";
 import { ProductPurchase, VipSubscription } from "../model/Product.js";
+import Review from "../model/Review.js";
 
 const getProfileDisplayName = (user) => (
     user.name?.trim()
@@ -27,6 +28,14 @@ const getLegacyAuthorFilter = (userId, previousUser, root) => {
         ]
     };
 };
+
+const getReviewRoleLabel = (role) => ({
+    admin: "Investrade Admin",
+    client: "Investrade Client",
+    team_member: "Investrade Team Member",
+    user: "Investrade Client",
+    vip_client: "Investrade VIP Client"
+}[role] || "Investrade Client");
 
 export const syncUserProfileReferences = async (user, previousUser = null) => {
     const userId = String(user._id);
@@ -108,6 +117,17 @@ export const syncUserProfileReferences = async (user, previousUser = null) => {
         ProductPurchase.updateMany(
             { userId },
             { $set: { customerName: displayName } }
+        ),
+        Review.updateMany(
+            { userId },
+            {
+                $set: {
+                    name: displayName,
+                    image,
+                    location: user.country || "",
+                    role: getReviewRoleLabel(user.role)
+                }
+            }
         )
     ];
 

@@ -215,7 +215,15 @@ const Login = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="login-password" className="block text-xs font-semibold text-gray-200">Password</label>
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="login-password" className="block text-xs font-semibold text-gray-200">Password</label>
+                <Link
+                  to="/forgot-password"
+                  className="text-[11px] font-semibold text-[#bef264] transition hover:text-white focus:outline-none focus-visible:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="login-password"

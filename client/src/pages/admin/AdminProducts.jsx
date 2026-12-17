@@ -658,10 +658,10 @@ const AdminProducts = () => {
           <div className="min-w-0 space-y-5 rounded-2xl border border-amber-400/30 bg-[#080702]/90 p-4 shadow-2xl backdrop-blur-xl animate-in fade-in duration-300 sm:space-y-6 sm:rounded-3xl sm:p-6 lg:p-8">
             <h3 className="flex items-start gap-2 border-b border-amber-400/20 pb-4 text-base font-black text-white sm:text-lg">
               <ShoppingCart className="w-5 h-5 text-amber-400" />
-              Client Product Demo Subscriptions ({filteredPurchases.length})
+              Client Product Subscriptions ({filteredPurchases.length})
             </h3>
             <p className="text-xs leading-relaxed text-gray-400">
-              Demo orders are activated immediately and do not represent real payments. Subscription records and any admin status changes are saved in the database.
+              These orders are activated immediately and do not represent real payments. Subscription records and any admin status changes are saved in the database.
             </p>
             {purchasesError && (
               <div role="alert" className="flex flex-col gap-3 rounded-xl border border-rose-300/20 bg-rose-300/[0.05] p-4 text-xs text-rose-100 sm:flex-row sm:items-center sm:justify-between">
@@ -682,7 +682,7 @@ const AdminProducts = () => {
             )}
             {!purchasesLoading && !purchasesError && filteredPurchases.length === 0 && (
               <p className="rounded-xl border border-white/[0.07] p-6 text-center text-sm text-gray-400">
-                {purchasesList.length ? 'No purchases match your search.' : 'No product demo subscriptions have been created yet.'}
+                {purchasesList.length ? 'No purchases match your search.' : 'No product subscriptions have been created yet.'}
               </p>
             )}
 
@@ -714,7 +714,7 @@ const AdminProducts = () => {
                       <dd className="break-words font-semibold text-amber-200">{pur.productTitle}</dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="text-[10px] text-gray-500">Demo amount (not charged)</dt>
+                      <dt className="text-[10px] text-gray-500">Amount (not charged)</dt>
                       <dd className="break-words font-mono font-semibold text-gray-200">{pur.pricePaid}</dd>
                     </div>
                     <div className="min-w-0">
@@ -730,13 +730,13 @@ const AdminProducts = () => {
                     </div>
                     <div className="col-span-2 min-w-0">
                       <dt className="text-[10px] text-gray-500">Payment method</dt>
-                      <dd className="break-words text-gray-300">{pur.paymentMethodLabel || pur.paymentMethod} · Demo</dd>
+                      <dd className="break-words text-gray-300">{pur.paymentMethodLabel || pur.paymentMethod} · Not charged</dd>
                       {pur.receiptAvailable && (
                         <a
                           href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}
                           className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
                         >
-                          <Download className="h-3 w-3" /> Demo receipt PDF
+                          <Download className="h-3 w-3" /> Receipt PDF
                           {pur.receiptSentAt ? ' · emailed to client' : ' · client email pending'}
                         </a>
                       )}
@@ -760,7 +760,7 @@ const AdminProducts = () => {
                           rel="noopener noreferrer"
                           className="mt-1 inline-flex text-[10px] font-bold text-cyan-200 underline decoration-cyan-200/40 underline-offset-2 hover:text-cyan-100"
                         >
-                          View demo proof
+                          View payment proof
                         </a>
                       )}
                     </div>
@@ -799,7 +799,7 @@ const AdminProducts = () => {
                   <tr className="border-b border-amber-400/20 text-[11px] font-black uppercase text-gray-400">
                     <th className="py-3 px-4">Client Name & Email</th>
                     <th className="py-3 px-4">Purchased Product</th>
-                    <th className="py-3 px-4">Demo Amount</th>
+                    <th className="py-3 px-4">Amount (not charged)</th>
                     <th className="py-3 px-4">Method / Channel</th>
                     <th className="py-3 px-4">Purchase Date</th>
                     <th className="py-3 px-4">Subscription Timer</th>
@@ -823,7 +823,7 @@ const AdminProducts = () => {
                       <td className="py-4 px-4 font-mono font-bold text-white">{pur.pricePaid}</td>
 
                       <td className="py-4 px-4 text-gray-300">
-                        <span>{pur.paymentMethodLabel || pur.paymentMethod} · Demo</span>
+                        <span>{pur.paymentMethodLabel || pur.paymentMethod} · Not charged</span>
                         {pur.receiptAvailable && (
                           <a
                             href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}

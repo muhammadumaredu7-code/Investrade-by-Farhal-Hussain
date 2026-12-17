@@ -235,7 +235,8 @@ const loadSiteContent = () => {
     blogs: dummyData.blogs,
     communityPage: dummyData.communityPage,
     accountManagementPage: dummyData.accountManagementPage,
-    accountOpeningPage: dummyData.accountOpeningPage
+    accountOpeningPage: dummyData.accountOpeningPage,
+    multicardsPage: dummyData.multicardsPage
   };
 
   try {
@@ -355,6 +356,8 @@ export const AppContextProvider = ({ children }) => {
   const [blogsLoading, setBlogsLoading] = useState(true);
   const [blogsError, setBlogsError] = useState('');
   const [accountOpeningContentLoading, setAccountOpeningContentLoading] = useState(true);
+  const [multicardsContentLoading, setMulticardsContentLoading] = useState(true);
+  const [multicardsContentError, setMulticardsContentError] = useState('');
   const [accountManagementPdf, setAccountManagementPdf] = useState(null);
   const [accountManagementPdfLoaded, setAccountManagementPdfLoaded] = useState(false);
   const [accountManagementPdfError, setAccountManagementPdfError] = useState('');
@@ -646,6 +649,37 @@ export const AppContextProvider = ({ children }) => {
     };
 
     void loadAccountOpeningContent();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadMulticardsContent = async () => {
+      setMulticardsContentLoading(true);
+      setMulticardsContentError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.multicardsPage) {
+          throw new Error(result.message || 'Multicards content could not be loaded.');
+        }
+        const multicardsPage = mergeSiteContent(dummyData.multicardsPage, result.multicardsPage);
+        if (active) {
+          setSiteContent((current) => ({ ...current, multicardsPage }));
+        }
+      } catch (error) {
+        if (active) setMulticardsContentError(error.message || 'Multicards content could not be loaded.');
+        console.error('Unable to load Multicards content from the database.', error);
+      } finally {
+        if (active) setMulticardsContentLoading(false);
+      }
+    };
+
+    void loadMulticardsContent();
     return () => {
       active = false;
     };
@@ -1105,6 +1139,42 @@ export const AppContextProvider = ({ children }) => {
     return mergedPage;
   };
 
+  const saveMulticardsPage = async (multicardsPage) => {
+    const sendRequest = async (method) => {
+      const response = await fetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
+        method,
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ multicardsPage })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.multicardsPage) {
+        throw Object.assign(new Error(result.message || 'Multicards content could not be saved.'), {
+          status: response.status
+        });
+      }
+      return result.multicardsPage;
+    };
+
+    let savedPage;
+    try {
+      savedPage = await sendRequest('PUT');
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      try {
+        savedPage = await sendRequest('POST');
+      } catch (createError) {
+        if (createError.status !== 409) throw createError;
+        savedPage = await sendRequest('PUT');
+      }
+    }
+
+    const mergedPage = mergeSiteContent(dummyData.multicardsPage, savedPage);
+    setMulticardsContentError('');
+    setSiteContent((current) => ({ ...current, multicardsPage: mergedPage }));
+    return mergedPage;
+  };
+
   const saveCommunityPage = async (communityPage) => {
     const pageFields = {
       badge: communityPage.badge,
@@ -1169,7 +1239,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveMulticardsPage, multicardsContentLoading, multicardsContentError, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
       {children}
     </AppContext.Provider>
   );

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { useAppContext } from '../../../context/AppContext.jsx';
 
 /**
  * Custom Inline SVG Icons for crisp, dependency-free rendering
@@ -82,6 +83,29 @@ const Icons = {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <line x1="22" y1="2" x2="11" y2="13" />
       <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </svg>
+  ),
+  Partnership: ({ className }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M16 3h5v5" />
+      <path d="M21 3l-7 7" />
+      <path d="m8 21-5-5 6-6 5 5" />
+      <path d="m14 15 5-5" />
+      <circle cx="6" cy="6" r="3" />
+    </svg>
+  ),
+  Trending: ({ className }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M3 17l6-6 4 4 8-8" />
+      <path d="M14 7h7v7" />
+    </svg>
+  ),
+  Users: ({ className }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   ),
 };
@@ -514,9 +538,9 @@ const GlassyServiceCard = ({ service, index, isVisible }) => {
 /**
  * Interactive Kinetic Hero Heading with Character/Word Reveal & Hover Laser Effects
  */
-const AnimatedHeroHeading = ({ isVisible }) => {
-  const line1Words = ['Dominate', 'The', 'Markets', 'With'];
-  const line2Words = ['Bull-Grade', 'Precision'];
+const AnimatedHeroHeading = ({ isVisible, hero }) => {
+  const line1Words = (hero?.headingStatic || 'Dominate The Markets With').trim().split(/\s+/);
+  const line2Words = (hero?.headingHighlight || 'Bull-Grade Precision').trim().split(/\s+/);
 
   return (
     <div className="group/heading relative inline-block cursor-default select-none mb-5 px-2 py-1">
@@ -584,29 +608,10 @@ const AnimatedHeroHeading = ({ isVisible }) => {
 /**
  * Dedicated Bottom Section: "How to Get Free Signals" Interactive 3-Step Roadmap
  */
-const HowToGetFreeSignals = ({ isVisible }) => {
+const HowToGetFreeSignals = ({ isVisible, freeSignals }) => {
   const [activeStep, setActiveStep] = useState(0);
 
-  const steps = [
-    {
-      step: '01',
-      title: 'Open Verified Partner Account',
-      desc: 'Create your free Investrade ECN trading account using our official partner link in under 45 seconds.',
-      badge: 'Free Registration',
-    },
-    {
-      step: '02',
-      title: 'Deposit & Submit Trader UID',
-      desc: 'Fund your own personal trading wallet ($50+ min) and share your Account UID with our verification desk.',
-      badge: '100% Your Funds',
-    },
-    {
-      step: '03',
-      title: 'Unlock Lifetime Free VIP Signals',
-      desc: 'Get instant lifetime access to daily XAU/USD, Forex & Indices sniper signals with zero monthly subscription.',
-      badge: 'Instant Access',
-    },
-  ];
+  const steps = freeSignals?.steps?.length ? freeSignals.steps : [];
 
   return (
     <div
@@ -623,16 +628,16 @@ const HowToGetFreeSignals = ({ isVisible }) => {
           <div>
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#47FF00]/12 border border-[#47FF00]/35 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#65FF2E] mb-3">
               <Icons.Gift className="w-3.5 h-3.5 text-[#47FF00]" />
-              <span>Zero Monthly Fee • Lifetime Access</span>
+              <span>{freeSignals?.badge || 'Zero Monthly Fee • Lifetime Access'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white">
-              How to Get{' '}
+              {freeSignals?.title || 'How to Get'}{' '}
               <span className="bg-gradient-to-r from-[#65FF2E] via-[#47FF00] to-emerald-400 bg-clip-text text-transparent">
-                Free Signals
+                {freeSignals?.titleHighlight || 'Free Signals'}
               </span>
             </h2>
             <p className="text-xs sm:text-sm text-emerald-100/70 mt-1.5 max-w-2xl">
-              Follow these 3 simple steps to join the Investrade Free & VIP Signal Channel without paying any subscription fee.
+              {freeSignals?.description || 'Follow these 3 simple steps to join the Investrade Free & VIP Signal Channel without paying any subscription fee.'}
             </p>
           </div>
 
@@ -642,7 +647,7 @@ const HowToGetFreeSignals = ({ isVisible }) => {
               className="group relative px-5 py-3 rounded-xl font-extrabold text-xs sm:text-sm text-[#030804] bg-gradient-to-r from-[#47FF00] via-[#36E600] to-[#16A34A] shadow-[0_0_25px_rgba(71,255,0,0.35)] hover:shadow-[0_0_35px_rgba(71,255,0,0.65)] transition-all flex items-center gap-2 overflow-hidden active:scale-95"
             >
               <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
-              <span className="relative z-10">Step 1: Open Account</span>
+              <span className="relative z-10">{freeSignals?.accountButtonLabel || 'Step 1: Open Account'}</span>
               <Icons.ArrowRight className="relative z-10 w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
 
@@ -651,7 +656,7 @@ const HowToGetFreeSignals = ({ isVisible }) => {
               className="px-4 py-3 rounded-xl font-bold text-xs sm:text-sm text-[#65FF2E] bg-[#47FF00]/10 hover:bg-[#47FF00]/20 border border-[#47FF00]/35 transition-all flex items-center gap-2 active:scale-95"
             >
               <Icons.Send className="w-3.5 h-3.5" />
-              <span>Contact Now</span>
+              <span>{freeSignals?.contactButtonLabel || 'Contact Now'}</span>
             </Link>
           </div>
         </div>
@@ -696,13 +701,100 @@ const HowToGetFreeSignals = ({ isVisible }) => {
   );
 };
 
+const IBDealershipSection = ({ isVisible, partnerSection }) => {
+  const benefits = partnerSection?.benefits?.length
+    ? partnerSection.benefits
+    : [
+        { id: 'competitive-revenue', title: 'Competitive Revenue', desc: 'Earn attractive commissions from client trading activity.' },
+        { id: 'dedicated-support', title: 'Dedicated Support', desc: 'Get guidance, onboarding and a professional partnership team.' },
+        { id: 'grow-together', title: 'Grow Together', desc: 'Build a long-term partnership with clear and scalable opportunities.' },
+      ];
+  const benefitIcons = [Icons.Trending, Icons.Users, Icons.Partnership];
+  const phone = (partnerSection?.whatsappNumber || '+923001234567').replace(/\D/g, '');
+  const whatsappMessage = partnerSection?.whatsappMessage
+    || 'Hi! Investrade, I want to join IB & Dealership Programm. Give me complete Guidane about this topic';
+  const whatsappHref = `https://wa.me/${phone}?text=${encodeURIComponent(whatsappMessage)}`;
+
+  return (
+    <div
+      className={`relative z-10 mt-14 overflow-hidden rounded-[30px] border border-[#47FF00]/35 bg-[#071009]/95 p-6 sm:p-8 lg:p-10 shadow-[0_24px_70px_-24px_rgba(71,255,0,0.28)] transition-all duration-1000 delay-500 ${
+        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'
+      }`}
+    >
+      <div
+        className="pointer-events-none absolute -right-24 -top-32 h-72 w-72 rounded-full bg-[#47FF00]/15 blur-[90px]"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-32 -left-20 h-64 w-64 rounded-full bg-emerald-500/10 blur-[80px]"
+        aria-hidden="true"
+      />
+
+      <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1fr_auto]">
+        <div>
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#47FF00]/30 bg-[#47FF00]/10 px-3.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#65FF2E]">
+            <Icons.Partnership className="h-3.5 w-3.5" />
+            {partnerSection?.badge || 'Partnership Program'}
+          </div>
+          <h2 className="max-w-3xl text-2xl font-extrabold tracking-tight text-white sm:text-3xl lg:text-4xl">
+            {partnerSection?.title || 'Want to join the'}{' '}
+            <span className="bg-gradient-to-r from-[#65FF2E] via-[#47FF00] to-emerald-400 bg-clip-text text-transparent">
+              {partnerSection?.titleHighlight || 'Investrade IB & Dealership Program?'}
+            </span>
+          </h2>
+          <p className="mt-3 max-w-2xl text-xs leading-relaxed text-emerald-100/70 sm:text-sm">
+            {partnerSection?.description || 'Partner with Investrade to introduce clients, build your network and grow a professional trading business with transparent support.'}
+          </p>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            {benefits.map(({ id, title, desc }, index) => {
+              const BenefitIcon = benefitIcons[index % benefitIcons.length];
+              return (
+              <div
+                key={id || title}
+                className="rounded-2xl border border-emerald-500/15 bg-[#09130B]/90 p-4 transition-all duration-300 hover:-translate-y-1 hover:border-[#47FF00]/40"
+              >
+                <BenefitIcon className="mb-3 h-5 w-5 text-[#47FF00]" />
+                <h3 className="text-sm font-bold text-white">{title}</h3>
+                <p className="mt-1 text-[11px] leading-relaxed text-emerald-100/60">{desc}</p>
+              </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <a
+          href={whatsappHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group relative inline-flex min-w-48 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-[#47FF00] via-[#36E600] to-[#16A34A] px-6 py-4 text-sm font-extrabold text-[#030804] shadow-[0_0_28px_rgba(71,255,0,0.38)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_0_38px_rgba(71,255,0,0.65)] active:scale-95"
+        >
+          <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/50 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
+          <span className="relative z-10">{partnerSection?.buttonLabel || 'Apply as a Partner'}</span>
+          <Icons.ArrowRight className="relative z-10 h-4 w-4 transition-transform group-hover:translate-x-1" />
+        </a>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Main Exported Investrade Ecosystem Section Component (Header Removed)
  */
 export default function Multicards() {
   const sectionRef = useRef(null);
+  const { siteContent } = useAppContext();
   const [isVisible, setIsVisible] = useState(false);
   const [replayKey, setReplayKey] = useState(0);
+  const multicardsPage = siteContent.multicardsPage || {};
+  const hero = multicardsPage.hero || {};
+  const services = (multicardsPage.services?.length
+    ? multicardsPage.services
+    : SERVICES_DATA
+  ).map((savedService) => {
+    const staticService = SERVICES_DATA.find((service) => service.id === savedService.id);
+    return staticService ? { ...staticService, ...savedService } : savedService;
+  });
 
   // IntersectionObserver for smooth scroll-triggered 3D entrance
   useEffect(() => {
@@ -791,7 +883,7 @@ export default function Multicards() {
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#47FF00]/10 border border-[#47FF00]/30 backdrop-blur-xl shadow-[0_0_30px_rgba(71,255,0,0.18)]">
               <Icons.Bolt className="w-3.5 h-3.5 text-[#47FF00]" />
               <span className="text-[11px] sm:text-xs font-extrabold tracking-[0.22em] uppercase text-[#65FF2E]">
-                Investrade Institutional Suite
+                {hero.badge || 'Investrade Institutional Suite'}
               </span>
             </div>
 
@@ -806,7 +898,7 @@ export default function Multicards() {
           </div>
 
           {/* Kinetic Animated & Interactive Hover Heading */}
-          <AnimatedHeroHeading key={`heading-${replayKey}`} isVisible={isVisible} />
+          <AnimatedHeroHeading key={`heading-${replayKey}`} isVisible={isVisible} hero={hero} />
 
           {/* Subtitle */}
           <p
@@ -814,7 +906,7 @@ export default function Multicards() {
               isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
             }`}
           >
-            Instant ECN account activation, high-accuracy VIP sniper signals, autonomous HFT AI bots, and audited PAMM wealth management—built for serious traders.
+            {hero.subtitle || 'Instant ECN account activation, high-accuracy VIP sniper signals, autonomous HFT AI bots, and audited PAMM wealth management—built for serious traders.'}
           </p>
         </div>
 
@@ -823,7 +915,7 @@ export default function Multicards() {
           key={replayKey}
           className="relative z-10 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 lg:gap-7"
         >
-          {SERVICES_DATA.map((service, index) => (
+          {services.map((service, index) => (
             <GlassyServiceCard
               key={service.id}
               service={service}
@@ -836,6 +928,13 @@ export default function Multicards() {
         {/* Bottom Dedicated "How to Get Free Signals" Section */}
         <HowToGetFreeSignals
           isVisible={isVisible}
+          freeSignals={multicardsPage.freeSignals}
+        />
+
+        {/* Bottom IB & Dealership Partnership Section */}
+        <IBDealershipSection
+          isVisible={isVisible}
+          partnerSection={multicardsPage.partnerSection}
         />
       </section>
     </div>

@@ -21,8 +21,8 @@ const Home = () => {
         <Hero />
         <Ticker />
         <MainAbout />
-        <DreamSection />
         <Multicards />
+        <DreamSection />
         <Reviews />
         <MainBlog />
         {user?.role === 'admin' && <Team />}

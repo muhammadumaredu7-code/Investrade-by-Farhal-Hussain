@@ -37,6 +37,99 @@
     "logoAlt": "Investrade Logo",
     "fallbackBrandName": "Investrade"
   },
+  "multicardsPage": {
+    "hero": {
+      "badge": "Investrade Institutional Suite",
+      "headingStatic": "Dominate The Markets With",
+      "headingHighlight": "Bull-Grade Precision",
+      "subtitle": "Instant ECN account activation, high-accuracy VIP sniper signals, autonomous HFT AI bots, and audited PAMM wealth management—built for serious traders."
+    },
+    "services": [
+      {
+        "id": "account-opening",
+        "href": "/account-opening",
+        "title": "Account Opening",
+        "badge": "0.0 Pips • Instant KYC",
+        "subtitle": "Zero-Friction Onboarding",
+        "description": "Open an institutional Investrade ECN vault in under 45 seconds with biometric KYC verification and direct Tier-1 liquidity bridges.",
+        "highlights": [
+          "0.0 Pip Raw Bullion & FX Spreads",
+          "Instant USDT, Wire & Card Funding",
+          "Segregated Multi-Sig Vault Custody"
+        ],
+        "cta": "Open Account"
+      },
+      {
+        "id": "vip-signals",
+        "href": "/vip-groups",
+        "title": "VIP Signals",
+        "badge": "95.4% Win Rate",
+        "subtitle": "Institutional Order-Flow",
+        "description": "Precision sniper entries, multi-tier take-profit targets, and dynamic stop-loss alerts engineered by Investrade senior market quants.",
+        "highlights": [
+          "Instant Telegram & App Push Alerts",
+          "Exact Entry, SL & 3 TP Liquidity Zones",
+          "Gold (XAUUSD), Indices & Major FX"
+        ],
+        "cta": "View VIP Groups"
+      },
+      {
+        "id": "ai-trading-bot",
+        "href": "/products",
+        "title": "AI Trading Bot",
+        "badge": "1.4ms Neural Exec",
+        "subtitle": "Autonomous HFT Engine",
+        "description": "Deploy Investrade’s self-adapting neural algorithm that scans dark-pool liquidity 24/7 with built-in AI drawdown protection.",
+        "highlights": [
+          "Sub-Millisecond Cloud Execution",
+          "Dynamic Volatility Drawdown Shield",
+          "24/7 AI Market Liquidity Scan"
+        ],
+        "cta": "View AI Bots"
+      },
+      {
+        "id": "account-management",
+        "href": "/account-management",
+        "title": "Account Management",
+        "badge": "22.8% Avg Monthly ROI",
+        "subtitle": "Audited Wealth Growth",
+        "description": "Access regulated-style PAMM risk orchestration, led by Investrade portfolio strategists with quarterly audited performance reports.",
+        "highlights": [
+          "Restricted & Non-Withdrawal Account Access",
+          "Institutional Risk Allocation",
+          "Guaranteed Strategy Transparency"
+        ],
+        "cta": "Managed Account"
+      }
+    ],
+    "freeSignals": {
+      "badge": "Zero Monthly Fee • Lifetime Access",
+      "title": "How to Get",
+      "titleHighlight": "Free Signals",
+      "description": "Follow these 3 simple steps to join the Investrade Free & VIP Signal Channel without paying any subscription fee.",
+      "accountButtonLabel": "Step 1: Open Account",
+      "contactButtonLabel": "Contact Now",
+      "steps": [
+        { "id": "signal-step-1", "step": "01", "title": "Open Verified Partner Account", "desc": "Create your free Investrade ECN trading account using our official partner link in under 45 seconds.", "badge": "Free Registration" },
+        { "id": "signal-step-2", "step": "02", "title": "Deposit & Submit Trader UID", "desc": "Fund your own personal trading wallet ($50+ min) and share your Account UID with our verification desk.", "badge": "100% Your Funds" },
+        { "id": "signal-step-3", "step": "03", "title": "Unlock Lifetime Free VIP Signals", "desc": "Get instant lifetime access to daily XAU/USD, Forex & Indices sniper signals with zero monthly subscription.", "badge": "Instant Access" }
+      ]
+    },
+    "partnerSection": {
+      "badge": "Partnership Program",
+      "title": "Want to join the",
+      "titleHighlight": "Investrade IB & Dealership Program?",
+      "description": "Partner with Investrade to introduce clients, build your network and grow a professional trading business with transparent support.",
+      "buttonLabel": "Apply as a Partner",
+      "whatsappNumber": "+923001234567",
+      "whatsappMessage": "Hi! Investrade, I want to join IB & Dealership Programm. Give me complete Guidane about this topic",
+      "benefits": [
+        { "id": "partner-benefit-1", "title": "Competitive Revenue", "desc": "Earn attractive commissions from client trading activity." },
+        { "id": "partner-benefit-2", "title": "Dedicated Support", "desc": "Get guidance, onboarding and a professional partnership team." },
+        { "id": "partner-benefit-3", "title": "Grow Together", "desc": "Build a long-term partnership with clear and scalable opportunities." }
+      ]
+    }
+  },
 
 
    
@@ -2237,17 +2330,17 @@
       "market": "Pakistan Stock Exchange (PSX)",
       "marketId": "psx",
       "accountType": "PSX Normal / Standard",
-      "fullName": "Sample Client - Ayesha Demo",
-      "email": "ayesha.demo@example.com",
+      "fullName": "Sample Client - Ayesha",
+      "email": "ayesha.sample@example.com",
       "phone": "0300-000-0101",
       "occupation": "Employee / Salaried",
       "source": "PSX registration form",
       "details": {
         "applicant": {
-          "Full name": "Ayesha Demo (sample)",
+          "Full name": "Ayesha (sample)",
           "CNIC": "00000-0000000-1 (dummy)",
           "Mobile": "0300-000-0101 (dummy)",
-          "Email": "ayesha.demo@example.com",
+          "Email": "ayesha.sample@example.com",
           "Occupation": "Employee / Salaried",
           "Bank IBAN": "PK00 DUMMY 0000 0000 0000 0001"
         },
@@ -2279,17 +2372,17 @@
       "market": "Pakistan Stock Exchange (PSX)",
       "marketId": "psx",
       "accountType": "PSX Saahulat",
-      "fullName": "Sample Client - Hamza Demo",
-      "email": "hamza.demo@example.com",
+      "fullName": "Sample Client - Hamza",
+      "email": "hamza.sample@example.com",
       "phone": "0300-000-0201",
       "occupation": "Student / Household",
       "source": "PSX registration form",
       "details": {
         "applicant": {
-          "Full name": "Hamza Demo (sample)",
+          "Full name": "Hamza (sample)",
           "CNIC": "00000-0000000-3 (dummy)",
           "Mobile": "0300-000-0201 (dummy)",
-          "Email": "hamza.demo@example.com",
+          "Email": "hamza.sample@example.com",
           "Occupation": "Student / Household",
           "Bank IBAN": "PK00 DUMMY 0000 0000 0000 0003"
         },
@@ -2320,15 +2413,15 @@
       "market": "FOREX MARKETS",
       "marketId": "forex",
       "accountType": "Forex trading account",
-      "fullName": "Sample Client - Zain Demo",
-      "email": "zain.demo@example.com",
+      "fullName": "Sample Client - Zain",
+      "email": "zain.sample@example.com",
       "phone": "0300-000-0301",
       "source": "Account opening page",
       "message": "Sample request: please share the steps to finish broker registration.",
       "details": {
         "contact": {
-          "Full name": "Zain Demo (sample)",
-          "Email": "zain.demo@example.com",
+          "Full name": "Zain (sample)",
+          "Email": "zain.sample@example.com",
           "Phone": "0300-000-0301 (dummy)",
           "Request": "Please share the steps to finish broker registration."
         },
@@ -2343,15 +2436,15 @@
       "market": "PMEX (Pakistan Mercantile Exchange)",
       "marketId": "pmex",
       "accountType": "PMEX trading account",
-      "fullName": "Sample Client - Sana Demo",
-      "email": "sana.demo@example.com",
+      "fullName": "Sample Client - Sana",
+      "email": "sana.sample@example.com",
       "phone": "0300-000-0401",
       "source": "Account opening page",
       "message": "Sample request: interested in commodity account opening assistance.",
       "details": {
         "contact": {
-          "Full name": "Sana Demo (sample)",
-          "Email": "sana.demo@example.com",
+          "Full name": "Sana (sample)",
+          "Email": "sana.sample@example.com",
           "Phone": "0300-000-0401 (dummy)",
           "Request": "Interested in commodity account opening assistance."
         },

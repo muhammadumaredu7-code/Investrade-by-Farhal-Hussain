@@ -290,11 +290,11 @@ const DashboardWelcome = ({ user }) => {
           <div>
             <h2 className="text-sm font-extrabold text-white">Trading overview</h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-400">
-              Performance figures and charts below are demo data, not account-specific trading records.
+              Performance figures and charts below are sample data, not account-specific trading records.
             </p>
           </div>
           <span className="w-fit rounded-full border border-sky-300/20 bg-sky-400/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-200">
-            Demo data
+            Sample data
           </span>
         </div>
 

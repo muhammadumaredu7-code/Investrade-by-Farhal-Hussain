@@ -4,6 +4,7 @@ import logo from '../../assets/logo2.png';
 import { useAuth } from '../../context/authContext.js';
 import toast from 'react-hot-toast';
 import {
+  ArrowLeft,
   LayoutDashboard,
   Users,
   Crown,
@@ -102,6 +103,15 @@ const AdminSidebar = () => {
     } catch (error) {
       toast.error(error.message || 'Could not sign out. Please try again.');
     }
+  };
+
+  const handleBack = () => {
+    setMobileOpen(false);
+    if (window.history.state?.idx > 0) {
+      navigate(-1);
+      return;
+    }
+    navigate(location.pathname === '/admin/dashboard' ? '/home' : '/admin/dashboard');
   };
 
   const handleNotificationClick = async (notification) => {
@@ -337,6 +347,16 @@ const AdminSidebar = () => {
               </div>
             )}
           </Link>
+
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label="Go back"
+            className="group flex min-h-11 w-full items-center gap-3 rounded-xl border border-amber-300/15 bg-white/[0.025] px-3 py-2.5 text-xs font-semibold text-gray-300 transition hover:border-amber-300/30 hover:bg-amber-300/[0.06] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0 text-amber-300 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
+            <span>Back</span>
+          </button>
 
           {/* ---------------- 2. SIGNED-IN ADMIN PROFILE CARD ---------------- */}
           <div className="p-3.5 rounded-2xl bg-[#040e04] border border-amber-400/30 shadow-lg backdrop-blur-xl flex items-center gap-3 relative group">

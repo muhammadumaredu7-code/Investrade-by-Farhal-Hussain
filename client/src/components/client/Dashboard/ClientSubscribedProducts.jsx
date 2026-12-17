@@ -10,11 +10,14 @@ import {
   Cpu,
   Download,
   ExternalLink,
+  Loader2,
+  MessageCircle,
   Package,
   ShieldCheck,
   Sparkles,
   Wifi
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 import Sidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
@@ -26,6 +29,73 @@ const formatDate = (date) => {
   const parsedDate = new Date(date);
   if (Number.isNaN(parsedDate.getTime())) return 'Not available';
   return new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric' }).format(parsedDate);
+};
+
+const getWhatsAppNumber = (contactInfo = []) => {
+  const phone = contactInfo.find((item) => item.icon === 'Phone')?.value || '+923001234567';
+  const phoneDigits = phone.replace(/\D/g, '');
+  return /^[1-9]\d{7,14}$/.test(phoneDigits) ? phoneDigits : '923001234567';
+};
+
+const getActivationWhatsAppMessage = (subscription) => {
+  const paymentMethod = subscription.paymentMethod === 'qr' ? 'QR / bank transfer' : subscription.paymentMethod || 'Not specified';
+  const amount = [
+    subscription.pricePKR ? `PKR ${subscription.pricePKR}` : '',
+    subscription.priceUSD ? `USD ${subscription.priceUSD}` : ''
+  ].filter(Boolean).join(' / ') || 'Not specified';
+  const message = [
+    'Hello Investrade Support,',
+    '',
+    'I subscribed to this product and kindly request activation on my account:',
+    `Product: ${subscription.title || 'Not specified'}`,
+    `Subscription plan: ${subscription.planType || 'Standard'}`,
+    `Amount: ${amount}`,
+    `Payment method: ${paymentMethod}`,
+    `Payment status: ${subscription.isDemo ? 'No charge processed' : subscription.paymentStatus || 'Not specified'}`,
+    `Subscription date: ${formatDate(subscription.subscribedOn)}`,
+    `Subscription status: ${subscription.status || 'Not specified'}`,
+    `Purchase reference: ${subscription.id}`,
+    ...(subscription.paymentProofUrl ? [`Payment proof: ${subscription.paymentProofUrl}`] : []),
+    '',
+    'Please activate this product on my account.',
+    'I will attach my payment receipt image in this chat.'
+  ].join('\n');
+
+  return message;
+};
+
+const getActivationWhatsAppHref = (subscription, whatsappNumber) => {
+  const message = getActivationWhatsAppMessage(subscription);
+  return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+};
+
+const renderReceiptPdfAsImage = async (receiptBlob) => {
+  const [pdfjs, workerAsset] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = workerAsset.default;
+  const loadingTask = pdfjs.getDocument({ data: await receiptBlob.arrayBuffer() });
+  const pdf = await loadingTask.promise;
+
+  try {
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 2 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not prepare the receipt image.');
+    await page.render({ canvasContext: context, viewport }).promise;
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob((imageBlob) => {
+        if (imageBlob) resolve(imageBlob);
+        else reject(new Error('Could not convert the receipt to an image.'));
+      }, 'image/png');
+    });
+  } finally {
+    await loadingTask.destroy();
+  }
 };
 
 const SubscriptionTimer = ({ expiresAt }) => {
@@ -113,13 +183,15 @@ const SubscriptionTimer = ({ expiresAt }) => {
 };
 
 const ClientSubscribedProducts = () => {
-  const { products } = useAppContext();
+  const { products, siteContent } = useAppContext();
   const data = dummyData.adminProductsManagementPage;
+  const whatsappNumber = getWhatsAppNumber(siteContent.contactPage?.contactInfo || dummyData.contactPage.contactInfo);
   const [purchases, setPurchases] = useState([]);
   const [purchasesLoading, setPurchasesLoading] = useState(true);
   const [purchasesError, setPurchasesError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const [applyingPurchaseId, setApplyingPurchaseId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -178,6 +250,40 @@ const ClientSubscribedProducts = () => {
       isDemo: purchase.isDemo
     };
   });
+
+  const handleApply = async (subscription) => {
+    const receiptUrl = `${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(subscription.id)}/receipt`;
+    const whatsappUrl = getActivationWhatsAppHref(subscription, whatsappNumber);
+    setApplyingPurchaseId(subscription.id);
+    try {
+      const response = await fetch(receiptUrl, { credentials: 'include' });
+      if (!response.ok) {
+        let errorMessage = 'The receipt could not be prepared.';
+        try {
+          const result = await response.json();
+          errorMessage = result.message || errorMessage;
+        } catch {
+          // Keep the readable fallback when the server does not return JSON.
+        }
+        throw new Error(errorMessage);
+      }
+
+      const receiptImage = await renderReceiptPdfAsImage(await response.blob());
+      const receiptObjectUrl = URL.createObjectURL(receiptImage);
+      const receiptLink = document.createElement('a');
+      receiptLink.href = receiptObjectUrl;
+      receiptLink.download = `Investrade-Product-Receipt-${subscription.id}.png`;
+      document.body.appendChild(receiptLink);
+      receiptLink.click();
+      receiptLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(receiptObjectUrl), 60_000);
+      window.location.assign(whatsappUrl);
+    } catch (error) {
+      console.error('Unable to prepare product receipt for WhatsApp.', error);
+      toast.error(error.message || 'The receipt could not be prepared. Please try again.');
+      setApplyingPurchaseId('');
+    }
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -288,7 +394,7 @@ const ClientSubscribedProducts = () => {
 
                       {subscription.isDemo && (
                         <p className="rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-100">
-                          Demo subscription — no real payment was processed or charged.
+                          No real payment was processed or charged for this subscription.
                         </p>
                       )}
 
@@ -298,7 +404,7 @@ const ClientSubscribedProducts = () => {
                         </div>
                       ) : isRejected ? (
                         <div className="flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-300/[0.06] px-3.5 py-3 text-xs text-rose-100">
-                          <AlertTriangle className="h-4 w-4" /> This demo subscription is not active
+                          <AlertTriangle className="h-4 w-4" /> This subscription is not active
                         </div>
                       ) : (
                         <SubscriptionTimer expiresAt={subscription.expiresAt} />
@@ -340,12 +446,24 @@ const ClientSubscribedProducts = () => {
                       {subscription.receiptAvailable && (
                         <a
                           href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(subscription.id)}/receipt`}
-                          className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.07] px-3 py-2.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-300/15"
+                          className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.07] px-2.5 py-2.5 text-[11px] font-bold text-emerald-100 transition hover:bg-emerald-300/15 sm:px-3 sm:text-xs"
                         >
                           <Download className="h-4 w-4" />
-                          Demo receipt PDF {subscription.receiptSentAt ? '· emailed' : ''}
+                          <span className="truncate">Receipt PDF {subscription.receiptSentAt ? '· emailed' : ''}</span>
                         </a>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleApply(subscription)}
+                        disabled={applyingPurchaseId === subscription.id}
+                        aria-label={`Apply to activate ${subscription.title} through WhatsApp with receipt`}
+                        className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-green-300/25 bg-green-300/[0.08] px-2.5 py-2.5 text-xs font-bold text-green-100 transition hover:border-green-300/45 hover:bg-green-300/15 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {applyingPurchaseId === subscription.id
+                          ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                          : <MessageCircle className="h-4 w-4 shrink-0" />}
+                        <span>{applyingPurchaseId === subscription.id ? 'Preparing image…' : 'Apply'}</span>
+                      </button>
                       <Link
                         to={subscription.productId ? `/product/${subscription.productId}` : '/products'}
                         aria-label={`View ${subscription.title} details`}

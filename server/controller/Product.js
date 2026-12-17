@@ -418,7 +418,7 @@ export const createVipSubscription = async (req, res) => {
         try {
             notification = await VipAdminNotification.create({
                 type: "vip-purchase",
-                title: "New VIP demo subscription",
+                title: "New VIP subscription",
                 message: `${subscription.customerName} activated ${subscription.marketName} (${subscription.plan}).`,
                 subscriptionId: subscription._id,
                 customerName: subscription.customerName,
@@ -468,7 +468,7 @@ export const createVipSubscription = async (req, res) => {
             }))
         ]);
         if (deliveryResults[0].status === "rejected") {
-            console.error("VIP demo receipt email delivery failed.", {
+            console.error("VIP receipt email delivery failed.", {
                 subscriptionId: subscription.id,
                 message: deliveryResults[0].reason?.message
             });
@@ -500,7 +500,7 @@ export const createVipSubscription = async (req, res) => {
 
         return res.status(201).json({
             success: true,
-            message: "Demo VIP subscription activated immediately. No real payment was processed.",
+            message: "VIP subscription activated immediately. No real payment was processed.",
             subscription: serializeVipSubscription(subscription),
             emailDelivery: {
                 customer: deliveryResults[0].status === "fulfilled",
@@ -542,13 +542,13 @@ export const createProductPurchase = async (req, res) => {
     try {
         const { productId, duration, paymentMethod } = req.body || {};
         if (!["card", "qr"].includes(paymentMethod)) {
-            return res.status(400).json({ success: false, message: "Select a valid demo payment method." });
+            return res.status(400).json({ success: false, message: "Select a valid payment method." });
         }
         if (paymentMethod === "qr" && !req.file) {
-            return res.status(400).json({ success: false, message: "Upload the demo QR payment proof to continue." });
+            return res.status(400).json({ success: false, message: "Upload the QR payment proof to continue." });
         }
         if (paymentMethod !== "qr" && req.file) {
-            return res.status(400).json({ success: false, message: "Payment proof uploads are only available for the QR demo method." });
+            return res.status(400).json({ success: false, message: "Payment proof uploads are only available for the QR payment method." });
         }
         if (req.file && !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) {
             return res.status(400).json({ success: false, message: "Payment proof must be a JPG, PNG, WebP, or PDF file." });
@@ -602,7 +602,7 @@ export const createProductPurchase = async (req, res) => {
         const emailResult = await sendProductPurchaseEmails(purchase);
         return res.status(201).json({
             success: true,
-            message: "Demo product subscription activated. No real payment was processed or charged.",
+            message: "Product subscription activated. No real payment was processed or charged.",
             purchase: serializeProductPurchase(purchase),
             emailDelivery: emailResult.emailDelivery,
             warnings: emailResult.warnings
@@ -654,6 +654,15 @@ export const getProductPurchaseReceipt = async (req, res) => {
         if (String(purchase.userId) !== String(req.user._id) && req.user.role !== "admin") {
             return res.status(403).json({ success: false, message: "You cannot access this product receipt." });
         }
+        if (
+            purchase.isDemo
+            && purchase.receiptPdf?.length
+            && purchase.receiptPdf.toString("ascii").includes("DEMO MODE")
+        ) {
+            purchase.receiptPdf = buildProductPurchaseReceiptPdf(purchase.toJSON());
+            purchase.receiptGeneratedAt = purchase.receiptGeneratedAt || purchase.activatedAt || purchase.createdAt || new Date();
+            await purchase.save();
+        }
         if (!purchase.receiptPdf?.length) {
             return res.status(404).json({ success: false, message: "The receipt PDF is not available for this purchase." });
         }
@@ -685,7 +694,10 @@ export const resendProductPurchaseReceipt = async (req, res) => {
             });
         }
 
-        if (!purchase.receiptPdf?.length) {
+        if (
+            !purchase.receiptPdf?.length
+            || (purchase.isDemo && purchase.receiptPdf.toString("ascii").includes("DEMO MODE"))
+        ) {
             purchase.receiptFileName = `Investrade-Product-Receipt-${purchase.id}.pdf`;
             purchase.receiptGeneratedAt = purchase.activatedAt || purchase.createdAt || new Date();
             purchase.receiptPdf = buildProductPurchaseReceiptPdf(purchase.toJSON());

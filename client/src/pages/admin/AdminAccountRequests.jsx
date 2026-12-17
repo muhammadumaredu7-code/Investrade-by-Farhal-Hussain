@@ -675,7 +675,7 @@ const AdminAccountRequests = () => {
           <div className="flex items-start gap-3 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3.5">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
             <p className="text-xs leading-relaxed text-gray-300">
-              PSX, PMEX, and Forex applications are stored in the database with the submitting user ID. Demo samples remain separate from client submissions. Uploaded identity and banking documents are available only to authorized admins.
+              PSX, PMEX, and Forex applications are stored in the database with the submitting user ID. Sample records remain separate from client submissions. Uploaded identity and banking documents are available only to authorized admins.
             </p>
           </div>
           {requestLoadError && (
@@ -715,7 +715,7 @@ const AdminAccountRequests = () => {
                               <h3 className="break-words font-bold text-white">{request.fullName || 'Client name unavailable'}</h3>
                               {request.isDemo && (
                                 <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-violet-200">
-                                  Demo data
+                                  Sample data
                                 </span>
                               )}
                             </div>
@@ -910,7 +910,7 @@ const AdminAccountRequests = () => {
                           )}
                           {request.isDemo && (
                             <p className="rounded-lg border border-violet-300/10 bg-violet-300/[0.04] px-3 py-2 text-[10px] leading-relaxed text-violet-100/80">
-                              Demo-only sample values. No actual identity, banking, nominee, or uploaded file data is included.
+                              Sample values are for preview only. No actual identity, banking, nominee, or uploaded file data is included.
                             </p>
                           )}
                         </div>

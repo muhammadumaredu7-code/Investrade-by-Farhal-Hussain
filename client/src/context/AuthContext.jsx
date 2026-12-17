@@ -94,6 +94,21 @@ const AuthProvider = ({ children }) => {
     (email) => requestAuth("resend-verification", { email }),
     [requestAuth]
   );
+  const requestPasswordReset = useCallback(
+    (email) => requestAuth("password-reset/request", { email }),
+    [requestAuth]
+  );
+  const verifyPasswordResetCode = useCallback(
+    (email, code) => requestAuth("password-reset/verify", { email, code }),
+    [requestAuth]
+  );
+  const completePasswordReset = useCallback(
+    (email, verificationToken, newPassword) => requestAuth(
+      "password-reset/complete",
+      { email, verificationToken, newPassword }
+    ),
+    [requestAuth]
+  );
 
   const signOut = useCallback(async () => {
     const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
@@ -114,6 +129,9 @@ const AuthProvider = ({ children }) => {
     signUpWithEmail,
     verifyEmailCode,
     resendVerificationCode,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    completePasswordReset,
     signOut,
     clearLocalUser,
     refreshUser,
@@ -126,6 +144,9 @@ const AuthProvider = ({ children }) => {
     signUpWithEmail,
     verifyEmailCode,
     resendVerificationCode,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    completePasswordReset,
     signOut,
     clearLocalUser,
     refreshUser,

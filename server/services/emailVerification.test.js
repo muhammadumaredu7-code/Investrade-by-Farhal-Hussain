@@ -4,11 +4,11 @@ import { test } from "node:test";
 import {
     buildAccountManagementClientMessageEmail,
     buildAccountManagementTrackingEmail,
+    buildVerificationEmail,
     buildCourseEnrollmentAdminNotificationEmail,
     buildCourseEnrollmentReceiptAttachment,
     buildCourseEnrollmentReceiptEmail,
     buildCourseEnrollmentReceiptPdf,
-    buildVerificationEmail,
     buildProductPurchaseAdminNotificationEmail,
     buildProductPurchaseReceiptAttachment,
     buildProductPurchaseReceiptPdf,
@@ -51,6 +51,22 @@ test("account management client messages safely escape status and message conten
     assert.doesNotMatch(message.html, /<script>|<img/);
 });
 
+test("password reset email contains reset guidance and the one-time code", async () => {
+    const message = await buildVerificationEmail({
+        name: "Test Member",
+        code: "482619",
+        purpose: "password-reset"
+    });
+
+    assert.equal(message.subject, "Your Investrade password reset code");
+    assert.match(message.text, /reset the password/);
+    assert.match(message.text, /482619/);
+    assert.match(message.html, /Reset your password/);
+    assert.match(message.html, /482619/);
+    assert.match(message.html, /this reset/);
+    assert.doesNotMatch(message.text, /signed-in session/);
+});
+
 test("VIP payment receipt includes the confirmed plan and safely escapes customer data", () => {
     const receipt = buildVipReceiptEmail({
         name: "<VIP & Member>",
@@ -79,7 +95,7 @@ test("VIP payment receipt includes the confirmed plan and safely escapes custome
 
 test("demo activation emails clearly state that no real payment was processed", () => {
     const subscription = {
-        id: "demo-456",
+        id: "vip-456",
         customerName: "<Test Customer>",
         customerEmail: "customer@example.com",
         marketName: "Pakistan Stock Exchange",
@@ -96,20 +112,24 @@ test("demo activation emails clearly state that no real payment was processed", 
     });
     const adminNotice = buildVipAdminNotificationEmail({ subscription });
 
-    assert.match(customerReceipt.subject, /VIP demo activation/);
+    assert.match(customerReceipt.subject, /VIP subscription activation/);
     assert.match(customerReceipt.text, /No real payment was processed or charged/);
-    assert.match(customerReceipt.html, /DEMO MODE — NO REAL PAYMENT/);
+    assert.match(customerReceipt.html, /NO PAYMENT PROCESSED/);
+    assert.doesNotMatch(customerReceipt.text, /\bdemo\b/i);
+    assert.doesNotMatch(customerReceipt.html, /\bdemo\b/i);
     assert.match(customerReceipt.html, /25 Nov 2026 · 03:30 PM PKT/);
-    assert.match(adminNotice.subject, /New VIP demo activation/);
+    assert.match(adminNotice.subject, /New VIP subscription activation/);
     assert.match(adminNotice.text, /no real payment was processed/i);
     assert.match(adminNotice.html, /customer@example\.com/);
     assert.match(adminNotice.html, new RegExp(`src="${dummyData.verificationEmail.logoUrl}"`));
-    assert.match(adminNotice.html, /DEMO MODE — NO REAL PAYMENT/);
+    assert.match(adminNotice.html, /NO PAYMENT PROCESSED/);
+    assert.doesNotMatch(adminNotice.text, /\bdemo\b/i);
+    assert.doesNotMatch(adminNotice.html, /\bdemo\b/i);
 });
 
 test("product demo receipt and admin emails use the branded template and disclose demo payment", () => {
     const purchase = {
-        id: "product-demo-789",
+        id: "product-789",
         customerName: "Test Customer",
         customerEmail: "customer@example.com",
         productTitle: "<Signal & Bot>",
@@ -125,21 +145,25 @@ test("product demo receipt and admin emails use the branded template and disclos
     });
     const adminNotice = buildProductPurchaseAdminNotificationEmail({ purchase });
 
-    assert.equal(receipt.subject, "Product demo activation - product-demo-789");
+    assert.equal(receipt.subject, "Product subscription activation - product-789");
     assert.match(receipt.text, /No real payment was processed or charged/);
     assert.match(receipt.text, /QR \/ bank transfer/);
     assert.match(receipt.html, /&lt;Signal &amp; Bot&gt;/);
-    assert.match(receipt.html, /DEMO MODE — NO REAL PAYMENT/);
+    assert.match(receipt.html, /NO PAYMENT PROCESSED/);
+    assert.doesNotMatch(receipt.text, /\bdemo\b/i);
+    assert.doesNotMatch(receipt.html, /\bdemo\b/i);
     assert.match(receipt.html, new RegExp(`src="${dummyData.verificationEmail.logoUrl}"`));
-    assert.match(adminNotice.subject, /New product demo activation/);
+    assert.match(adminNotice.subject, /New product subscription activation/);
     assert.match(adminNotice.text, /no real payment was processed/i);
     assert.match(adminNotice.html, /customer@example\.com/);
-    assert.match(adminNotice.html, /DEMO MODE — NO REAL PAYMENT/);
+    assert.match(adminNotice.html, /NO PAYMENT PROCESSED/);
+    assert.doesNotMatch(adminNotice.text, /\bdemo\b/i);
+    assert.doesNotMatch(adminNotice.html, /\bdemo\b/i);
 });
 
 test("product demo receipt PDF contains the saved order details and a valid PDF structure", () => {
     const pdf = buildProductPurchaseReceiptPdf({
-        id: "product-demo-789",
+        id: "product-789",
         customerName: "Test (Customer)",
         customerEmail: "customer@example.com",
         productTitle: "Signal Bot",
@@ -153,10 +177,11 @@ test("product demo receipt PDF contains the saved order details and a valid PDF 
 
     assert.ok(Buffer.isBuffer(pdf));
     assert.match(contents, /^%PDF-1\.4/);
-    assert.match(contents, /product-demo-789/);
+    assert.match(contents, /product-789/);
     assert.ok(contents.includes("Test \\(Customer\\)"));
     assert.match(contents, /5,000 PKR/);
-    assert.match(contents, /DEMO MODE - NO REAL PAYMENT/);
+    assert.match(contents, /NO PAYMENT PROCESSED OR CHARGED/);
+    assert.doesNotMatch(contents, /\bdemo\b/i);
     assert.match(contents, /startxref\n\d+\n%%EOF$/);
     const xrefOffset = Number(contents.match(/startxref\n(\d+)\n%%EOF$/)[1]);
     assert.equal(contents.slice(xrefOffset, xrefOffset + 5), "xref\n");
@@ -164,11 +189,11 @@ test("product demo receipt PDF contains the saved order details and a valid PDF 
 
 test("product receipt email attachment reuses the saved PDF with a safe filename", () => {
     const pdf = buildProductPurchaseReceiptPdf({
-        id: "product-demo-789",
+        id: "product-789",
         activatedAt: "2026-11-25T10:30:00.000Z"
     });
     const attachment = buildProductPurchaseReceiptAttachment({
-        purchase: { id: "product-demo-789", receiptFileName: 'receipt";.pdf' },
+        purchase: { id: "product-789", receiptFileName: 'receipt";.pdf' },
         receiptPdf: pdf
     });
 
@@ -179,7 +204,7 @@ test("product receipt email attachment reuses the saved PDF with a safe filename
 
 test("Academy enrollment receipt emails and PDF clearly disclose demo status", () => {
     const enrollment = {
-        id: "academy-demo-123",
+        id: "academy-123",
         customerName: "<Test Customer>",
         customerEmail: "customer@example.com",
         courseTitle: "Forex & Risk Management",
@@ -199,15 +224,20 @@ test("Academy enrollment receipt emails and PDF clearly disclose demo status", (
     const attachment = buildCourseEnrollmentReceiptAttachment({ enrollment, receiptPdf: pdf });
     const pdfContents = pdf.toString("ascii");
 
-    assert.match(receipt.subject, /Academy demo enrollment - academy-demo-123/);
+    assert.match(receipt.subject, /Academy enrollment - academy-123/);
     assert.match(receipt.text, /No real payment was processed or charged/);
     assert.match(receipt.html, /&lt;Test Customer&gt;/);
-    assert.match(receipt.html, /DEMO MODE — NO REAL PAYMENT/);
-    assert.match(adminNotice.subject, /New Academy demo enrollment/);
+    assert.match(receipt.html, /NO PAYMENT PROCESSED/);
+    assert.match(adminNotice.subject, /New Academy enrollment/);
     assert.match(adminNotice.text, /No real payment was processed or charged/);
     assert.match(pdfContents, /^%PDF-1\.4/);
     assert.match(pdfContents, /ACADEMY COURSE ENROLLMENT RECEIPT/);
-    assert.match(pdfContents, /DEMO MODE - NO REAL PAYMENT WAS PROCESSED OR CHARGED/);
+    assert.match(pdfContents, /NO PAYMENT PROCESSED OR CHARGED/);
+    assert.doesNotMatch(receipt.text, /\bdemo\b/i);
+    assert.doesNotMatch(receipt.html, /\bdemo\b/i);
+    assert.doesNotMatch(adminNotice.text, /\bdemo\b/i);
+    assert.doesNotMatch(adminNotice.html, /\bdemo\b/i);
+    assert.doesNotMatch(pdfContents, /\bdemo\b/i);
     assert.equal(attachment.filename, "academy__.pdf");
     assert.equal(attachment.content, pdf);
 });

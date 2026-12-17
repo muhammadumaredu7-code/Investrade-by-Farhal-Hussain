@@ -4,6 +4,7 @@ import logo from '../../../assets/logo2.png';
 import { useAuth } from '../../../context/authContext.js';
 import toast from 'react-hot-toast';
 import {
+  ArrowLeft,
   LayoutDashboard,
   Crown,
   GraduationCap,
@@ -62,6 +63,15 @@ const ClientSidebar = () => {
     } catch (error) {
       toast.error(error.message || 'Could not sign out. Please try again.');
     }
+  };
+
+  const handleBack = () => {
+    setMobileOpen(false);
+    if (window.history.state?.idx > 0) {
+      navigate(-1);
+      return;
+    }
+    navigate('/home');
   };
 
   // Icon Mapping Helper
@@ -166,6 +176,16 @@ const ClientSidebar = () => {
               </div>
             )}
           </Link>
+
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label="Go back"
+            className="group flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2.5 text-xs font-bold text-gray-300 transition hover:border-[#a3e635]/30 hover:bg-[#a3e635]/[0.06] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635]/50"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0 text-[#a3e635] transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
+            <span>Back</span>
+          </button>
 
           {/* ---------------- 2. SIGNED-IN USER PROFILE CARD ---------------- */}
           <Link

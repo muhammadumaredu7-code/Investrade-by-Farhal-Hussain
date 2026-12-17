@@ -33,6 +33,7 @@ const MainBlog = lazy(() => import('./components/client/mainBlog.jsx'));
 const Reviews = lazy(() => import('./components/client/Reviews.jsx'));
 const AdminWorkspace = lazy(() => import('./pages/admin/AdminWorkspace.jsx'));
 const Login = lazy(() => import('./pages/Login.jsx'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
 const SignUp = lazy(() => import('./pages/SignUp.jsx'));
 const LegalNotice = lazy(() => import('./components/client/LegalNotice.jsx'));
 const Contact = lazy(() => import('./components/client/Contact.jsx'));
@@ -67,6 +68,7 @@ const App = () => {
       <Routes>
         <Route path="/" element={<Navigate to="/home" replace />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/sign-in" element={<Navigate to="/login" replace />} />
         <Route path="/signup" element={<SignUp />} />
         <Route path="/sign-up" element={<Navigate to="/signup" replace />} />

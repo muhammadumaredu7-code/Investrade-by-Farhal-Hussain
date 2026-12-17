@@ -171,7 +171,7 @@ export const createCourseEnrollment = async (req, res) => {
         if (String(req.body?.paymentMethod || "") !== "demo") {
             return res.status(400).json({
                 success: false,
-                message: "Only the clearly labelled demo checkout is available; no live payment gateway is configured."
+                message: "Only enrollment preview is available; no live payment gateway is configured."
             });
         }
         if (!req.user.email) {
@@ -202,7 +202,7 @@ export const createCourseEnrollment = async (req, res) => {
         const emailResult = await sendEnrollmentReceiptEmails(enrollment);
         return res.status(201).json({
             success: true,
-            message: "Demo enrollment confirmed. No real payment was processed or charged.",
+            message: "Enrollment confirmed. No real payment was processed or charged.",
             enrollment: serializeEnrollment(enrollment),
             emailDelivery: emailResult.emailDelivery,
             warnings: emailResult.warnings
@@ -376,6 +376,15 @@ export const getCourseEnrollmentReceipt = async (req, res) => {
         if (String(enrollment.userId) !== String(req.user._id) && req.user.role !== "admin") {
             return res.status(403).json({ success: false, message: "You cannot access this Academy receipt." });
         }
+        if (
+            enrollment.isDemo
+            && enrollment.receiptPdf?.length
+            && enrollment.receiptPdf.toString("ascii").includes("DEMO MODE")
+        ) {
+            enrollment.receiptPdf = buildCourseEnrollmentReceiptPdf(enrollment.toJSON());
+            enrollment.receiptGeneratedAt = enrollment.receiptGeneratedAt || enrollment.createdAt || new Date();
+            await enrollment.save();
+        }
         if (!enrollment.receiptPdf?.length) {
             return res.status(404).json({ success: false, message: "The Academy receipt PDF is not available." });
         }
@@ -404,10 +413,13 @@ export const resendCourseEnrollmentReceipt = async (req, res) => {
         if (!enrollment.isDemo || !["ACTIVE", "COMPLETED"].includes(enrollment.status)) {
             return res.status(409).json({
                 success: false,
-                message: "A demo receipt can only be sent for an active demo enrollment."
+                message: "A receipt can only be sent for an active enrollment without a processed payment."
             });
         }
-        if (!enrollment.receiptPdf?.length) {
+        if (
+            !enrollment.receiptPdf?.length
+            || (enrollment.isDemo && enrollment.receiptPdf.toString("ascii").includes("DEMO MODE"))
+        ) {
             enrollment.receiptGeneratedAt = new Date();
             enrollment.receiptFileName = `Investrade-Academy-Receipt-${enrollment.id}.pdf`;
             enrollment.receiptPdf = buildCourseEnrollmentReceiptPdf(enrollment.toJSON());

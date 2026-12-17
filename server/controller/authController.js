@@ -1,6 +1,6 @@
 import { OAuth2Client } from "google-auth-library";
 import bcrypt from "bcrypt";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import EmailVerification from "../model/EmailVerification.js";
 import User from "../model/User.js";
@@ -15,6 +15,24 @@ const PASSWORD_HASH_ROUNDS = 12;
 const VERIFICATION_CODE_TTL = 10 * 60 * 1000;
 const VERIFICATION_RESEND_COOLDOWN = 60 * 1000;
 const MAX_VERIFICATION_ATTEMPTS = 5;
+const PASSWORD_RESET_TOKEN_TTL = 5 * 60 * 1000;
+
+const clearPasswordResetCode = (user) => {
+    user.passwordChangeCodeHash = undefined;
+    user.passwordChangeCodeAttempts = 0;
+    user.passwordChangeCodeExpiresAt = undefined;
+};
+
+const clearPasswordResetToken = (user) => {
+    user.passwordChangeVerifiedTokenHash = undefined;
+    user.passwordChangeVerifiedExpiresAt = undefined;
+};
+
+const hashPasswordResetToken = (token) => createHash("sha256").update(token).digest("hex");
+const passwordResetRequestResponse = () => ({
+    success: true,
+    message: "If an account with password sign-in exists for this email, a reset code will be sent."
+});
 
 const serializeUser = (user) => ({
     _id: user._id,
@@ -347,6 +365,180 @@ export const resendVerificationCode = async (req, res) => {
             return res.status(error.status).json({ success: false, message: error.message });
         }
         return getEmailAuthErrorResponse(res, error, "resend", "A new verification code could not be sent.");
+    }
+};
+
+export const requestPasswordReset = async (req, res) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!isValidEmail(email) || email.length > 254) {
+        return res.status(400).json({ success: false, message: "Enter a valid email address." });
+    }
+
+    try {
+        assertEmailDeliveryConfigured();
+        const user = await User.findOne({ email }).select(
+            "+passwordHash +passwordChangeCodeHash +passwordChangeCodeAttempts +passwordChangeCodeLastSentAt +passwordChangeCodeExpiresAt +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt"
+        );
+        if (!user?.passwordHash) {
+            return res.status(202).json(passwordResetRequestResponse());
+        }
+
+        const waitMilliseconds = user.passwordChangeCodeLastSentAt
+            ? VERIFICATION_RESEND_COOLDOWN - (Date.now() - user.passwordChangeCodeLastSentAt.getTime())
+            : 0;
+        if (waitMilliseconds > 0) {
+            return res.status(202).json(passwordResetRequestResponse());
+        }
+
+        const code = String(randomInt(100000, 1000000));
+        const now = new Date();
+        user.passwordChangeCodeHash = await bcrypt.hash(code, PASSWORD_HASH_ROUNDS);
+        user.passwordChangeCodeAttempts = 0;
+        user.passwordChangeCodeLastSentAt = now;
+        user.passwordChangeCodeExpiresAt = new Date(now.getTime() + VERIFICATION_CODE_TTL);
+        clearPasswordResetToken(user);
+        await user.save();
+
+        try {
+            await sendVerificationCode({
+                email: user.email,
+                name: user.name || "Investrade member",
+                code,
+                purpose: "password-reset"
+            });
+        } catch (error) {
+            clearPasswordResetCode(user);
+            try {
+                await user.save();
+            } catch (cleanupError) {
+                console.error("Could not clear an undelivered password-reset code.", {
+                    name: cleanupError.name,
+                    code: cleanupError.code
+                });
+            }
+            console.error("Password-reset email delivery failed.", { name: error.name, code: error.code });
+            return res.status(503).json({
+                success: false,
+                message: "The reset email could not be sent. Please try again later."
+            });
+        }
+
+        return res.status(202).json(passwordResetRequestResponse());
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        return getEmailAuthErrorResponse(res, error, "password reset", "The password reset could not be started.");
+    }
+};
+
+export const verifyPasswordResetCode = async (req, res) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+        return res.status(400).json({
+            success: false,
+            message: "Enter a valid email address and 6-digit reset code."
+        });
+    }
+
+    try {
+        const user = await User.findOne({ email }).select(
+            "+passwordHash +passwordChangeCodeHash +passwordChangeCodeAttempts +passwordChangeCodeExpiresAt +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt"
+        );
+        if (!user?.passwordHash || !user.passwordChangeCodeHash || !user.passwordChangeCodeExpiresAt) {
+            return res.status(401).json({ success: false, message: "The reset code is invalid or expired." });
+        }
+        if (user.passwordChangeCodeExpiresAt <= new Date()) {
+            clearPasswordResetCode(user);
+            await user.save();
+            return res.status(410).json({ success: false, message: "The reset code expired. Request a new code." });
+        }
+        if (user.passwordChangeCodeAttempts >= MAX_VERIFICATION_ATTEMPTS) {
+            clearPasswordResetCode(user);
+            await user.save();
+            return res.status(429).json({ success: false, message: "Too many incorrect codes. Request a new code." });
+        }
+        if (!(await bcrypt.compare(code, user.passwordChangeCodeHash))) {
+            user.passwordChangeCodeAttempts += 1;
+            const attemptsRemaining = MAX_VERIFICATION_ATTEMPTS - user.passwordChangeCodeAttempts;
+            if (attemptsRemaining === 0) clearPasswordResetCode(user);
+            await user.save();
+            if (attemptsRemaining === 0) {
+                return res.status(429).json({ success: false, message: "Too many incorrect codes. Request a new code." });
+            }
+            return res.status(401).json({
+                success: false,
+                message: "The reset code is incorrect.",
+                attemptsRemaining
+            });
+        }
+
+        const verificationToken = randomBytes(32).toString("hex");
+        user.passwordChangeVerifiedTokenHash = hashPasswordResetToken(verificationToken);
+        user.passwordChangeVerifiedExpiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL);
+        clearPasswordResetCode(user);
+        await user.save();
+        return res.status(200).json({
+            success: true,
+            message: "Email verified. You can now set a new password.",
+            verificationToken,
+            expiresInSeconds: PASSWORD_RESET_TOKEN_TTL / 1000
+        });
+    } catch (error) {
+        return getEmailAuthErrorResponse(res, error, "password reset verification", "The reset code could not be verified.");
+    }
+};
+
+export const completePasswordReset = async (req, res) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const verificationToken = typeof req.body?.verificationToken === "string"
+        ? req.body.verificationToken.trim()
+        : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    if (!isValidEmail(email)
+        || !/^[a-f0-9]{64}$/i.test(verificationToken)
+        || newPassword.length < 8
+        || Buffer.byteLength(newPassword, "utf8") > 72) {
+        return res.status(400).json({
+            success: false,
+            message: "Verify your email first, then enter a password of at least 8 characters and no more than 72 bytes."
+        });
+    }
+
+    try {
+        const user = await User.findOne({ email }).select(
+            "+passwordHash +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt +passwordChangeCodeHash +passwordChangeCodeAttempts +passwordChangeCodeExpiresAt"
+        );
+        if (!user?.passwordHash || !user.passwordChangeVerifiedTokenHash || !user.passwordChangeVerifiedExpiresAt) {
+            return res.status(401).json({ success: false, message: "Password reset verification is invalid or expired." });
+        }
+        if (user.passwordChangeVerifiedExpiresAt <= new Date()) {
+            clearPasswordResetToken(user);
+            await user.save();
+            return res.status(410).json({ success: false, message: "Password reset verification expired. Request a new code." });
+        }
+
+        const storedTokenHash = Buffer.from(user.passwordChangeVerifiedTokenHash, "hex");
+        const submittedTokenHash = Buffer.from(hashPasswordResetToken(verificationToken), "hex");
+        if (storedTokenHash.length !== submittedTokenHash.length
+            || !timingSafeEqual(storedTokenHash, submittedTokenHash)) {
+            return res.status(401).json({ success: false, message: "Password reset verification is invalid." });
+        }
+        if (await bcrypt.compare(newPassword, user.passwordHash)) {
+            return res.status(400).json({
+                success: false,
+                message: "Your new password must be different from your current password."
+            });
+        }
+
+        user.passwordHash = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS);
+        clearPasswordResetCode(user);
+        clearPasswordResetToken(user);
+        await user.save();
+        return res.status(200).json({ success: true, message: "Your password has been reset successfully." });
+    } catch (error) {
+        return getEmailAuthErrorResponse(res, error, "password reset", "Your password could not be reset.");
     }
 };
 

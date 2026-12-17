@@ -592,10 +592,10 @@ const AdminCourses = () => {
                       <div className="mt-4 rounded-lg border border-amber-300/15 bg-amber-300/[0.04] px-3 py-2.5">
                         <p className="text-[10px] font-semibold uppercase text-gray-500">Course fee</p>
                         <p className="mt-1 text-sm font-semibold text-amber-200">{enrollment.pricePKR || linkedCourse?.pricePKR || 'Price not available'}{(enrollment.priceUSD || linkedCourse?.priceUSD) ? <span className="ml-2 text-xs font-normal text-gray-400">({enrollment.priceUSD || linkedCourse?.priceUSD})</span> : null}</p>
-                        <p className="mt-1 text-[10px] text-gray-400">Payment: {enrollment.paymentStatus === 'Waived' ? 'Admin grant — no payment' : 'Demo only — no charge processed'}</p>
+                        <p className="mt-1 text-[10px] text-gray-400">Payment: {enrollment.paymentStatus === 'Waived' ? 'Admin grant — no payment' : 'No charge processed'}</p>
                         {enrollment.receiptAvailable && (
                           <a href={`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}/receipt`} className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline underline-offset-2">
-                            Download demo receipt
+                            Download receipt
                           </a>
                         )}
                         {enrollment.receiptAvailable && enrollment.isDemo && ['ACTIVE', 'COMPLETED'].includes(enrollment.status) && (

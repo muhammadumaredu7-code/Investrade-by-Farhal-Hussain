@@ -6,6 +6,7 @@ import ContactMessage from "../model/systemAnalytics/contactMessageModal.js";
 import Course from "../model/Course.js";
 import CourseEnrollment from "../model/CourseEnrollment.js";
 import { ProductPurchase, VipSubscription } from "../model/Product.js";
+import Review from "../model/Review.js";
 import { syncUserProfileReferences } from "./userProfileSync.js";
 
 const models = [
@@ -15,6 +16,7 @@ const models = [
     Course,
     CourseEnrollment,
     ProductPurchase,
+    Review,
     VipSubscription
 ];
 const originalMethods = new Map();
@@ -56,7 +58,7 @@ test("profile changes persist across user-linked display snapshots", async () =>
         image: "https://images.example.com/old-avatar.png"
     });
 
-    assert.equal(calls.length, 11);
+    assert.equal(calls.length, 12);
     assert.ok(calls.some(({ model, filter, update }) => (
         model === "ContactMessage"
         && filter.userId === "member-1"
@@ -73,6 +75,14 @@ test("profile changes persist across user-linked display snapshots", async () =>
         model === "CourseEnrollment"
         && update.$set.customerName === "Updated Member"
         && update.$set.customerImage === "https://images.example.com/new-avatar.png"
+    )));
+    assert.ok(calls.some(({ model, filter, update }) => (
+        model === "Review"
+        && filter.userId === "member-1"
+        && update.$set.name === "Updated Member"
+        && update.$set.image === "https://images.example.com/new-avatar.png"
+        && update.$set.location === "Pakistan"
+        && update.$set.role === "Investrade Client"
     )));
     assert.ok(calls.some(({ model, filter }) => (
         model === "Course"

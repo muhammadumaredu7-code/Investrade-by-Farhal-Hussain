@@ -150,13 +150,13 @@ const ClientCourses = () => {
                       <div className="min-w-0 space-y-2 text-xs text-gray-400">
                         <div>Instructor: <strong className="text-gray-200">{course.instructor}</strong></div>
                         <div className="break-words">Last Watched: <strong className="text-sky-200">{course.lastWatchedModule || 'Not started'}</strong></div>
-                        <div>Payment: <strong className="text-gray-200">{course.paymentStatus === 'Waived' ? 'Admin grant (no payment)' : 'Demo — no charge processed'}</strong></div>
+                        <div>Payment: <strong className="text-gray-200">{course.paymentStatus === 'Waived' ? 'Admin grant (no payment)' : 'No charge processed'}</strong></div>
                         {course.receiptAvailable && (
                           <a
                             href={`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(course.id)}/receipt`}
                             className="inline-flex items-center gap-1 font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
                           >
-                            <Download className="h-3 w-3" /> Download demo receipt
+                            <Download className="h-3 w-3" /> Download receipt
                             {course.receiptSentAt ? ' · emailed' : ''}
                           </a>
                         )}

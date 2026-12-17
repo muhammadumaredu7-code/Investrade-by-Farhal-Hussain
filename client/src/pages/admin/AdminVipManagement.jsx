@@ -707,8 +707,8 @@ const AdminVipManagement = () => {
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Start / Expiry</dt><dd className="mt-1 break-words text-xs text-gray-200">{subscription.startDate} <span className="text-gray-600">/</span> {subscription.expiryDate || 'N/A'}</dd></div>
                 </dl>
                 <dl className="grid gap-x-6 gap-y-4 border-t border-white/[0.06] py-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentMethod === 'qr' ? 'QR / bank transfer' : 'Card (demo)'}</dd></div>
-                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment status</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentStatus || 'Pending'}</dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentMethod === 'qr' ? 'QR / bank transfer' : subscription.isDemo ? 'Card (not charged)' : 'Card'}</dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment status</dt><dd className="mt-1 text-xs text-gray-200">{subscription.paymentStatus === 'Demo' ? 'No charge processed' : subscription.paymentStatus || 'Pending'}</dd></div>
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Receipt</dt><dd className="mt-1 text-xs text-gray-200">{subscription.receiptSentAt ? 'Sent' : 'Not sent'}</dd></div>
                   <div><dt className="text-[10px] font-semibold uppercase text-gray-500">Payment proof</dt><dd className="mt-1 text-xs">{subscription.paymentProofUrl ? <a href={subscription.paymentProofUrl} target="_blank" rel="noreferrer" className="text-sky-300 underline">View proof</a> : <span className="text-gray-500">Not provided</span>}</dd></div>
                 </dl>

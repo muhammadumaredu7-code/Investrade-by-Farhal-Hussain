@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
+import nodemailer from "nodemailer";
 import { afterEach, test } from "node:test";
 import EmailVerification from "../model/EmailVerification.js";
 import User from "../model/User.js";
 import {
     signInWithEmail,
     signUpWithEmail,
-    verifyEmailCode
+    verifyEmailCode,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    completePasswordReset
 } from "./authController.js";
 
 const originalJwtSecret = process.env.JWT_SECRET;
@@ -213,6 +217,163 @@ test("email signin creates a session only for the correct password", async () =>
 
     assert.equal(response.statusCode, 401);
     assert.equal(response.body.message, "Invalid email or password.");
+});
+
+test("password reset requests do not disclose whether an account exists", async () => {
+    process.env.SMTP_HOST = "127.0.0.1";
+    process.env.SMTP_PORT = "1025";
+    process.env.SMTP_SECURE = "false";
+    process.env.SMTP_USER = "mailer@example.com";
+    process.env.SMTP_PASS = "test-password";
+    replaceMethod(User, "findOne", () => ({
+        select: async () => null
+    }));
+
+    const response = createResponse();
+    await requestPasswordReset({ body: { email: "UNKNOWN@example.com" } }, response);
+
+    assert.equal(response.statusCode, 202);
+    assert.equal(response.body.success, true);
+    assert.match(response.body.message, /If an account with password sign-in exists/);
+    assert.equal("email" in response.body, false);
+});
+
+test("password reset sends a one-time email code and stores only its hash", async () => {
+    process.env.SMTP_HOST = "127.0.0.1";
+    process.env.SMTP_PORT = "1025";
+    process.env.SMTP_SECURE = "false";
+    process.env.SMTP_USER = "mailer@example.com";
+    process.env.SMTP_PASS = "test-password";
+    process.env.SMTP_FROM = "Investrade <mailer@example.com>";
+    let sentMessage;
+    const user = {
+        _id: "password-reset-user",
+        email: "member@example.com",
+        name: "Test Member",
+        passwordHash: await bcrypt.hash("current-password", 4),
+        save: async () => {}
+    };
+    replaceMethod(nodemailer, "createTransport", () => ({
+        close: () => {},
+        sendMail: async (message) => {
+            sentMessage = message;
+        }
+    }));
+    replaceMethod(User, "findOne", () => ({
+        select: async () => user
+    }));
+
+    const response = createResponse();
+    await requestPasswordReset({ body: { email: " MEMBER@EXAMPLE.COM " } }, response);
+
+    assert.equal(response.statusCode, 202);
+    assert.equal(response.body.email, undefined);
+    assert.equal(sentMessage.to, user.email);
+    assert.equal(sentMessage.subject, "Your Investrade password reset code");
+    const code = sentMessage.text.match(/\b\d{6}\b/)?.[0];
+    assert.ok(code);
+    assert.equal(await bcrypt.compare(code, user.passwordChangeCodeHash), true);
+    assert.equal(user.passwordChangeCodeAttempts, 0);
+    assert.ok(user.passwordChangeCodeExpiresAt > new Date());
+});
+
+test("password reset verifies a one-time code and changes the password only with its token", async () => {
+    const user = {
+        _id: "password-reset-user",
+        passwordHash: await bcrypt.hash("current-password", 4),
+        passwordChangeCodeHash: await bcrypt.hash("482619", 4),
+        passwordChangeCodeAttempts: 0,
+        passwordChangeCodeExpiresAt: new Date(Date.now() + 60_000),
+        save: async () => {}
+    };
+    replaceMethod(User, "findOne", () => ({
+        select: async () => user
+    }));
+
+    const wrongCodeResponse = createResponse();
+    await verifyPasswordResetCode({
+        body: { email: "member@example.com", code: "000000" }
+    }, wrongCodeResponse);
+    assert.equal(wrongCodeResponse.statusCode, 401);
+    assert.equal(user.passwordChangeCodeAttempts, 1);
+    assert.equal(await bcrypt.compare("current-password", user.passwordHash), true);
+
+    const verifyResponse = createResponse();
+    await verifyPasswordResetCode({
+        body: { email: "member@example.com", code: "482619" }
+    }, verifyResponse);
+    assert.equal(verifyResponse.statusCode, 200);
+    assert.match(verifyResponse.body.verificationToken, /^[a-f0-9]{64}$/);
+    assert.equal(user.passwordChangeCodeHash, undefined);
+
+    const invalidTokenResponse = createResponse();
+    await completePasswordReset({
+        body: {
+            email: "member@example.com",
+            verificationToken: "a".repeat(64),
+            newPassword: "updated-password-123"
+        }
+    }, invalidTokenResponse);
+    assert.equal(invalidTokenResponse.statusCode, 401);
+
+    const resetResponse = createResponse();
+    await completePasswordReset({
+        body: {
+            email: "member@example.com",
+            verificationToken: verifyResponse.body.verificationToken,
+            newPassword: "updated-password-123"
+        }
+    }, resetResponse);
+    assert.equal(resetResponse.statusCode, 200);
+    assert.equal(await bcrypt.compare("updated-password-123", user.passwordHash), true);
+    assert.equal(user.passwordChangeVerifiedTokenHash, undefined);
+
+    const replayResponse = createResponse();
+    await completePasswordReset({
+        body: {
+            email: "member@example.com",
+            verificationToken: verifyResponse.body.verificationToken,
+            newPassword: "another-password-123"
+        }
+    }, replayResponse);
+    assert.equal(replayResponse.statusCode, 401);
+    assert.equal(await bcrypt.compare("updated-password-123", user.passwordHash), true);
+});
+
+test("password reset codes expire and lock after the final incorrect attempt", async () => {
+    let user = {
+        _id: "password-reset-user",
+        passwordHash: await bcrypt.hash("current-password", 4),
+        passwordChangeCodeHash: await bcrypt.hash("482619", 4),
+        passwordChangeCodeAttempts: 0,
+        passwordChangeCodeExpiresAt: new Date(Date.now() - 1),
+        save: async () => {}
+    };
+    replaceMethod(User, "findOne", () => ({
+        select: async () => user
+    }));
+
+    const expiredResponse = createResponse();
+    await verifyPasswordResetCode({
+        body: { email: "member@example.com", code: "482619" }
+    }, expiredResponse);
+    assert.equal(expiredResponse.statusCode, 410);
+    assert.equal(user.passwordChangeCodeHash, undefined);
+
+    user = {
+        _id: "password-reset-user",
+        passwordHash: await bcrypt.hash("current-password", 4),
+        passwordChangeCodeHash: await bcrypt.hash("482619", 4),
+        passwordChangeCodeAttempts: 4,
+        passwordChangeCodeExpiresAt: new Date(Date.now() + 60_000),
+        save: async () => {}
+    };
+    const lockedResponse = createResponse();
+    await verifyPasswordResetCode({
+        body: { email: "member@example.com", code: "000000" }
+    }, lockedResponse);
+    assert.equal(lockedResponse.statusCode, 429);
+    assert.equal(user.passwordChangeCodeHash, undefined);
 });
 
 test("production sessions use cross-origin secure cookies by default", async () => {

@@ -10,6 +10,7 @@ import Course from "../model/Course.js";
 import CourseEnrollment from "../model/CourseEnrollment.js";
 import EmailVerification from "../model/EmailVerification.js";
 import { ProductPurchase, VipSubscription } from "../model/Product.js";
+import Review from "../model/Review.js";
 import User from "../model/User.js";
 import {
     deleteCurrentUser,
@@ -49,6 +50,7 @@ const mockProfileSyncUpdates = () => {
         Course,
         CourseEnrollment,
         ProductPurchase,
+        Review,
         VipSubscription
     ].forEach((model) => replaceMethod(model, "updateMany", async () => ({ acknowledged: true })));
 };

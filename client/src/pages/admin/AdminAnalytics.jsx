@@ -10,6 +10,7 @@ import {
   Image,
   Mail,
   MessageCircle,
+  Package,
   Pencil,
   Play,
   Plus,
@@ -36,6 +37,12 @@ import {
   uploadBlogMedia
 } from '../../utils/blogMedia.js';
 import { requestBlogApi } from '../../utils/blogApi.js';
+import {
+  createAdminReview,
+  deleteAdminReview,
+  getAdminReviews,
+  updateAdminReview
+} from '../../utils/reviewsApi.js';
 import {
   getCommunityMediaValidationError,
   uploadCommunityMedia
@@ -422,6 +429,18 @@ const managementSections = [
     sources: [{ key: 'contactPage', label: 'Contact page', collections: ['supportStats', 'contactInfo', 'faqs'] }]
   },
   {
+    id: 'multicards',
+    label: 'Service Manage',
+    description: 'Manage service cards, free-signal steps and the IB & Dealership partnership section.',
+    icon: Package,
+    accent: 'text-lime-200 border-lime-300/20 bg-lime-300/10',
+    sources: [{
+      key: 'multicardsPage',
+      label: 'Multicards page',
+      collections: ['services', 'freeSignals.steps', 'partnerSection.benefits']
+    }]
+  },
+  {
     id: 'reviews',
     label: 'Reviews Manage',
     description: 'View all review page information and manage individual client testimonials.',
@@ -575,6 +594,9 @@ const AdminAnalytics = () => {
     accountOpeningContentLoading,
     saveAccountOpeningPage,
     saveCommunityPage,
+    saveMulticardsPage,
+    multicardsContentLoading,
+    multicardsContentError,
     accountManagementPdf,
     accountManagementPdfLoaded,
     accountManagementPdfError,
@@ -614,6 +636,27 @@ const AdminAnalytics = () => {
   const [communityBanConfirmation, setCommunityBanConfirmation] = useState(null);
   const [blogPostSaving, setBlogPostSaving] = useState(false);
   const [blogMediaUploading, setBlogMediaUploading] = useState(false);
+  const [reviewRecords, setReviewRecords] = useState([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewSaving, setReviewSaving] = useState(false);
+
+  const loadReviews = useCallback(async () => {
+    setReviewLoading(true);
+    try {
+      const result = await getAdminReviews();
+      if (!Array.isArray(result.reviews)) throw new Error('The review list response is invalid.');
+      setReviewRecords(result.reviews);
+      setReviewError('');
+      return true;
+    } catch (error) {
+      console.error('Unable to load reviews for admin management.', error);
+      setReviewError(error.message || 'Reviews could not be loaded.');
+      return false;
+    } finally {
+      setReviewLoading(false);
+    }
+  }, []);
 
   const loadCommunityPosts = useCallback(async (page = 1, append = false) => {
     try {
@@ -725,6 +768,8 @@ const AdminAnalytics = () => {
   const activeSource = activeSection.sources.find(({ key }) => key === selectedSourceKey) || activeSection.sources[0];
   const currentData = activeSource.key === 'communityPage'
     ? { ...siteContent.communityPage, initialPosts: communityPosts }
+    : activeSource.key === 'reviewsData'
+      ? { ...(siteContent.reviewsData || {}), testimonials: reviewRecords, totalCount: reviewRecords.length }
     : siteContent[activeSource.key];
   const currentCollection = activeSource.collections.includes(selectedCollectionKey)
     ? selectedCollectionKey
@@ -739,6 +784,7 @@ const AdminAnalytics = () => {
     setActiveSectionId(section.id);
     setActiveSourceKey(section.sources[0].key);
     setContentDraft(null);
+    if (section.id === 'reviews') void loadReviews();
     if (section.id === 'community') {
       setCommunityPostsLoading(true);
       setCommunityPostsError('');
@@ -766,6 +812,18 @@ const AdminAnalytics = () => {
       }
       if (activeSource.key === 'communityPage') {
         await saveCommunityPage(contentToSave);
+        return true;
+      }
+      if (activeSource.key === 'multicardsPage') {
+        if (multicardsContentLoading) {
+          toast.error('Multicards content is still loading. Please try again in a moment.');
+          return false;
+        }
+        if (multicardsContentError) {
+          toast.error('Multicards content could not be loaded. Retry before making changes.');
+          return false;
+        }
+        await saveMulticardsPage(contentToSave);
         return true;
       }
       if (activeSource.key === 'accountOpeningPage') {
@@ -876,6 +934,18 @@ const AdminAnalytics = () => {
       return;
     }
     setPendingLegalFile(null);
+    if (activeSource.key === 'reviewsData') {
+      if (reviewLoading || reviewError) {
+        toast.error(reviewLoading ? 'Wait for reviews to finish loading.' : 'Retry loading reviews before editing them.');
+        return;
+      }
+      const original = index === null
+        ? { name: '', role: 'Investrade Client', location: '', image: '', rating: 5, review: '' }
+        : structuredClone(records[index]);
+      setRecordDraft(original);
+      setEditingRecordIndex(index);
+      return;
+    }
     if (activeSource.key === 'blogs') {
       const template = records[0] || dummyData.blogs[0];
       const original = index === null ? makeBlankRecord(template) : structuredClone(records[index]);
@@ -933,6 +1003,45 @@ const AdminAnalytics = () => {
   const saveRecord = async (event) => {
     event.preventDefault();
     const nextRecord = structuredClone(recordDraft);
+    if (activeSource.key === 'reviewsData') {
+      nextRecord.name = typeof nextRecord.name === 'string' ? nextRecord.name.trim() : '';
+      nextRecord.review = typeof nextRecord.review === 'string' ? nextRecord.review.trim() : '';
+      nextRecord.rating = Number(nextRecord.rating);
+      if (!nextRecord.name) {
+        toast.error('Enter the reviewer name.');
+        return;
+      }
+      if (!Number.isInteger(nextRecord.rating) || nextRecord.rating < 1 || nextRecord.rating > 5) {
+        toast.error('Choose a rating from 1 to 5 stars.');
+        return;
+      }
+      if (nextRecord.review.length < 10 || nextRecord.review.length > 2000) {
+        toast.error('Review text must be between 10 and 2,000 characters.');
+        return;
+      }
+
+      const reviewId = editingRecordIndex === null ? null : records[editingRecordIndex]?.id;
+      if (editingRecordIndex !== null && !reviewId) {
+        toast.error('This review is missing its ID and cannot be updated.');
+        return;
+      }
+      setReviewSaving(true);
+      try {
+        const result = editingRecordIndex === null
+          ? await createAdminReview(nextRecord)
+          : await updateAdminReview(reviewId, nextRecord);
+        setRecordDraft(null);
+        setEditingRecordIndex(null);
+        const refreshed = await loadReviews();
+        toast.success(refreshed ? result.message : `${result.message} The list could not be refreshed yet.`);
+      } catch (error) {
+        console.error('Unable to save managed review.', error);
+        toast.error(error.message || 'The review could not be saved.');
+      } finally {
+        setReviewSaving(false);
+      }
+      return;
+    }
     if (activeSource.key === 'blogs') {
       await saveBlogPosts(event);
       return;
@@ -1256,6 +1365,25 @@ const AdminAnalytics = () => {
 
   const deleteRecord = async () => {
     const requestedDeleteRecord = records[deleteRecordIndex];
+    if (activeSource.key === 'reviewsData') {
+      if (!requestedDeleteRecord?.id) {
+        toast.error('This review is missing its ID and cannot be deleted.');
+        return;
+      }
+      setReviewSaving(true);
+      try {
+        const result = await deleteAdminReview(requestedDeleteRecord.id);
+        setDeleteRecordIndex(null);
+        const refreshed = await loadReviews();
+        toast.success(refreshed ? result.message : `${result.message} The list could not be refreshed yet.`);
+      } catch (error) {
+        console.error('Unable to delete managed review.', error);
+        toast.error(error.message || 'The review could not be deleted.');
+      } finally {
+        setReviewSaving(false);
+      }
+      return;
+    }
     if (
       activeSource.key === 'accountOpeningPage'
       && currentCollection === 'psxRegistration.formFields'
@@ -1407,7 +1535,7 @@ const AdminAnalytics = () => {
         recordDraft,
         '',
         ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)
-      ).filter(({ path }) => !(
+      ).filter(({ path }) => !(activeSource.key === 'reviewsData' && path === 'role') && !(
       activeSource.key === 'blogs'
         && [
           'author.avatar', 'author.name', 'author.role', 'isLiked', 'likesCount',
@@ -1693,6 +1821,7 @@ const AdminAnalytics = () => {
                       (activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving))
                       || (activeSource.key === 'blogs' && (blogsLoading || blogsError || blogPostSaving))
                       || (activeSource.key === 'footerData' && (footerContentLoading || footerContentError || footerContentSaving))
+                      || (activeSource.key === 'reviewsData' && (reviewLoading || Boolean(reviewError) || reviewSaving))
                     }
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-3.5 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-emerald-200"
                   >
@@ -1700,6 +1829,25 @@ const AdminAnalytics = () => {
                     Add item
                   </button>
                 </div>
+
+                {activeSource.key === 'reviewsData' && (
+                  <div className="flex flex-col gap-3 rounded-xl border border-amber-300/15 bg-amber-300/[0.04] p-3 text-xs text-gray-300 sm:flex-row sm:items-center sm:justify-between">
+                    {reviewLoading ? (
+                      <p role="status">Loading reviews from the shared database...</p>
+                    ) : reviewError ? (
+                      <p role="alert" className="text-rose-200">{reviewError}</p>
+                    ) : (
+                      <p>
+                          {reviewRecords.length} reviews in the shared database. Client reviews publish immediately; the account role is sourced from the client profile.
+                      </p>
+                    )}
+                    {reviewError && (
+                      <button type="button" disabled={reviewLoading} onClick={() => void loadReviews()} className="font-bold text-amber-100 underline underline-offset-2 disabled:opacity-50">
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {activeSource.key === 'communityPage' && (
                   <div className="flex flex-col gap-2 rounded-xl border border-sky-300/15 bg-sky-300/[0.04] p-3 text-xs text-gray-300 sm:flex-row sm:items-center sm:justify-between">
@@ -1778,8 +1926,11 @@ const AdminAnalytics = () => {
                               </span>
                             )}
                             {record.rating && (
-                              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-amber-200">
-                                <Star className="h-3 w-3 fill-current" />{record.rating}
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-amber-200" aria-label={`${record.rating} out of 5 stars`}>
+                                {isReviewManagement
+                                  ? [1, 2, 3, 4, 5].map((star) => <Star key={star} className={`h-3 w-3 ${star <= record.rating ? 'fill-current' : 'text-gray-700'}`} />)
+                                  : <Star className="h-3 w-3 fill-current" />}
+                                {record.rating}
                               </span>
                             )}
                           </div>
@@ -1962,7 +2113,7 @@ const AdminAnalytics = () => {
                       </article>
                     );
                   })}
-                  {!records.length && !communityPostsLoading && !communityPostsError && (
+                  {!records.length && !communityPostsLoading && !communityPostsError && !reviewLoading && !reviewError && (
                     <div className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-xs text-gray-500 md:col-span-2">
                       {activeSource.key === 'communityPage' ? 'No live community posts yet. Publish the first post from here or the client community page.' : 'No items in this list yet. Use Add item to create the first one.'}
                     </div>
@@ -2052,12 +2203,16 @@ const AdminAnalytics = () => {
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">{readableLabel(currentCollection || activeSource.label)}</span>
                 <h2 className="mt-1 text-xl font-black text-white">
-                  {activeSource.key === 'communityPage'
+                  {activeSource.key === 'reviewsData'
+                    ? `${editingRecordIndex === null ? 'Create' : 'Edit'} client review`
+                    : activeSource.key === 'communityPage'
                     ? `${editingRecordIndex === null ? 'Create' : 'Edit'} community post`
                     : `${editingRecordIndex === null ? 'Create' : 'Edit'} content item`}
                 </h2>
                 <p className="mt-1 text-xs text-gray-400">
-                  {activeSource.key === 'communityPage'
+                  {activeSource.key === 'reviewsData'
+                    ? 'Manage the reviewer, their star rating, and whether the review is visible publicly.'
+                    : activeSource.key === 'communityPage'
                     ? 'This post will be saved to the shared feed and visible to community members.'
                     : 'Update fields used by the corresponding public website section.'}
                 </p>
@@ -2080,7 +2235,7 @@ const AdminAnalytics = () => {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {draftFields.map(({ path, value }) => (
-                <div key={path} className={`space-y-2 ${typeof value === 'string' && value.length > 90 ? 'sm:col-span-2' : ''}`}>
+                <div key={path} className={`space-y-2 ${(path === 'review' && activeSource.key === 'reviewsData') || (typeof value === 'string' && value.length > 90) ? 'sm:col-span-2' : ''}`}>
                 <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
@@ -2153,6 +2308,23 @@ const AdminAnalytics = () => {
                   >
                       {communityCategories.map((category) => <option key={category} value={category}>{category}</option>)}
                   </select>
+                ) : path === 'rating' && activeSource.key === 'reviewsData' ? (
+                  <div className="flex items-center gap-1" role="radiogroup" aria-label="Review rating">
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <button
+                        key={rating}
+                        type="button"
+                        role="radio"
+                        aria-checked={Number(value) === rating}
+                        aria-label={`${rating} star${rating > 1 ? 's' : ''}`}
+                        onClick={() => updateRecordField(path, rating)}
+                        className="rounded-md p-1 text-amber-300 hover:scale-110"
+                      >
+                        <Star className={`h-6 w-6 ${rating <= Number(value) ? 'fill-current' : 'text-gray-600'}`} />
+                      </button>
+                    ))}
+                    <span className="ml-2 text-xs text-gray-400">{value} / 5</span>
+                  </div>
                 ) : path === 'content' && activeSource.key === 'communityPage' ? (
                   <textarea
                       rows={6}
@@ -2343,15 +2515,17 @@ const AdminAnalytics = () => {
             )}
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/10 bg-amber-300/[0.04] p-3 text-[10px] leading-relaxed text-gray-400">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-              {activeSource.key === 'blogs'
+              {activeSource.key === 'reviewsData'
+                ? 'Reviews are published immediately. Client account roles are fetched from the profile and shown with the Investrade prefix.'
+                : activeSource.key === 'blogs'
                 ? 'Blog content, author details, and media are saved to the shared backend. Likes and reader comments are preserved when editing a post.'
                 : activeSource.key === 'communityPage'
                 ? 'Hide policy-violating posts or comments to replace them with a privacy notice. Community bans do not suspend member accounts and can be reversed.'
                 : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
-              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
                 <Check className="h-4 w-4" />
                 {legalLinkFileBusy
                   ? 'Saving document...'
@@ -2361,6 +2535,10 @@ const AdminAnalytics = () => {
                   ? 'Saving blog...'
                   : communityPostSaving
                   ? 'Saving post...'
+                  : reviewSaving
+                  ? 'Saving review...'
+                  : activeSource.key === 'reviewsData'
+                    ? editingRecordIndex === null ? 'Create review' : 'Save review'
                   : activeSource.key === 'blogs'
                     ? editingRecordIndex === null ? 'Publish blog' : 'Save blog'
                     : activeSource.key === 'communityPage'
@@ -2382,7 +2560,9 @@ const AdminAnalytics = () => {
                   {activeSource.key === 'blogs' ? 'Delete this blog post?' : 'Delete this content item?'}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-gray-400">
-                  {activeSource.key === 'blogs'
+                  {activeSource.key === 'reviewsData'
+                    ? 'This review will be permanently removed from the shared database and client-facing review page.'
+                    : activeSource.key === 'blogs'
                     ? 'This blog will be permanently removed from the shared database and client-facing blog pages.'
                     : activeSource.key === 'footerData'
                       ? 'This Footer item will be removed from the shared database and client-facing Footer.'

@@ -87,9 +87,21 @@ const renderTemplate = (template, values) => template.replace(
 );
 
 export const buildVerificationEmail = async ({ name, code, purpose = "signup" }) => {
+    const passwordResetTemplate = {
+        ...dummyData.passwordChangeEmail,
+        subject: "Your Investrade password reset code",
+        preheader: "Use this code to securely reset your Investrade password.",
+        heading: "Reset your password",
+        intro: "We received a request to reset the password on your Investrade account. Enter this one-time code on the password reset page to continue.",
+        plainTextTemplate: "Hi {{name}},\n\nWe received a request to reset the password on your Investrade account. Enter this one-time code on the password reset page to continue:\n\n{{code}}\n\nThis code expires in {{expiresInMinutes}} minutes. Never share it. If you did not request this reset, ignore this email and secure your account.\n\nInvestrade",
+        htmlTemplate: dummyData.passwordChangeEmail.htmlTemplate.map((line) => (
+            line.replace("this change", "this reset")
+        ))
+    };
     const templates = {
         "account-deletion": dummyData.accountDeletionEmail,
         "password-change": dummyData.passwordChangeEmail,
+        "password-reset": passwordResetTemplate,
         signup: dummyData.verificationEmail
     };
     const template = templates[purpose];
@@ -242,13 +254,13 @@ export const buildVipReceiptEmail = ({ name, subscription, confirmedAt = new Dat
     const safeLogoAlt = escapeHtml(template.logoAlt || "Investrade");
     const safePaymentMethod = subscription.paymentMethod === "qr" ? "QR / bank transfer" : "Card";
     const preheader = escapeHtml(isDemoPayment
-        ? `Demo VIP subscription activated for ${subscription.marketName}. No real payment was processed.`
+        ? `VIP subscription activated for ${subscription.marketName}. No real payment was processed.`
         : `Payment confirmed for ${subscription.marketName} VIP subscription.`);
     const text = [
         `Hello ${name || "Client"},`,
         "",
         isDemoPayment
-            ? "Your demo VIP subscription has been activated. No real payment was processed or charged."
+            ? "Your VIP subscription has been activated. No real payment was processed or charged."
             : "Your VIP subscription payment has been confirmed.",
         `Receipt: ${receiptId}`,
         `Date: ${receiptDate}`,
@@ -271,13 +283,13 @@ export const buildVipReceiptEmail = ({ name, subscription, confirmedAt = new Dat
         `<tr><td align="center" style="padding:30px 24px 24px;background:#102416"><img src="${safeLogoUrl}" width="230" alt="${safeLogoAlt}" draggable="false" style="display:block;width:230px;max-width:80%;height:auto;border:0;outline:none;text-decoration:none;pointer-events:none;user-select:none;-ms-interpolation-mode:bicubic"></td></tr>`,
         "<tr><td style=\"padding:12px 28px 32px\">",
         "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">VIP payment receipt</p>",
-        `<h1 style="margin:0 0 16px;color:#f7fee7;font-size:28px;line-height:1.25">${isDemoPayment ? "Demo subscription activated" : "Payment confirmed"}</h1>`,
+        `<h1 style="margin:0 0 16px;color:#f7fee7;font-size:28px;line-height:1.25">${isDemoPayment ? "Subscription activated" : "Payment confirmed"}</h1>`,
         `<p style="margin:0 0 20px;color:#d1d5db;font-size:15px;line-height:1.7">Hello ${safeName}, your VIP subscription is active. Thank you for choosing Investrade.</p>`,
         ...(isDemoPayment ? [
-            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This test activation did not charge or transfer any money.</td></tr></table>"
+            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>This activation did not charge or transfer any money.</td></tr></table>"
         ] : []),
         "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:18px 20px;background:#101d12;border:1px solid #365314;border-radius:14px\">",
-        `<p style="margin:0 0 6px;color:#aab5a8;font-size:12px">${isDemoPayment ? "Demo plan amount" : "Amount paid"}</p>`,
+        `<p style="margin:0 0 6px;color:#aab5a8;font-size:12px">${isDemoPayment ? "Amount (not charged)" : "Amount paid"}</p>`,
         `<p style="margin:0;color:#bef264;font-size:28px;font-weight:bold;line-height:1.2">${safePrice}</p>`,
         "</td></tr></table>",
         "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
@@ -298,7 +310,7 @@ export const buildVipReceiptEmail = ({ name, subscription, confirmedAt = new Dat
     ].join("\n");
 
     return {
-        subject: `${isDemoPayment ? "VIP demo activation" : "VIP payment receipt"} - ${receiptId}`,
+        subject: `${isDemoPayment ? "VIP subscription activation" : "VIP payment receipt"} - ${receiptId}`,
         text,
         html
     };
@@ -331,10 +343,10 @@ export const buildVipAdminNotificationEmail = ({ subscription }) => {
         timeZone: "Asia/Karachi"
     }).format(confirmedAt)} PKT`;
     return {
-        subject: `New VIP demo activation - ${subscription.id || subscription._id.toString()}`,
+        subject: `New VIP subscription activation - ${subscription.id || subscription._id.toString()}`,
         text: [
-            "A new VIP demo subscription was activated.",
-            "Demo mode: no real payment was processed.",
+            "A new VIP subscription was activated.",
+            "No real payment was processed.",
             `Customer: ${subscription.customerName} <${subscription.customerEmail}>`,
             `Market: ${subscription.marketName}`,
             `Plan: ${subscription.plan}`,
@@ -352,13 +364,13 @@ export const buildVipAdminNotificationEmail = ({ subscription }) => {
             `<tr><td align="center" style="padding:30px 24px 24px;background:#102416"><img src="${escapeHtml(logoUrl.href)}" width="230" alt="${escapeHtml(template.logoAlt || "Investrade")}" draggable="false" style="display:block;width:230px;max-width:80%;height:auto;border:0"></td></tr>`,
             "<tr><td style=\"padding:12px 28px 32px\">",
             "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">Admin notification</p>",
-            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:26px;line-height:1.25\">New VIP demo activation</h1>",
-            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This test activation did not charge or transfer any money.</p>",
+            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:26px;line-height:1.25\">New VIP subscription activation</h1>",
+            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>This activation did not charge or transfer any money.</p>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Customer</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${customerName}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Email</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px;word-break:break-all">${customerEmail}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Market / plan</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${marketName} · ${plan}</td></tr>`,
-            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Demo amount</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${price}</td></tr>`,
+            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Amount (not charged)</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${price}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Receipt ID</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${receiptId}</td></tr>`,
             `<tr><td style="padding:11px 8px 0 0;color:#8f9b8e;font-size:12px">Activated</td><td align="right" style="padding:11px 0 0;color:#bef264;font-size:12px;font-weight:bold">${confirmedTime}</td></tr>`,
             "</table>",
@@ -413,16 +425,16 @@ export const buildProductPurchaseReceiptEmail = ({ name, purchase }) => {
     }).format(activatedAt);
 
     return {
-        subject: `Product demo activation - ${receiptId}`,
+        subject: `Product subscription activation - ${receiptId}`,
         text: [
             `Hello ${name || "Client"},`,
             "",
-            `Your demo subscription for ${purchase.productTitle || "your product"} is active.`,
-            "DEMO MODE: No real payment was processed or charged.",
+            `Your subscription for ${purchase.productTitle || "your product"} is active.`,
+            "No real payment was processed or charged.",
             `Receipt: ${receiptId}`,
             `Product: ${purchase.productTitle || "Product subscription"}`,
             `Plan: ${purchase.plan || "Standard"}`,
-            `Demo amount: ${purchase.pricePKR || "Not specified"}`,
+            `Amount (not charged): ${purchase.pricePKR || "Not specified"}`,
             `Payment method: ${safePaymentMethod}`,
             `Activated: ${receiptDate} · ${receiptTime}`,
             "",
@@ -433,17 +445,17 @@ export const buildProductPurchaseReceiptEmail = ({ name, purchase }) => {
             "<html lang=\"en\">",
             "<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>",
             "<body style=\"margin:0;padding:0;background:#f2f5ef;font-family:Arial,Helvetica,sans-serif;color:#142017\">",
-            `<div style="display:none;max-height:0;overflow:hidden;opacity:0">Demo product subscription activated for ${safeTitle}. No real payment was processed.</div>`,
+            `<div style="display:none;max-height:0;overflow:hidden;opacity:0">Product subscription activated for ${safeTitle}. No real payment was processed.</div>`,
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background:#f2f5ef;padding:32px 12px\"><tr><td align=\"center\">",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;background:#07110a;border:1px solid #d5e5c7;border-radius:20px;overflow:hidden\">",
             `<tr><td align="center" style="padding:30px 24px 24px;background:#102416"><img src="${safeLogoUrl}" width="230" alt="${escapeHtml(template.logoAlt || "Investrade")}" draggable="false" style="display:block;width:230px;max-width:80%;height:auto;border:0"></td></tr>`,
             "<tr><td style=\"padding:12px 28px 32px\">",
             "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">Product subscription receipt</p>",
-            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:28px;line-height:1.25\">Demo subscription activated</h1>",
+            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:28px;line-height:1.25\">Subscription activated</h1>",
             `<p style="margin:0 0 20px;color:#d1d5db;font-size:15px;line-height:1.7">Hello ${safeName}, your subscription for ${safeTitle} is active.</p>`,
-            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This test activation did not charge or transfer any money.</td></tr></table>",
+            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>This activation did not charge or transfer any money.</td></tr></table>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:18px 20px;background:#101d12;border:1px solid #365314;border-radius:14px\">",
-            "<p style=\"margin:0 0 6px;color:#aab5a8;font-size:12px\">Demo plan amount</p>",
+            "<p style=\"margin:0 0 6px;color:#aab5a8;font-size:12px\">Amount (not charged)</p>",
             `<p style="margin:0;color:#bef264;font-size:28px;font-weight:bold;line-height:1.2">${safePrice}</p>`,
             "</td></tr></table>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
@@ -490,8 +502,8 @@ export const buildProductPurchaseReceiptPdf = (purchase) => {
         ["Email", purchase.customerEmail || "Not available"],
         ["Product", purchase.productTitle || "Product subscription"],
         ["Plan", purchase.plan || "Standard"],
-        ["Demo amount", purchase.pricePKR || "Not specified"],
-        ["Payment method", purchase.paymentMethod === "qr" ? "QR / bank transfer (demo)" : "Card (demo)"],
+        ["Amount (not charged)", purchase.pricePKR || "Not specified"],
+        ["Payment method", purchase.paymentMethod === "qr" ? "QR / bank transfer" : "Card"],
         ["Status", purchase.status || "APPROVED"],
         ["Activated", `${receiptDate} PKT`]
     ];
@@ -535,10 +547,10 @@ export const buildProductPurchaseReceiptPdf = (purchase) => {
         "/F1 11 Tf",
         "0.40 0.25 0.04 rg",
         "1 0 0 1 66 166 Tm",
-        "(DEMO MODE - NO REAL PAYMENT WAS PROCESSED OR CHARGED) Tj",
+        "(NO PAYMENT PROCESSED OR CHARGED) Tj",
         "/F1 9 Tf",
         "1 0 0 1 66 146 Tm",
-        "(This document confirms a demo subscription only.) Tj",
+        "(This record is not proof of payment.) Tj",
         "1 0 0 1 66 130 Tm",
         "(It is not proof of a real payment or bank transfer.) Tj",
         "ET",
@@ -546,7 +558,7 @@ export const buildProductPurchaseReceiptPdf = (purchase) => {
         "/F1 8 Tf",
         "0.45 0.49 0.46 rg",
         "1 0 0 1 50 70 Tm",
-        "(Investrade - Automated demo receipt) Tj",
+        "(Investrade - Automated subscription receipt) Tj",
         "ET"
     ].join("\n");
     const objects = [
@@ -600,14 +612,14 @@ export const buildProductPurchaseAdminNotificationEmail = ({ purchase }) => {
         timeZone: "Asia/Karachi"
     }).format(activatedAt)} PKT`;
     return {
-        subject: `New product demo activation - ${receiptId}`,
+        subject: `New product subscription activation - ${receiptId}`,
         text: [
-            "A new product demo subscription was activated.",
-            "Demo mode: no real payment was processed.",
+            "A new product subscription was activated.",
+            "No real payment was processed.",
             `Customer: ${purchase.customerName || "Client"} <${purchase.customerEmail || ""}>`,
             `Product: ${purchase.productTitle || "Product subscription"}`,
             `Plan: ${purchase.plan || "Standard"}`,
-            `Demo amount: ${purchase.pricePKR || "Not specified"}`,
+            `Amount (not charged): ${purchase.pricePKR || "Not specified"}`,
             `Payment method: ${purchase.paymentMethod === "qr" ? "QR / bank transfer" : "Card"}`,
             `Receipt: ${receiptId}`,
             `Activated: ${confirmedTime}`
@@ -622,13 +634,13 @@ export const buildProductPurchaseAdminNotificationEmail = ({ purchase }) => {
             `<tr><td align="center" style="padding:30px 24px 24px;background:#102416"><img src="${escapeHtml(logoUrl.href)}" width="230" alt="${escapeHtml(template.logoAlt || "Investrade")}" draggable="false" style="display:block;width:230px;max-width:80%;height:auto;border:0"></td></tr>`,
             "<tr><td style=\"padding:12px 28px 32px\">",
             "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">Admin notification</p>",
-            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:26px;line-height:1.25\">New product demo activation</h1>",
-            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This test activation did not charge or transfer any money.</p>",
+            "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:26px;line-height:1.25\">New product subscription activation</h1>",
+            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>This activation did not charge or transfer any money.</p>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Customer</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${customerName}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Email</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px;word-break:break-all">${customerEmail}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Product / plan</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${productTitle} · ${plan}</td></tr>`,
-            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Demo amount</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${price}</td></tr>`,
+            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Amount (not charged)</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${price}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Payment method</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${paymentMethod}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Receipt ID</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${escapeHtml(receiptId)}</td></tr>`,
             `<tr><td style="padding:11px 8px 0 0;color:#8f9b8e;font-size:12px">Activated</td><td align="right" style="padding:11px 0 0;color:#bef264;font-size:12px;font-weight:bold">${confirmedTime}</td></tr>`,
@@ -779,16 +791,16 @@ export const buildCourseEnrollmentReceiptEmail = ({ name, enrollment }) => {
     }).format(context.receiptDate)} PKT`;
 
     return {
-        subject: `Academy demo enrollment - ${context.receiptId}`,
+        subject: `Academy enrollment - ${context.receiptId}`,
         text: [
             `Hello ${name || enrollment.customerName || "Client"},`,
             "",
-            `Your demo enrollment for ${enrollment.courseTitle || "your Academy course"} is active.`,
-            "DEMO MODE: No real payment was processed or charged.",
+            `Your enrollment for ${enrollment.courseTitle || "your Academy course"} is active.`,
+            "No real payment was processed or charged.",
             `Receipt: ${context.receiptId}`,
             `Course: ${enrollment.courseTitle || "Academy course"}`,
-            `Demo amount: ${enrollment.pricePKR || "Not specified"}`,
-            `Payment status: ${enrollment.paymentStatus || "Demo"}`,
+            `Amount (not charged): ${enrollment.pricePKR || "Not specified"}`,
+            `Payment status: ${enrollment.paymentStatus === "Demo" ? "No payment processed" : enrollment.paymentStatus || "Not specified"}`,
             `Date: ${context.formattedDate} · ${receiptTime}`,
             "",
             "Your course is available in your client dashboard.",
@@ -798,7 +810,7 @@ export const buildCourseEnrollmentReceiptEmail = ({ name, enrollment }) => {
             "<!doctype html>",
             "<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>",
             "<body style=\"margin:0;padding:0;background:#f2f5ef;font-family:Arial,Helvetica,sans-serif;color:#142017\">",
-            `<div style="display:none;max-height:0;overflow:hidden;opacity:0">Demo Academy enrollment for ${context.safeCourseTitle}. No real payment was processed.</div>`,
+            `<div style="display:none;max-height:0;overflow:hidden;opacity:0">Academy enrollment for ${context.safeCourseTitle}. No real payment was processed.</div>`,
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background:#f2f5ef;padding:32px 12px\"><tr><td align=\"center\">",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;background:#07110a;border:1px solid #d5e5c7;border-radius:20px;overflow:hidden\">",
             `<tr><td align=\"center\" style="padding:30px 24px 24px;background:#102416"><img src="${context.safeLogoUrl}" width="230" alt="${escapeHtml(dummyData.verificationEmail.logoAlt || "Investrade")}" draggable="false" style="display:block;width:230px;max-width:80%;height:auto;border:0"></td></tr>`,
@@ -806,16 +818,16 @@ export const buildCourseEnrollmentReceiptEmail = ({ name, enrollment }) => {
             "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">Academy enrollment receipt</p>",
             "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:28px;line-height:1.25\">Course access confirmed</h1>",
             `<p style="margin:0 0 20px;color:#d1d5db;font-size:15px;line-height:1.7">Hello ${safeName}, your enrollment for <strong>${context.safeCourseTitle}</strong> is active.</p>`,
-            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This receipt confirms a demo enrollment only; no money was charged or transferred.</td></tr></table>",
+            "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 20px\"><tr><td style=\"padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>No money was charged or transferred for this enrollment.</td></tr></table>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Receipt reference</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px;font-weight:bold;word-break:break-all">${context.safeReceiptId}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Course</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${context.safeCourseTitle}</td></tr>`,
-            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Demo amount</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${context.safePrice}</td></tr>`,
+            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Amount (not charged)</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${context.safePrice}</td></tr>`,
             `<tr><td style="padding:11px 8px 0 0;color:#8f9b8e;font-size:12px">Enrolled</td><td align="right" style="padding:11px 0 0;color:#bef264;font-size:12px;font-weight:bold">${context.formattedDate} · ${receiptTime}</td></tr>`,
             "</table>",
             "<p style=\"margin:24px 0 0;color:#aab5a8;font-size:13px;line-height:1.7\">Keep this email for your records. Your course is available from the client dashboard.</p>",
             "</td></tr>",
-            `<tr><td style="padding:18px 24px;background:#050a06;border-top:1px solid #1f3020;text-align:center;color:#71806f;font-size:11px;line-height:1.6">Investrade Academy · Automated demo receipt<br>© ${context.receiptYear} Investrade. All rights reserved.</td></tr>`,
+            `<tr><td style="padding:18px 24px;background:#050a06;border-top:1px solid #1f3020;text-align:center;color:#71806f;font-size:11px;line-height:1.6">Investrade Academy · Automated receipt<br>© ${context.receiptYear} Investrade. All rights reserved.</td></tr>`,
             "</table></td></tr></table>",
             "</body></html>"
         ].join("\n")
@@ -825,14 +837,14 @@ export const buildCourseEnrollmentReceiptEmail = ({ name, enrollment }) => {
 export const buildCourseEnrollmentAdminNotificationEmail = ({ enrollment }) => {
     const context = getCourseEnrollmentEmailContext(enrollment);
     return {
-        subject: `New Academy demo enrollment - ${context.receiptId}`,
+        subject: `New Academy enrollment - ${context.receiptId}`,
         text: [
-            "A new Academy demo enrollment was created.",
-            "DEMO MODE: No real payment was processed or charged.",
+            "A new Academy enrollment was created.",
+            "No real payment was processed or charged.",
             `Customer: ${enrollment.customerName || "Client"}`,
             `Email: ${enrollment.customerEmail || "Not available"}`,
             `Course: ${enrollment.courseTitle || "Academy course"}`,
-            `Demo amount: ${enrollment.pricePKR || "Not specified"}`,
+            `Amount (not charged): ${enrollment.pricePKR || "Not specified"}`,
             `Receipt: ${context.receiptId}`,
             `Date: ${context.formattedDate}`
         ].join("\n"),
@@ -845,12 +857,12 @@ export const buildCourseEnrollmentAdminNotificationEmail = ({ enrollment }) => {
             "<tr><td style=\"padding:12px 28px 32px\">",
             "<p style=\"margin:16px 0 10px;color:#84cc16;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase\">Admin notification</p>",
             "<h1 style=\"margin:0 0 16px;color:#f7fee7;font-size:26px;line-height:1.25\">New course enrollment</h1>",
-            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>DEMO MODE — NO REAL PAYMENT</strong><br>This enrollment did not charge or transfer money.</p>",
+            "<p style=\"margin:0 0 20px;padding:12px 16px;background:#281a08;border:1px solid #8a5a16;border-radius:12px;color:#fcd34d;font-size:12px;line-height:1.6\"><strong>NO PAYMENT PROCESSED</strong><br>This enrollment did not charge or transfer money.</p>",
             "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">",
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Customer</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${context.safeCustomerName}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Email</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px;word-break:break-all">${context.safeCustomerEmail}</td></tr>`,
             `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Course</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#f7fee7;font-size:12px">${context.safeCourseTitle}</td></tr>`,
-            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Demo amount</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${context.safePrice}</td></tr>`,
+            `<tr><td style="padding:11px 8px 11px 0;border-bottom:1px solid #1f3020;color:#8f9b8e;font-size:12px">Amount (not charged)</td><td align="right" style="padding:11px 0;border-bottom:1px solid #1f3020;color:#bef264;font-size:12px;font-weight:bold">${context.safePrice}</td></tr>`,
             `<tr><td style="padding:11px 8px 0 0;color:#8f9b8e;font-size:12px">Receipt</td><td align="right" style="padding:11px 0 0;color:#f7fee7;font-size:12px">${context.safeReceiptId}</td></tr>`,
             "</table></td></tr>",
             "<tr><td style=\"padding:18px 24px;background:#050a06;border-top:1px solid #1f3020;text-align:center;color:#71806f;font-size:11px\">Investrade · Automated admin notification</td></tr>",
@@ -883,8 +895,8 @@ export const buildCourseEnrollmentReceiptPdf = (enrollment) => {
         ["Customer", enrollment.customerName || "Client"],
         ["Email", enrollment.customerEmail || "Not available"],
         ["Course", enrollment.courseTitle || "Academy course"],
-        ["Demo amount", enrollment.pricePKR || "Not specified"],
-        ["Payment status", enrollment.paymentStatus || "Demo"],
+        ["Amount (not charged)", enrollment.pricePKR || "Not specified"],
+        ["Payment status", enrollment.paymentStatus === "Demo" ? "No payment processed" : enrollment.paymentStatus || "Not specified"],
         ["Enrollment status", enrollment.status || "ACTIVE"],
         ["Enrolled", `${receiptDate} PKT`]
     ];
@@ -904,11 +916,11 @@ export const buildCourseEnrollmentReceiptPdf = (enrollment) => {
         }),
         "q", "0.99 0.96 0.88 rg", "50 115 512 76 re f", "Q",
         "BT", "/F1 11 Tf", "0.40 0.25 0.04 rg",
-        "1 0 0 1 66 166 Tm", "(DEMO MODE - NO REAL PAYMENT WAS PROCESSED OR CHARGED) Tj",
-        "/F1 9 Tf", "1 0 0 1 66 146 Tm", "(This document confirms a demo course enrollment only.) Tj",
+        "1 0 0 1 66 166 Tm", "(NO PAYMENT PROCESSED OR CHARGED) Tj",
+        "/F1 9 Tf", "1 0 0 1 66 146 Tm", "(This record is not proof of payment.) Tj",
         "1 0 0 1 66 130 Tm", "(It is not proof of a real payment or bank transfer.) Tj", "ET",
         "BT", "/F1 8 Tf", "0.45 0.49 0.46 rg", "1 0 0 1 50 70 Tm",
-        "(Investrade Academy - Automated demo receipt) Tj", "ET"
+        "(Investrade Academy - Automated receipt) Tj", "ET"
     ].join("\n");
     const objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",

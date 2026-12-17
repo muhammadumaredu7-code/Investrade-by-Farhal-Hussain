@@ -1,201 +1,360 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  Star,
-  Quote,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Quote,
   Sparkles,
-  CheckCircle2,
+  Star,
   Users
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import { useAppContext } from '../../context/AppContext.jsx';
+import { useAuth } from '../../context/authContext.js';
+import {
+  createReview,
+  deleteReview,
+  getMyReviews,
+  getPublicReviews,
+  updateReview
+} from '../../utils/reviewsApi.js';
+
+const emptyDraft = { rating: 5, review: '' };
+const accountRoleLabels = {
+  admin: 'Admin',
+  client: 'Client',
+  team_member: 'Team Member',
+  user: 'Client',
+  vip_client: 'VIP Client'
+};
 
 const Reviews = () => {
   const { siteContent } = useAppContext();
-  const data = siteContent.reviewsData;
+  const { user, isLoading: authLoading } = useAuth();
+  const data = siteContent.reviewsData || {};
+  const [reviews, setReviews] = useState([]);
+  const [myReviewState, setMyReviewState] = useState({ userId: '', review: null });
+  const userId = user?._id || user?.id || '';
+  const myReview = userId && myReviewState.userId === String(userId) ? myReviewState.review : null;
+  const accountRole = `Investrade ${accountRoleLabels[user?.role] || 'Client'}`;
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isAutoplay, setIsAutoplay] = useState(true);
+  const [draft, setDraft] = useState(emptyDraft);
+  const [formOpen, setFormOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  // Continuous Auto Slider Animation (4 seconds interval)
+  const refreshReviews = useCallback(async () => {
+    const result = await getPublicReviews();
+    setReviews(result.reviews);
+    setError('');
+  }, []);
+
   useEffect(() => {
-    if (!isAutoplay || !data?.testimonials?.length) return;
+    let active = true;
+    getPublicReviews()
+      .then((result) => {
+        if (active) {
+          setReviews(result.reviews);
+          setError('');
+        }
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message || 'Reviews could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [user?.name, user?.username, user?.email, user?.image, user?.country, user?.role]);
 
-    const interval = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % data.testimonials.length);
-    }, 4000);
+  useEffect(() => {
+    let active = true;
+    if (!userId || authLoading) return () => { active = false; };
 
-    return () => clearInterval(interval);
-  }, [isAutoplay, data?.testimonials?.length]);
+    getMyReviews()
+      .then((result) => {
+        if (active) setMyReviewState({ userId: String(userId), review: result.reviews[0] || null });
+      })
+      .catch((loadError) => {
+        if (active) toast.error(loadError.message || 'Your review could not be loaded.');
+      });
+    return () => { active = false; };
+  }, [
+    authLoading,
+    userId,
+    user?.name,
+    user?.username,
+    user?.email,
+    user?.image,
+    user?.country,
+    user?.role
+  ]);
 
-  if (!data || !data.testimonials.length) return null;
+  useEffect(() => {
+    if (!isAutoplay || reviews.length < 2) return undefined;
+    const interval = window.setInterval(() => {
+      setCurrentIndex((index) => (index + 1) % reviews.length);
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [isAutoplay, reviews.length]);
 
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % data.testimonials.length);
+  const openReviewForm = () => {
+    setDraft(myReview
+      ? { rating: myReview.rating, review: myReview.review }
+      : emptyDraft);
+    setFormOpen(true);
   };
 
-  const handlePrev = () => {
-    setCurrentIndex((prev) => (prev - 1 + data.testimonials.length) % data.testimonials.length);
+  const handleSaveReview = async (event) => {
+    event.preventDefault();
+    const payload = {
+      rating: Number(draft.rating),
+      review: draft.review.trim()
+    };
+    if (!Number.isInteger(payload.rating) || payload.rating < 1 || payload.rating > 5) {
+      toast.error('Choose a rating from 1 to 5 stars.');
+      return;
+    }
+    if (payload.review.length < 10) {
+      toast.error('Please write at least 10 characters for your review.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const result = myReview
+        ? await updateReview(myReview.id, payload)
+        : await createReview(payload);
+      setMyReviewState({ userId: String(userId), review: result.review });
+      setFormOpen(false);
+      toast.success(result.message);
+      try {
+        await refreshReviews();
+      } catch (refreshError) {
+        console.error('Review was saved, but the public review list could not be refreshed.', refreshError);
+        setError(refreshError.message || 'The public review list could not be refreshed.');
+        toast.error('Your review was saved, but the public list could not be refreshed.');
+      }
+    } catch (saveError) {
+      console.error('Unable to save client review.', saveError);
+      toast.error(saveError.message || 'Your review could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const currentTestimonial = data.testimonials[currentIndex] || data.testimonials[0];
-  const totalReviewsCount = data.totalCount || data.testimonials.length;
+  const handleDeleteReview = async () => {
+    if (!myReview || !window.confirm('Delete your review? This cannot be undone.')) return;
+    setSaving(true);
+    try {
+      const result = await deleteReview(myReview.id);
+      setMyReviewState({ userId: String(userId), review: null });
+      setFormOpen(false);
+      setDraft(emptyDraft);
+      toast.success(result.message);
+      try {
+        await refreshReviews();
+      } catch (refreshError) {
+        console.error('Review was deleted, but the public review list could not be refreshed.', refreshError);
+        setError(refreshError.message || 'The public review list could not be refreshed.');
+        toast.error('Your review was deleted, but the public list could not be refreshed.');
+      }
+    } catch (deleteError) {
+      console.error('Unable to delete client review.', deleteError);
+      toast.error(deleteError.message || 'Your review could not be deleted.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activeIndex = currentIndex < reviews.length ? currentIndex : 0;
+  const currentReview = reviews[activeIndex];
+  const averageRating = reviews.length
+    ? (reviews.reduce((total, review) => total + review.rating, 0) / reviews.length).toFixed(1)
+    : '0.0';
+  const heading = data.heading || 'Trusted by traders worldwide';
 
   return (
-    <section className="w-full bg-[#020602] text-white font-sans py-20 px-4 sm:px-6 lg:px-8 relative overflow-hidden select-none border-t border-[#a3e635]/20">
-      
-      {/* ---------------- 1. BACKGROUND NEON GLOWS & GRID ---------------- */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] sm:w-[850px] h-[380px] bg-gradient-to-r from-[#a3e635]/10 via-[#bef264]/8 to-[#84cc16]/10 rounded-full opacity-60 pointer-events-none"></div>
+    <section className="relative w-full overflow-hidden border-t border-[#a3e635]/20 bg-[#020602] px-4 py-20 font-sans text-white sm:px-6 lg:px-8">
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[380px] w-[850px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-r from-[#a3e635]/10 via-[#bef264]/[0.08] to-[#84cc16]/10 opacity-60" />
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-30 [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)]" />
 
-      {/* Cyber Grid */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)] opacity-30 pointer-events-none"></div>
-
-      <div className="max-w-6xl mx-auto relative z-10 space-y-12">
-        
-        {/* ---------------- 2. SECTION HEADER WITH QUANTITY BADGE ---------------- */}
-        <div className="text-center max-w-2xl mx-auto space-y-3">
-          
-          <div className="flex items-center justify-center gap-3">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_15px_rgba(163,230,53,0.2)]">
-              <Sparkles className="w-3.5 h-3.5 text-[#a3e635] animate-spin" style={{ animationDuration: '6s' }} />
-              <span>{data.badge}</span>
-            </div>
-
-            {/* Total Quantity Badge */}
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#081b08] border border-[#a3e635]/40 text-white text-xs font-black shadow-lg">
-              <Users className="w-3.5 h-3.5 text-[#a3e635]" />
-              <span>{totalReviewsCount} Verified Reviews</span>
-            </div>
-          </div>
-
-          <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
-            {data.heading.split('Traders')[0]}{' '}
-            <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_25px_rgba(163,230,53,0.4)]">
-              Traders Worldwide
+      <div className="relative z-10 mx-auto max-w-6xl space-y-10">
+        <header className="mx-auto max-w-2xl space-y-3 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#a3e635]/30 bg-[#a3e635]/10 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-[#a3e635]">
+              <Sparkles className="h-3.5 w-3.5" />
+              {data.badge || 'Client Feedback'}
             </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#a3e635]/40 bg-[#081b08] px-3.5 py-1.5 text-xs font-black text-white">
+              <Users className="h-3.5 w-3.5 text-[#a3e635]" />
+              {reviews.length} reviews
+            </span>
+          </div>
+          <h2 className="text-3xl font-black leading-tight tracking-tight sm:text-5xl">
+            {heading}
           </h2>
-
-          <p className="text-gray-400 text-xs sm:text-sm">
-            {data.subheading}
+          <p className="text-xs text-gray-400 sm:text-sm">
+            {data.subheading || 'Read feedback from Investrade clients and traders.'}
           </p>
-        </div>
+          <div className="inline-flex items-center gap-2 text-sm text-amber-200" aria-label={`${averageRating} average rating out of 5`}>
+            <span className="font-bold">{averageRating}</span>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Star key={star} className={`h-4 w-4 ${Number(averageRating) >= star ? 'fill-current' : 'text-gray-600'}`} />
+            ))}
+            <span className="text-xs text-gray-400">average rating</span>
+          </div>
+        </header>
 
-        {/* ---------------- 3. TESTIMONIAL SLIDER CARD ---------------- */}
-        <div
-          className="relative max-w-4xl mx-auto"
-          onMouseEnter={() => setIsAutoplay(false)}
-          onMouseLeave={() => setIsAutoplay(true)}
-        >
-          {/* Outer Neon Glow */}
-          <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/20 via-[#bef264]/15 to-[#84cc16]/20 rounded-3xl opacity-55"></div>
-
-          <div className="relative rounded-3xl bg-[#040e04] border border-[#a3e635]/35 p-8 sm:p-12 shadow-[0_25px_60px_rgba(0,0,0,0.95)] transition-all duration-500">
-            
-            <Quote className="absolute top-6 right-8 w-20 h-20 text-[#a3e635]/10 pointer-events-none" />
-
-            <div className="flex flex-col md:flex-row items-center gap-8 relative z-10">
-              
-              {/* Profile Image & Status Badge */}
-              <div className="relative shrink-0 group">
-                <div className="absolute -inset-1.5 bg-gradient-to-tr from-[#a3e635] to-[#84cc16] rounded-2xl opacity-60"></div>
-                
-                <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden border-2 border-[#a3e635]/50 shadow-xl">
-                  <img
-                    src={currentTestimonial.image}
-                    alt={currentTestimonial.name}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                  />
-                </div>
-
-                <div className="absolute -bottom-2 -right-2 bg-[#a3e635] text-black p-1.5 rounded-xl shadow-lg border border-black flex items-center justify-center">
-                  <CheckCircle2 className="w-4 h-4 fill-black text-[#a3e635]" />
-                </div>
-              </div>
-
-              {/* Review Text & Client Info */}
-              <div className="space-y-4 text-center md:text-left flex-1">
-                
-                {/* Rating Stars */}
-                <div className="flex items-center justify-center md:justify-start gap-1">
-                  {[...Array(currentTestimonial.rating)].map((_, i) => (
-                    <Star
-                      key={i}
-                      className="w-5 h-5 fill-[#a3e635] text-[#a3e635] drop-shadow-[0_0_8px_rgba(163,230,53,0.6)]"
-                    />
-                  ))}
-                </div>
-
-                {/* Animated Review Body */}
-                <p className="text-gray-200 text-sm sm:text-base italic font-normal leading-relaxed text-justify md:text-left min-h-[90px] transition-all duration-500 animate-in fade-in">
-                  "{currentTestimonial.review}"
-                </p>
-
-                {/* Client Metadata */}
-                <div className="pt-3 border-t border-[#a3e635]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-lg font-extrabold text-white group-hover:text-[#a3e635] transition-colors">
-                      {currentTestimonial.name}
-                    </h4>
-                    <p className="text-xs text-[#a3e635] font-bold">
-                      {currentTestimonial.role}
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-semibold text-gray-400 bg-[#a3e635]/10 px-3 py-1 rounded-full border border-[#a3e635]/30 w-fit">
-                    {currentTestimonial.location}
+        <div className="mx-auto max-w-4xl">
+          {loading ? (
+            <p className="rounded-3xl border border-white/10 bg-[#040e04] p-10 text-center text-sm text-gray-400" role="status">
+              Loading client reviews...
+            </p>
+          ) : error ? (
+            <div className="rounded-3xl border border-rose-300/20 bg-[#040e04] p-8 text-center">
+              <p className="text-sm text-rose-200" role="alert">{error}</p>
+              <button type="button" onClick={() => { setLoading(true); refreshReviews().catch((loadError) => setError(loadError.message)).finally(() => setLoading(false)); }} className="mt-4 rounded-lg border border-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/5">
+                Try again
+              </button>
+            </div>
+          ) : currentReview ? (
+            <div
+              onMouseEnter={() => setIsAutoplay(false)}
+              onMouseLeave={() => setIsAutoplay(true)}
+              className="relative rounded-3xl border border-[#a3e635]/35 bg-[#040e04] p-7 shadow-[0_25px_60px_rgba(0,0,0,0.75)] sm:p-12"
+            >
+              <Quote className="pointer-events-none absolute right-8 top-6 h-20 w-20 text-[#a3e635]/10" />
+              <div className="relative z-10 flex flex-col items-center gap-8 md:flex-row">
+                <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-[#a3e635]/50 bg-[#0b1b08] sm:h-36 sm:w-36">
+                  {currentReview.image ? (
+                    <img src={currentReview.image} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full items-center justify-center text-3xl font-black text-[#a3e635]">
+                      {currentReview.name?.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="absolute -bottom-0.5 -right-0.5 rounded-tl-lg bg-[#a3e635] p-1.5 text-black">
+                    <CheckCircle2 className="h-4 w-4" />
                   </span>
                 </div>
-
+                <div className="flex-1 space-y-4 text-center md:text-left">
+                  <div className="flex justify-center gap-1 md:justify-start" aria-label={`${currentReview.rating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star key={star} className={`h-5 w-5 ${star <= currentReview.rating ? 'fill-[#a3e635] text-[#a3e635]' : 'text-gray-700'}`} />
+                    ))}
+                  </div>
+                  <p className="min-h-20 text-left text-sm italic leading-relaxed text-gray-200 sm:text-base">
+                    “{currentReview.review}”
+                  </p>
+                  <div className="flex flex-col justify-between gap-2 border-t border-[#a3e635]/20 pt-3 sm:flex-row sm:items-center">
+                    <div>
+                      <h3 className="text-lg font-extrabold text-white">{currentReview.name}</h3>
+                      {currentReview.role && <p className="text-xs font-bold text-[#a3e635]">{currentReview.role}</p>}
+                    </div>
+                    {currentReview.location && (
+                      <span className="w-fit rounded-full border border-[#a3e635]/30 bg-[#a3e635]/10 px-3 py-1 text-[11px] font-semibold text-gray-300">
+                        {currentReview.location}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-
+              {reviews.length > 1 && (
+                <div className="mt-8 flex items-center justify-between border-t border-[#a3e635]/15 pt-5">
+                  <span className="text-xs text-gray-400">Review {activeIndex + 1} of {reviews.length}</span>
+                  <div className="flex items-center gap-2">
+                    <div className="flex max-w-40 items-center gap-1 overflow-x-auto px-1">
+                      {reviews.map((review, index) => (
+                        <button
+                          key={review.id}
+                          type="button"
+                          onClick={() => setCurrentIndex(index)}
+                          aria-label={`Go to review ${index + 1}`}
+                          aria-current={activeIndex === index ? 'true' : undefined}
+                          className={`h-2 shrink-0 rounded-full transition-all ${activeIndex === index ? 'w-6 bg-[#a3e635]' : 'w-2 bg-gray-700 hover:bg-gray-500'}`}
+                        />
+                      ))}
+                    </div>
+                    <button type="button" onClick={() => setCurrentIndex((activeIndex - 1 + reviews.length) % reviews.length)} aria-label="Previous review" className="rounded-xl border border-[#a3e635]/30 bg-[#081806] p-2.5 text-gray-300 hover:bg-[#a3e635] hover:text-black">
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => setCurrentIndex((activeIndex + 1) % reviews.length)} aria-label="Next review" className="rounded-xl border border-[#a3e635]/30 bg-[#081806] p-2.5 text-gray-300 hover:bg-[#a3e635] hover:text-black">
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-
-            {/* ---------------- 4. CONTROLS & QUANTITY INDEX SLIDER ---------------- */}
-            <div className="mt-8 pt-6 border-t border-[#a3e635]/15 flex flex-col sm:flex-row items-center justify-between gap-4">
-              
-              {/* Review Index Counter */}
-              <div className="text-xs font-mono text-gray-400">
-                Review <span className="text-[#a3e635] font-extrabold">{currentIndex + 1}</span> of <span className="text-white font-extrabold">{totalReviewsCount}</span>
-              </div>
-
-              {/* Slider Dots */}
-              <div className="flex items-center gap-1.5 max-w-full overflow-x-auto py-1">
-                {data.testimonials.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setCurrentIndex(idx)}
-                    className={`h-2 rounded-full transition-all duration-500 cursor-pointer ${
-                      currentIndex === idx
-                        ? 'w-6 bg-[#a3e635] shadow-[0_0_12px_rgba(163,230,53,0.8)]'
-                        : 'w-2 bg-gray-700 hover:bg-gray-500'
-                    }`}
-                    aria-label={`Go to slide ${idx + 1}`}
-                  />
-                ))}
-              </div>
-
-              {/* Prev/Next Buttons */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handlePrev}
-                  className="p-2.5 rounded-xl bg-[#081806] hover:bg-[#a3e635] text-gray-300 hover:text-black border border-[#a3e635]/30 hover:border-[#a3e635] transition-all duration-300 shadow-md group cursor-pointer"
-                  aria-label="Previous Review"
-                >
-                  <ChevronLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-                </button>
-
-                <button
-                  onClick={handleNext}
-                  className="p-2.5 rounded-xl bg-[#081806] hover:bg-[#a3e635] text-gray-300 hover:text-black border border-[#a3e635]/30 hover:border-[#a3e635] transition-all duration-300 shadow-md group cursor-pointer"
-                  aria-label="Next Review"
-                >
-                  <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-                </button>
-              </div>
-
-            </div>
-
-          </div>
+          ) : (
+            <p className="rounded-3xl border border-dashed border-[#a3e635]/20 bg-[#040e04] p-10 text-center text-sm text-gray-400">
+              No reviews yet. Be the first to share your experience.
+            </p>
+          )}
         </div>
 
+        <div className="mx-auto max-w-4xl rounded-2xl border border-white/[0.08] bg-[#080d0a]/90 p-5 sm:p-7">
+          {authLoading ? (
+            <p className="text-center text-xs text-gray-400" role="status">Checking your account...</p>
+          ) : !user ? (
+            <div className="flex flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left">
+              <div>
+                <h3 className="font-bold text-white">Share your experience</h3>
+                <p className="mt-1 text-xs text-gray-400">Sign in to submit and manage your review.</p>
+              </div>
+              <Link to="/login" className="rounded-xl bg-[#a3e635] px-5 py-2.5 text-xs font-extrabold text-black hover:bg-[#bef264]">Sign in to review</Link>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+                <div>
+                  <h3 className="font-bold text-white">{myReview ? 'Your review' : 'Share your experience'}</h3>
+                  <p className="mt-1 text-xs text-emerald-200">
+                    {myReview ? 'Your review is published.' : `Posting as ${accountRole}.`}
+                  </p>
+                </div>
+                {!formOpen && (
+                  <div className="flex gap-2">
+                    <button type="button" onClick={openReviewForm} className="rounded-xl border border-[#a3e635]/30 px-4 py-2.5 text-xs font-bold text-[#a3e635] hover:bg-[#a3e635]/10">
+                      {myReview ? 'Edit review' : 'Write a review'}
+                    </button>
+                    {myReview && (
+                      <button type="button" disabled={saving} onClick={handleDeleteReview} className="rounded-xl border border-rose-300/20 px-4 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50">
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+              {formOpen && (
+                <form onSubmit={handleSaveReview} className="mt-5 space-y-4 border-t border-white/[0.08] pt-5">
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold text-gray-300">Your rating</span>
+                    <div className="flex gap-1" role="radiogroup" aria-label="Choose a rating">
+                      {[1, 2, 3, 4, 5].map((rating) => (
+                        <button key={rating} type="button" role="radio" aria-checked={Number(draft.rating) === rating} aria-label={`${rating} star${rating > 1 ? 's' : ''}`} onClick={() => setDraft((current) => ({ ...current, rating }))} className="rounded-md p-1 text-amber-300 hover:scale-110">
+                          <Star className={`h-7 w-7 ${rating <= draft.rating ? 'fill-current' : 'text-gray-600'}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
+                    Your review
+                    <textarea required minLength={10} maxLength={2000} rows={5} value={draft.review} onChange={(event) => setDraft((current) => ({ ...current, review: event.target.value }))} placeholder="Tell us about your experience with Investrade..." className="w-full resize-y rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-white outline-none focus:border-[#a3e635]/50" />
+                    <span className="block text-right font-normal text-gray-500">{draft.review.length}/2000</span>
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" disabled={saving} onClick={() => setFormOpen(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/5 disabled:opacity-50">Cancel</button>
+                    <button type="submit" disabled={saving} className="rounded-xl bg-[#a3e635] px-5 py-2.5 text-xs font-extrabold text-black hover:bg-[#bef264] disabled:opacity-50">{saving ? 'Saving...' : myReview ? 'Save changes' : 'Submit review'}</button>
+                  </div>
+                </form>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

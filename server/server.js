@@ -21,6 +21,10 @@ import communityRoutes from "./routes/systemAnalytics/communityRoutes.js";
 import accountsOpenRoutes from "./routes/systemAnalytics/accountsOpenRoutes.js";
 import tradingViewScannerRoutes from "./routes/tradingViewScannerRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
+import multicardsRoutes from "./routes/systemAnalytics/multicardsRoutes.js";
+import { seedMulticardsIfEmpty } from "./controller/systemAnalytics/multicardsController.js";
+import reviewRoutes from "./routes/reviewRoutes.js";
+import { seedReviewsIfEmpty } from "./controller/reviewController.js";
 
 
 const app = express()
@@ -58,6 +62,8 @@ app.use('/api/system-analytics/contact', contactRoutes);
 app.use('/api/system-analytics/footer', footerRoutes);
 app.use('/api/system-analytics/community', communityRoutes);
 app.use('/api/system-analytics/account-opening', accountsOpenRoutes);
+app.use('/api/system-analytics/multicards', multicardsRoutes);
+app.use('/api/reviews', reviewRoutes);
 
 app.get('/', (req, res) => res.send("API is working"))
 
@@ -69,6 +75,8 @@ const startServer = async () => {
     try {
         await connectDB();
         await seedVipGroupsIfEmpty();
+        await seedMulticardsIfEmpty();
+        await seedReviewsIfEmpty();
         startSignalMonitor();
         app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
     } catch (error) {
