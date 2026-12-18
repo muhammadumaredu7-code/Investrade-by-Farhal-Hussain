@@ -10,19 +10,22 @@ import {
   BellRing,
   X,
   Save,
+  ChevronDown,
   CheckCircle2,
   XCircle,
   CalendarDays,
   Clock3,
   Download,
   ImagePlus,
-  Upload
+  Upload,
+  Video
 } from 'lucide-react';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../config/api.js';
+import { isSupportedProductVideoUrl } from '../../utils/productVideo.js';
 
 const getProductPricingPlans = (product) => (
   Array.isArray(product.pricingPlans) && product.pricingPlans.length
@@ -111,6 +114,8 @@ const AdminProducts = () => {
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [productImageFile, setProductImageFile] = useState(null);
+  const [productVideoFile, setProductVideoFile] = useState(null);
+  const [isVideoSectionOpen, setIsVideoSectionOpen] = useState(true);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [deletingProductId, setDeletingProductId] = useState(null);
   const [imagePreviewError, setImagePreviewError] = useState(false);
@@ -123,6 +128,7 @@ const AdminProducts = () => {
     winRate: '88%',
     subscribers: '100+',
     mediaUrl: '',
+    howItWorksVideoUrl: '',
     detailedDescription: '',
     featuresText: '',
     specsText: '',
@@ -174,6 +180,8 @@ const AdminProducts = () => {
   const handleOpenProductModal = (product = null) => {
     setImagePreviewError(false);
     setProductImageFile(null);
+    setProductVideoFile(null);
+    setIsVideoSectionOpen(true);
     if (product) {
       setEditingProduct(product);
       setProductForm({
@@ -185,6 +193,7 @@ const AdminProducts = () => {
         winRate: product.winRate,
         subscribers: product.subscribers,
         mediaUrl: product.mediaUrl,
+        howItWorksVideoUrl: product.howItWorksVideoUrl || '',
         detailedDescription: product.detailedDescription || '',
         featuresText: (product.features || []).join('\n'),
         specsText: getProductSpecsText(product.specs || []),
@@ -201,6 +210,7 @@ const AdminProducts = () => {
         winRate: '85.0%',
         subscribers: '50+',
         mediaUrl: '',
+        howItWorksVideoUrl: '',
         detailedDescription: '',
         featuresText: '',
         specsText: '',
@@ -227,6 +237,17 @@ const AdminProducts = () => {
       triggerToast('Add a product image, product name, and complete every pricing plan.');
       return;
     }
+    const keepsExistingCloudinaryVideo = editingProduct?.howItWorksVideoSource === 'cloudinary'
+      && productForm.howItWorksVideoUrl === editingProduct.howItWorksVideoUrl;
+    if (
+      productForm.howItWorksVideoUrl.trim()
+      && !productVideoFile
+      && !keepsExistingCloudinaryVideo
+      && !isSupportedProductVideoUrl(productForm.howItWorksVideoUrl.trim())
+    ) {
+      triggerToast('Use a secure YouTube, Instagram, Facebook, or Google Drive video link.');
+      return;
+    }
 
     const payload = new FormData();
     payload.append('title', productForm.title.trim());
@@ -245,6 +266,8 @@ const AdminProducts = () => {
     } else {
       payload.append('mediaUrl', productForm.mediaUrl.trim());
     }
+    payload.append('howItWorksVideoUrl', productForm.howItWorksVideoUrl.trim());
+    if (productVideoFile) payload.append('howItWorksVideo', productVideoFile);
 
     setIsSavingProduct(true);
     try {
@@ -268,6 +291,7 @@ const AdminProducts = () => {
       setShowProductModal(false);
       setEditingProduct(null);
       setProductImageFile(null);
+      setProductVideoFile(null);
       triggerToast(editingProduct ? 'Product details updated successfully.' : 'Product published to the catalog.');
     } catch (error) {
       console.error('Unable to save product to the database.', error);
@@ -350,6 +374,24 @@ const AdminProducts = () => {
     };
     reader.onerror = () => triggerToast('Unable to read this image. Please try another file.');
     reader.readAsDataURL(file);
+  };
+
+  const handleProductVideoUpload = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)) {
+      triggerToast('Choose an MP4, WebM, or MOV video.');
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      triggerToast('Product videos must be 50 MB or smaller.');
+      return;
+    }
+
+    setProductVideoFile(file);
+    setProductForm((current) => ({ ...current, howItWorksVideoUrl: '' }));
   };
 
   // --- PURCHASES APPROVAL HANDLERS ---
@@ -600,6 +642,12 @@ const AdminProducts = () => {
                     <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
                       {prod.shortDesc}
                     </p>
+
+                    {prod.howItWorksVideoUrl && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/20 bg-amber-300/[0.07] px-2.5 py-1 text-[9px] font-bold text-amber-100">
+                        <Video className="h-3 w-3" /> How AI Bot Works video is live
+                      </span>
+                    )}
 
                     <div className="space-y-2 pt-2">
                       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-gray-400">
@@ -1026,6 +1074,83 @@ const AdminProducts = () => {
                   />
                 </label>
               </div>
+
+              <section className="overflow-hidden rounded-2xl border border-amber-300/50 bg-gradient-to-br from-amber-300/[0.12] via-[#151102] to-[#0d0b03] shadow-[0_0_28px_rgba(251,191,36,0.12)]">
+                <button
+                  type="button"
+                  aria-expanded={isVideoSectionOpen}
+                  onClick={() => setIsVideoSectionOpen((open) => !open)}
+                  className="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-amber-300/[0.06]"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-amber-200/30 bg-amber-300/15 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.2)]">
+                      <Video className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block text-base font-black tracking-wide text-amber-200 sm:text-lg">How AI Bot Works</span>
+                      <span className="mt-0.5 block text-[10px] font-medium text-amber-100/65">Add a social video link or upload one to Cloudinary</span>
+                    </span>
+                  </span>
+                  <ChevronDown className={`h-5 w-5 shrink-0 text-amber-200 transition-transform ${isVideoSectionOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isVideoSectionOpen && (
+                  <div className="space-y-3 border-t border-amber-300/20 p-4">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-amber-100">YouTube, Instagram, Facebook, or Google Drive link</label>
+                      <input
+                        type="url"
+                        placeholder="https://youtu.be/... or https://drive.google.com/file/d/..."
+                        value={productForm.howItWorksVideoUrl}
+                        onChange={(event) => {
+                          setProductVideoFile(null);
+                          setProductForm((current) => ({ ...current, howItWorksVideoUrl: event.target.value }));
+                        }}
+                        className="w-full rounded-xl border border-amber-300/25 bg-black/35 px-3 py-2.5 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-amber-200/70"
+                      />
+                      <p className="text-[10px] leading-relaxed text-gray-400">
+                        Google Drive videos must allow viewers to open the link. Add a link or upload a file, not both.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200/30 bg-amber-200/[0.09] px-3 py-2.5 text-[11px] font-bold text-amber-100 transition hover:bg-amber-200/[0.16]">
+                        <Upload className="h-4 w-4" />
+                        Upload video to Cloudinary
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          onChange={handleProductVideoUpload}
+                          className="sr-only"
+                        />
+                      </label>
+                      {(productVideoFile || productForm.howItWorksVideoUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProductVideoFile(null);
+                            setProductForm((current) => ({ ...current, howItWorksVideoUrl: '' }));
+                          }}
+                          className="rounded-xl border border-rose-300/20 px-3 py-2.5 text-[11px] font-bold text-rose-200 transition hover:bg-rose-300/10"
+                        >
+                          Remove video
+                        </button>
+                      )}
+                    </div>
+
+                    {productVideoFile && (
+                      <p className="rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2 text-[10px] font-semibold text-emerald-100">
+                        Ready to upload: {productVideoFile.name}
+                      </p>
+                    )}
+                    {!productVideoFile && productForm.howItWorksVideoUrl && (
+                      <p className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[10px] text-gray-300">
+                        Current video is saved with this product and shown on its client details page.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
 
               <div className="space-y-3 rounded-2xl border border-amber-400/20 bg-[#0d0b03] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">

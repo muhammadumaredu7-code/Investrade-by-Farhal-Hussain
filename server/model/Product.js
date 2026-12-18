@@ -32,6 +32,9 @@ const productSchema = new mongoose.Schema({
     priceUSD: { type: String, trim: true, default: "" },
     mediaUrl: { type: String, required: true, trim: true },
     imagePublicId: { type: String, trim: true, default: "" },
+    howItWorksVideoUrl: { type: String, trim: true, default: "", maxlength: 2048 },
+    howItWorksVideoSource: { type: String, enum: ["external", "cloudinary"], default: "external" },
+    howItWorksVideoPublicId: { type: String, trim: true, default: "" },
     features: [{ type: String, trim: true }],
     specs: [{ type: String, trim: true }],
     isActive: { type: Boolean, default: true }

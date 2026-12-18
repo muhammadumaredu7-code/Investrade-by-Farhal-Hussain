@@ -14,6 +14,7 @@ import accountManagmentRoutes from "./routes/accountManagmentRoutes.js";
 import { seedVipGroupsIfEmpty } from "./controller/Product.js";
 import { startSignalMonitor } from "./services/signalMonitor.js";
 import aboutRoutes from "./routes/systemAnalytics/aboutRoutes.js";
+import { seedAboutIfEmpty } from "./controller/systemAnalytics/aboutController.js";
 import blogsRoutes from "./routes/systemAnalytics/blogsRoutes.js";
 import contactRoutes from "./routes/systemAnalytics/contactRoutes.js";
 import footerRoutes from "./routes/systemAnalytics/footerRoutes.js";
@@ -75,6 +76,7 @@ const initializeApp = () => {
     if (!initializationPromise) {
         initializationPromise = (async () => {
             await connectDB();
+            await seedAboutIfEmpty();
             await seedVipGroupsIfEmpty();
             await seedMulticardsIfEmpty();
             await seedReviewsIfEmpty();

@@ -42,6 +42,19 @@ const upload = multer({
         return callback(null, true);
     }
 });
+const productMediaUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 50 * 1024 * 1024 },
+    fileFilter: (_req, file, callback) => {
+        if (file.fieldname === "image" && !file.mimetype.startsWith("image/")) {
+            return callback(new Error("Product image must be a valid image file."));
+        }
+        if (file.fieldname === "howItWorksVideo" && !["video/mp4", "video/webm", "video/quicktime"].includes(file.mimetype)) {
+            return callback(new Error("Product videos must be MP4, WebM, or MOV files."));
+        }
+        return callback(null, true);
+    }
+});
 const paymentProofUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
@@ -52,12 +65,24 @@ const paymentProofUpload = multer({
         return callback(null, true);
     }
 });
-const parseProductImage = (req, res, next) => upload.single("image")(req, res, (error) => {
-    if (!error) return next();
-    if (error.code === "LIMIT_FILE_SIZE") {
-        return res.status(413).json({ success: false, message: "Product image must be 5 MB or smaller." });
+const parseProductMedia = (req, res, next) => productMediaUpload.fields([
+    { name: "image", maxCount: 1 },
+    { name: "howItWorksVideo", maxCount: 1 }
+])(req, res, (error) => {
+    if (error) {
+        if (error.code === "LIMIT_FILE_SIZE") {
+            const message = error.field === "howItWorksVideo"
+                ? "Product videos must be 50 MB or smaller."
+                : "Product images must be 5 MB or smaller.";
+            return res.status(413).json({ success: false, message });
+        }
+        return res.status(400).json({ success: false, message: error.message || "Product media could not be uploaded." });
     }
-    return res.status(400).json({ success: false, message: error.message || "Product image could not be uploaded." });
+    const image = req.files?.image?.[0];
+    if (image && image.size > 5 * 1024 * 1024) {
+        return res.status(413).json({ success: false, message: "Product images must be 5 MB or smaller." });
+    }
+    return next();
 });
 const parseVipPaymentProof = (req, res, next) => upload.single("paymentProof")(req, res, (error) => {
     if (!error) return next();
@@ -113,9 +138,9 @@ router.get("/:productId", getProductById);
 
 router.use(protect);
 router.use(adminAuth);
-router.post("/", parseProductImage, createProduct);
-router.patch("/:productId", parseProductImage, updateProduct);
-router.put("/:productId", parseProductImage, updateProduct);
+router.post("/", parseProductMedia, createProduct);
+router.patch("/:productId", parseProductMedia, updateProduct);
+router.put("/:productId", parseProductMedia, updateProduct);
 router.delete("/:productId", deleteProduct);
 
 export default router;

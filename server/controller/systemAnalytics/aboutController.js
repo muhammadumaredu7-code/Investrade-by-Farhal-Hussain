@@ -1,4 +1,5 @@
 import AboutContent from "../../model/systemAnalytics/aboutModal.js";
+import aboutDefaults from "../../config/aboutDefaults.js";
 
 const SINGLETON_ID = "site-about";
 const SECTION_NAMES = new Set(["aboutSection", "aboutPage"]);
@@ -104,6 +105,11 @@ const findItemIndex = (items, itemId) => {
 };
 
 const findAboutContent = () => AboutContent.findById(SINGLETON_ID);
+
+export const seedAboutIfEmpty = async () => {
+    if (await findAboutContent()) return;
+    await AboutContent.create({ _id: SINGLETON_ID, ...aboutDefaults });
+};
 
 export const getAboutContent = async (_req, res) => {
     try {
@@ -323,7 +329,9 @@ export const deleteAboutCollectionItem = async (req, res) => {
             success: true,
             message: "About item deleted successfully.",
             section,
-            collection
+            collection,
+            aboutSection: about.aboutSection,
+            aboutPage: about.aboutPage
         });
     } catch (error) {
         return sendError(res, error, "Unable to delete About collection item");

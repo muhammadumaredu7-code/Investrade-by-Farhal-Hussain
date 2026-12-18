@@ -430,8 +430,8 @@ const managementSections = [
   },
   {
     id: 'multicards',
-    label: 'Service Manage',
-    description: 'Manage service cards, free-signal steps and the IB & Dealership partnership section.',
+    label: 'Services Manage',
+    description: 'Manage /services cards and their feature highlights, plus free-signal steps and partnership benefits.',
     icon: Package,
     accent: 'text-lime-200 border-lime-300/20 bg-lime-300/10',
     sources: [{
@@ -584,6 +584,13 @@ const AdminAnalytics = () => {
   const {
     siteContent,
     updateSiteContent,
+    aboutContentLoading,
+    aboutContentError,
+    refreshAboutContent,
+    saveAboutContent,
+    addAboutCollectionItem,
+    updateAboutCollectionItem,
+    deleteAboutCollectionItem,
     blogsLoading,
     blogsError,
     refreshBlogs,
@@ -624,6 +631,7 @@ const AdminAnalytics = () => {
   const [legalLinkFileBusy, setLegalLinkFileBusy] = useState(false);
   const [pendingLegalFile, setPendingLegalFile] = useState(null);
   const [footerContentSaving, setFooterContentSaving] = useState(false);
+  const [aboutContentSaving, setAboutContentSaving] = useState(false);
   const [communityPosts, setCommunityPosts] = useState([]);
   const [communityPostsLoading, setCommunityPostsLoading] = useState(false);
   const [communityPostsError, setCommunityPostsError] = useState('');
@@ -775,6 +783,8 @@ const AdminAnalytics = () => {
     ? selectedCollectionKey
     : activeSource.collections[0] || null;
   const collectionPath = currentCollection;
+  const isAboutCollection = ['aboutSection', 'aboutPage'].includes(activeSource.key) && Boolean(currentCollection);
+  const isServiceCollection = activeSource.key === 'multicardsPage' && currentCollection === 'services';
   const isReviewManagement = activeSource.key === 'reviewsData';
   const records = collectionPath
     ? getAtPath(currentData, collectionPath) || []
@@ -808,6 +818,18 @@ const AdminAnalytics = () => {
           return false;
         }
         await saveFooterData(contentToSave);
+        return true;
+      }
+      if (activeSource.key === 'aboutSection' || activeSource.key === 'aboutPage') {
+        if (aboutContentLoading) {
+          toast.error('About content is still loading. Please try again in a moment.');
+          return false;
+        }
+        if (aboutContentError) {
+          toast.error('About content could not be loaded. Retry before making changes.');
+          return false;
+        }
+        await saveAboutContent({ [activeSource.key]: contentToSave });
         return true;
       }
       if (activeSource.key === 'communityPage') {
@@ -927,6 +949,12 @@ const AdminAnalytics = () => {
   };
 
   const openRecordEditor = (index = null) => {
+    if (isAboutCollection && (aboutContentLoading || aboutContentError)) {
+      toast.error(aboutContentLoading
+        ? 'Wait for About content to finish loading.'
+        : 'Retry loading About content before editing it.');
+      return;
+    }
     if (activeSource.key === 'footerData' && (footerContentLoading || footerContentError)) {
       toast.error(footerContentLoading
         ? 'Wait for Footer content to finish loading.'
@@ -1095,6 +1123,69 @@ const AdminAnalytics = () => {
         toast.error(error.message || 'Community post could not be saved.');
       } finally {
         setCommunityPostSaving(false);
+      }
+      return;
+    }
+
+    if (isServiceCollection) {
+      for (const field of ['title', 'href', 'badge', 'subtitle', 'description', 'cta']) {
+        nextRecord[field] = typeof nextRecord[field] === 'string' ? nextRecord[field].trim() : '';
+      }
+      if (['title', 'href', 'badge', 'subtitle', 'description', 'cta'].some((field) => !nextRecord[field])) {
+        toast.error('Complete the service title, page path, badge, subtitle, description, and button label.');
+        return;
+      }
+      if (!nextRecord.href.startsWith('/') || nextRecord.href.startsWith('//') || nextRecord.href.includes('\\')) {
+        toast.error('Use an internal page path starting with one slash, such as /products.');
+        return;
+      }
+      nextRecord.highlights = Array.isArray(nextRecord.highlights)
+        ? nextRecord.highlights.map((highlight) => String(highlight).trim()).filter(Boolean)
+        : [];
+      if (nextRecord.highlights.length > 12) {
+        toast.error('A service can have up to 12 feature highlights.');
+        return;
+      }
+    }
+
+    if (isAboutCollection) {
+      if (aboutContentLoading || aboutContentError) {
+        toast.error(aboutContentLoading
+          ? 'Wait for About content to finish loading.'
+          : 'Retry loading About content before editing it.');
+        return;
+      }
+      const featureCollection = activeSource.key === 'aboutSection' && currentCollection === 'features';
+      const existingRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
+      const itemId = featureCollection
+        ? String(editingRecordIndex)
+        : existingRecord?.id || existingRecord?._id || String(editingRecordIndex);
+      const itemPayload = featureCollection
+        ? { value: typeof nextRecord === 'string' ? nextRecord.trim() : '' }
+        : Object.fromEntries(Object.entries(nextRecord).filter(([key]) => (
+          !['_id', '__v', 'createdAt', 'updatedAt'].includes(key)
+          && (editingRecordIndex !== null || key !== 'id')
+        )));
+      if (featureCollection && (!itemPayload.value || itemPayload.value.length > 240)) {
+        toast.error('Enter a feature between 1 and 240 characters.');
+        return;
+      }
+
+      setAboutContentSaving(true);
+      try {
+        if (editingRecordIndex === null) {
+          await addAboutCollectionItem(activeSource.key, currentCollection, itemPayload);
+        } else {
+          await updateAboutCollectionItem(activeSource.key, currentCollection, itemId, itemPayload);
+        }
+        setRecordDraft(null);
+        setEditingRecordIndex(null);
+        toast.success(editingRecordIndex === null ? 'About item added.' : 'About item updated.');
+      } catch (error) {
+        console.error('Unable to save About item.', error);
+        toast.error(error.message || 'About item could not be saved.');
+      } finally {
+        setAboutContentSaving(false);
       }
       return;
     }
@@ -1365,6 +1456,29 @@ const AdminAnalytics = () => {
 
   const deleteRecord = async () => {
     const requestedDeleteRecord = records[deleteRecordIndex];
+    if (isAboutCollection) {
+      if (aboutContentLoading || aboutContentError) {
+        toast.error(aboutContentLoading
+          ? 'Wait for About content to finish loading.'
+          : 'Retry loading About content before editing it.');
+        return;
+      }
+      const itemId = activeSource.key === 'aboutSection' && currentCollection === 'features'
+        ? String(deleteRecordIndex)
+        : requestedDeleteRecord?.id || requestedDeleteRecord?._id || String(deleteRecordIndex);
+      setAboutContentSaving(true);
+      try {
+        await deleteAboutCollectionItem(activeSource.key, currentCollection, itemId);
+        setDeleteRecordIndex(null);
+        toast.success('About item deleted.');
+      } catch (error) {
+        console.error('Unable to delete About item.', error);
+        toast.error(error.message || 'About item could not be deleted.');
+      } finally {
+        setAboutContentSaving(false);
+      }
+      return;
+    }
     if (activeSource.key === 'reviewsData') {
       if (!requestedDeleteRecord?.id) {
         toast.error('This review is missing its ID and cannot be deleted.');
@@ -1534,7 +1648,7 @@ const AdminAnalytics = () => {
       : getEditableFields(
         recordDraft,
         '',
-        ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)
+        ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key) || isServiceCollection
       ).filter(({ path }) => !(activeSource.key === 'reviewsData' && path === 'role') && !(
       activeSource.key === 'blogs'
         && [
@@ -1629,6 +1743,31 @@ const AdminAnalytics = () => {
                   <button
                     type="button"
                     onClick={() => void refreshContactPage().catch(() => {})}
+                    className="shrink-0 font-bold text-rose-100 underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(activeSource.key === 'aboutSection' || activeSource.key === 'aboutPage') && (
+              <div className={`flex flex-col gap-3 rounded-xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                aboutContentError
+                  ? 'border-rose-300/20 bg-rose-300/[0.05] text-rose-100'
+                  : 'border-violet-300/15 bg-violet-300/[0.04] text-gray-300'
+              }`}>
+                <p role={aboutContentError ? 'alert' : 'status'}>
+                  {aboutContentLoading
+                    ? 'Loading About content from MongoDB...'
+                    : aboutContentError
+                      ? `About content is unavailable: ${aboutContentError}`
+                      : 'About page and homepage content are shared through MongoDB and appear on the public site.'}
+                </p>
+                {aboutContentError && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshAboutContent().catch(() => {})}
                     className="shrink-0 font-bold text-rose-100 underline underline-offset-2"
                   >
                     Retry
@@ -1757,8 +1896,9 @@ const AdminAnalytics = () => {
                 {contentFields.length > 0 && !isReviewManagement && (
                   <button
                     type="button"
+                    disabled={['aboutSection', 'aboutPage'].includes(activeSource.key) && (aboutContentLoading || aboutContentError)}
                     onClick={() => setContentDraft(structuredClone(currentData))}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     Edit page fields
@@ -1789,6 +1929,10 @@ const AdminAnalytics = () => {
                     <p className="mt-1 text-[11px] text-gray-500">
                       {isReviewManagement
                         ? 'Every review is listed below. Add, edit or remove review records; other review-page fields are read-only.'
+                        : isServiceCollection
+                          ? 'Add, edit or remove service cards and the highlight bullets shown to clients on /services.'
+                        : isAboutCollection
+                          ? 'Add, edit or remove About page statistics, stories, values, timeline milestones, and homepage feature highlights.'
                         : 'Manage repeating cards, stats, FAQs, slogans and posts.'}
                     </p>
                   </div>
@@ -1821,12 +1965,18 @@ const AdminAnalytics = () => {
                       (activeSource.key === 'communityPage' && (communityPostsLoading || communityPostsError || communityPostSaving))
                       || (activeSource.key === 'blogs' && (blogsLoading || blogsError || blogPostSaving))
                       || (activeSource.key === 'footerData' && (footerContentLoading || footerContentError || footerContentSaving))
+                      || (isAboutCollection && (aboutContentLoading || aboutContentError || aboutContentSaving))
                       || (activeSource.key === 'reviewsData' && (reviewLoading || Boolean(reviewError) || reviewSaving))
+                      || (isAboutCollection && (aboutContentLoading || aboutContentError || aboutContentSaving))
                     }
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-3.5 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-emerald-200"
                   >
                     <Plus className="h-4 w-4" />
-                    Add item
+                    {isServiceCollection
+                      ? 'Add service'
+                      : isAboutCollection && currentCollection === 'features'
+                        ? 'Add feature'
+                        : 'Add item'}
                   </button>
                 </div>
 
@@ -1968,6 +2118,21 @@ const AdminAnalytics = () => {
                               {summary}
                             </p>
                           )}
+                          {isServiceCollection && record.highlights?.length > 0 && (
+                            <ul className="mt-3 space-y-1.5">
+                              {record.highlights.slice(0, 3).map((highlight, highlightIndex) => (
+                                <li key={`${record.id}-highlight-${highlightIndex}`} className="flex items-start gap-2 text-[10px] leading-relaxed text-emerald-100/75">
+                                  <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-300" />
+                                  <span className="line-clamp-1">{highlight}</span>
+                                </li>
+                              ))}
+                              {record.highlights.length > 3 && (
+                                <li className="pl-5 text-[10px] text-gray-500">
+                                  +{record.highlights.length - 3} more highlights
+                                </li>
+                              )}
+                            </ul>
+                          )}
                           {isReviewManagement && (
                             <p className="mt-2 text-[10px] leading-relaxed text-gray-500">
                               {[record.role, record.location].filter(Boolean).join(' · ')}
@@ -2091,7 +2256,9 @@ const AdminAnalytics = () => {
                         <div className="flex gap-2 border-t border-white/[0.06] pt-3">
                           <button
                             type="button"
-                            disabled={(communityPostSaving && activeSource.key === 'communityPage') || (blogPostSaving && activeSource.key === 'blogs')}
+                            disabled={(communityPostSaving && activeSource.key === 'communityPage')
+                              || (blogPostSaving && activeSource.key === 'blogs')
+                              || (isAboutCollection && (aboutContentLoading || aboutContentError || aboutContentSaving))}
                             onClick={() => openRecordEditor(index)}
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/10 disabled:opacity-50"
                           >
@@ -2100,7 +2267,9 @@ const AdminAnalytics = () => {
                           {activeSource.key !== 'communityPage' && (
                             <button
                               type="button"
-                              disabled={isRequiredNomineeRelation || (blogPostSaving && activeSource.key === 'blogs')}
+                              disabled={isRequiredNomineeRelation
+                                || (blogPostSaving && activeSource.key === 'blogs')
+                                || (isAboutCollection && (aboutContentLoading || aboutContentError || aboutContentSaving))}
                               onClick={() => setDeleteRecordIndex(index)}
                               aria-label={`Delete ${title}`}
                               title={isRequiredNomineeRelation ? 'This required field cannot be deleted.' : undefined}
@@ -2125,6 +2294,8 @@ const AdminAnalytics = () => {
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
               {activeSource.key === 'communityPage'
                 ? 'Community page copy and posts are saved to the shared backend and are visible on the public community feed.'
+                : activeSource.key === 'aboutSection' || activeSource.key === 'aboutPage'
+                  ? 'About page content is stored in MongoDB and shared with every visitor. Public pages use the same saved content.'
                 : 'Changes are stored in this browser and reflected on public pages in this application. For multiple admin devices, connect a shared backend.'}
             </div>
           </section>
@@ -2207,6 +2378,8 @@ const AdminAnalytics = () => {
                     ? `${editingRecordIndex === null ? 'Create' : 'Edit'} client review`
                     : activeSource.key === 'communityPage'
                     ? `${editingRecordIndex === null ? 'Create' : 'Edit'} community post`
+                    : isServiceCollection
+                    ? `${editingRecordIndex === null ? 'Create' : 'Edit'} service card`
                     : `${editingRecordIndex === null ? 'Create' : 'Edit'} content item`}
                 </h2>
                 <p className="mt-1 text-xs text-gray-400">
@@ -2214,6 +2387,8 @@ const AdminAnalytics = () => {
                     ? 'Manage the reviewer, their star rating, and whether the review is visible publicly.'
                     : activeSource.key === 'communityPage'
                     ? 'This post will be saved to the shared feed and visible to community members.'
+                    : isServiceCollection
+                    ? 'Manage the client-facing card details and add one highlight per line.'
                     : 'Update fields used by the corresponding public website section.'}
                 </p>
                 {activeSource.key === 'blogs' && (
@@ -2239,6 +2414,10 @@ const AdminAnalytics = () => {
                 <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
+                    : isServiceCollection && path === 'href'
+                    ? 'Client page path'
+                    : isServiceCollection && path === 'highlights'
+                    ? 'Feature highlights'
                     : path === '$value' ? 'Text' : readableLabel(path)}
                 {path === 'name' && activeSource.key === 'footerData' && currentCollection === 'socialLinks' ? (
                   <select
@@ -2345,6 +2524,16 @@ const AdminAnalytics = () => {
                         updateRecordField('mediaPublicId', media.mediaPublicId);
                       }}
                   />
+                ) : path === 'href' && isServiceCollection ? (
+                  <input
+                    type="text"
+                    required
+                    inputMode="url"
+                    value={String(value)}
+                    onChange={(event) => updateRecordField(path, event.target.value)}
+                    placeholder="/products"
+                    className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                  />
                 ) : path === 'type' && activeSource.key === 'navigation' ? (
                   <select
                     value={String(value)}
@@ -2386,12 +2575,19 @@ const AdminAnalytics = () => {
                     {['Employee / Salaried', 'Business / Owner'].map((occupation) => <option key={occupation} value={occupation}>{occupation}</option>)}
                   </select>
                 ) : Array.isArray(value) ? (
-                  <textarea
-                    rows={Math.max(3, value.length)}
-                    value={value.join('\n')}
-                    onChange={(event) => updateRecordField(path, event.target.value.split('\n').map((item) => item.trim()).filter(Boolean))}
-                    className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
-                  />
+                  <>
+                    <textarea
+                      rows={Math.max(3, value.length)}
+                      value={value.join('\n')}
+                      onChange={(event) => updateRecordField(path, event.target.value.split('\n').map((item) => item.trim()).filter(Boolean))}
+                      className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
+                    />
+                    {isServiceCollection && path === 'highlights' && (
+                      <span className="block text-[10px] font-normal text-gray-500">
+                        One highlight per line, up to 12. These appear as check-mark bullets on the client service card.
+                      </span>
+                    )}
+                  </>
                 ) : imageFieldPattern.test(path) ? (
                   <ImageFieldEditor
                     value={String(value)}
@@ -2524,13 +2720,15 @@ const AdminAnalytics = () => {
                 : 'Nested list fields such as comments are preserved on existing items and start empty on new items.'}
             </div>
             <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
-              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={legalLinkFileBusy || footerContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" disabled={legalLinkFileBusy || footerContentSaving || aboutContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} onClick={closeRecordEditor} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={legalLinkFileBusy || footerContentSaving || aboutContentSaving || communityPostSaving || communityMediaUploading || blogMediaUploading || blogPostSaving || reviewSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">
                 <Check className="h-4 w-4" />
                 {legalLinkFileBusy
                   ? 'Saving document...'
                   : footerContentSaving
                   ? 'Saving Footer...'
+                  : aboutContentSaving
+                  ? 'Saving About...'
                   : blogPostSaving
                   ? 'Saving blog...'
                   : communityPostSaving

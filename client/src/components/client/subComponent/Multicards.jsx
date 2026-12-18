@@ -387,6 +387,8 @@ const CardMicroWidget = ({ id }) => {
     );
   }
 
+  if (id !== 'account-management') return null;
+
   // Account Management Micro Widget
   return (
     <div className="mb-5 rounded-2xl bg-[#050906]/90 border border-[#47FF00]/20 p-3.5 shadow-inner">
@@ -420,7 +422,10 @@ const CardMicroWidget = ({ id }) => {
  * - Linked Liquid-Fill CTA Button
  */
 const GlassyServiceCard = ({ service, index, isVisible }) => {
-  const { Icon, iconTheme } = service;
+  const defaultAppearance = SERVICES_DATA[2];
+  const Icon = service.Icon || defaultAppearance.Icon;
+  const iconTheme = service.iconTheme || defaultAppearance.iconTheme;
+  const highlights = Array.isArray(service.highlights) ? service.highlights : [];
 
   return (
     <div
@@ -437,7 +442,7 @@ const GlassyServiceCard = ({ service, index, isVisible }) => {
       <Link
         to={service.href}
         aria-label={`View ${service.title}`}
-        style={{ background: service.conicGradient }}
+        style={{ background: service.conicGradient || defaultAppearance.conicGradient }}
         className="group relative h-full rounded-[26px] p-[1.5px] cursor-pointer select-none overflow-hidden bg-emerald-500/15 transition-transform duration-300 ease-out hover:-translate-y-1.5 hover:shadow-[0_20px_45px_-18px_rgba(71,255,0,0.28)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#47FF00]"
       >
         {/* Inner Frosted Obsidian-Emerald Glass Container */}
@@ -504,7 +509,7 @@ const GlassyServiceCard = ({ service, index, isVisible }) => {
 
             {/* Feature Highlights List */}
             <ul className="space-y-2.5 mb-7 border-t border-emerald-500/15 pt-4">
-              {service.highlights.map((item, idx) => (
+              {highlights.map((item, idx) => (
                 <li
                   key={idx}
                   className="flex items-center gap-2.5 text-xs sm:text-[13px] text-emerald-50/90"
@@ -788,10 +793,10 @@ export default function Multicards() {
   const [replayKey, setReplayKey] = useState(0);
   const multicardsPage = siteContent.multicardsPage || {};
   const hero = multicardsPage.hero || {};
-  const services = (multicardsPage.services?.length
+  const savedServices = Array.isArray(multicardsPage.services)
     ? multicardsPage.services
-    : SERVICES_DATA
-  ).map((savedService) => {
+    : SERVICES_DATA;
+  const services = savedServices.map((savedService) => {
     const staticService = SERVICES_DATA.find((service) => service.id === savedService.id);
     return staticService ? { ...staticService, ...savedService } : savedService;
   });
@@ -911,19 +916,25 @@ export default function Multicards() {
         </div>
 
         {/* 4 End-Level Glassy Cards Grid */}
-        <div
-          key={replayKey}
-          className="relative z-10 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 lg:gap-7"
-        >
-          {services.map((service, index) => (
-            <GlassyServiceCard
-              key={service.id}
-              service={service}
-              index={index}
-              isVisible={isVisible}
-            />
-          ))}
-        </div>
+        {services.length ? (
+          <div
+            key={replayKey}
+            className="relative z-10 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 lg:gap-7"
+          >
+            {services.map((service, index) => (
+              <GlassyServiceCard
+                key={service.id}
+                service={service}
+                index={index}
+                isVisible={isVisible}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="relative z-10 mx-auto max-w-xl rounded-2xl border border-emerald-500/20 bg-[#08100A]/80 px-5 py-8 text-center text-sm text-emerald-100/70">
+            Our services are being updated. Please check back soon.
+          </p>
+        )}
 
         {/* Bottom Dedicated "How to Get Free Signals" Section */}
         <HowToGetFreeSignals

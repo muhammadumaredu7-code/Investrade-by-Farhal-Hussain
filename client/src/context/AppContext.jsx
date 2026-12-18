@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import dummyData from '../assets/dummyData.json';
 import { API_BASE_URL } from '../config/api.js';
+import { requestAboutApi } from '../utils/aboutApi.js';
 import { requestContactApi } from '../utils/contactApi.js';
 import { requestFooterApi } from '../utils/footerApi.js';
 import { useAuth } from './authContext.js';
@@ -242,7 +243,12 @@ const loadSiteContent = () => {
   try {
     const storedContent = window.localStorage.getItem(SITE_CONTENT_STORAGE_KEY);
     if (!storedContent) return defaults;
-    return ensureNomineeRelationField(mergeSiteContent(defaults, JSON.parse(storedContent)));
+    const mergedContent = ensureNomineeRelationField(mergeSiteContent(defaults, JSON.parse(storedContent)));
+    return {
+      ...mergedContent,
+      aboutPage: dummyData.aboutPage,
+      aboutSection: dummyData.aboutSection
+    };
   } catch (error) {
     console.error('Unable to load saved site content.', error);
     return defaults;
@@ -349,6 +355,8 @@ export const AppContextProvider = ({ children }) => {
     ...loadSiteContent(),
     blogs: []
   }));
+  const [aboutContentLoading, setAboutContentLoading] = useState(true);
+  const [aboutContentError, setAboutContentError] = useState('');
   const [footerContentLoading, setFooterContentLoading] = useState(true);
   const [footerContentError, setFooterContentError] = useState('');
   const [contactContentLoading, setContactContentLoading] = useState(true);
@@ -372,6 +380,116 @@ export const AppContextProvider = ({ children }) => {
     setFooterContentLoading(false);
     return savedFooter;
   }, []);
+
+  const applySavedAbout = useCallback((result) => {
+    if (!result?.aboutSection || !result?.aboutPage) {
+      throw new Error('The saved About response is invalid.');
+    }
+    const aboutSection = mergeSiteContent(dummyData.aboutSection, result.aboutSection);
+    const aboutPage = mergeSiteContent(dummyData.aboutPage, result.aboutPage);
+    setSiteContent((current) => ({ ...current, aboutSection, aboutPage }));
+    setAboutContentError('');
+    setAboutContentLoading(false);
+    return { aboutSection, aboutPage };
+  }, []);
+
+  const refreshAboutContent = useCallback(async () => {
+    setAboutContentLoading(true);
+    setAboutContentError('');
+    try {
+      return applySavedAbout(await requestAboutApi());
+    } catch (error) {
+      setAboutContentError(error.message || 'About content could not be loaded.');
+      console.error('Unable to load About content from the database.', error);
+      throw error;
+    } finally {
+      setAboutContentLoading(false);
+    }
+  }, [applySavedAbout]);
+
+  const saveAboutContent = useCallback(async (aboutData) => {
+    if (!aboutData || typeof aboutData !== 'object' || Array.isArray(aboutData)) {
+      throw new Error('About content must be a valid object.');
+    }
+    const collectionFields = new Set(['features', 'stats', 'detailedStory', 'values', 'timeline']);
+    const metadataFields = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt']);
+    const payload = Object.fromEntries(Object.entries(aboutData).map(([section, value]) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`${section} must be a valid About content object.`);
+      }
+      return [section, Object.fromEntries(Object.entries(value).filter(([key]) => (
+        !collectionFields.has(key) && !metadataFields.has(key)
+      )))];
+    }));
+    const sendRequest = async (method, body) => {
+      const result = await requestAboutApi('', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aboutData: body })
+      });
+      if (!result.aboutSection || !result.aboutPage) {
+        throw new Error('The saved About response is invalid.');
+      }
+      return result;
+    };
+
+    let result;
+    try {
+      result = await sendRequest('PATCH', payload);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      const fullContent = {
+        aboutSection: { ...siteContent.aboutSection, ...aboutData.aboutSection },
+        aboutPage: { ...siteContent.aboutPage, ...aboutData.aboutPage }
+      };
+      try {
+        result = await sendRequest('POST', fullContent);
+      } catch (createError) {
+        if (createError.status !== 409) throw createError;
+        result = await sendRequest('PATCH', payload);
+      }
+    }
+
+    return applySavedAbout(result);
+  }, [applySavedAbout, siteContent.aboutPage, siteContent.aboutSection]);
+
+  const mutateAboutCollection = useCallback(async (section, collection, method, itemId, item) => {
+    const allowedCollections = {
+      aboutSection: ['features'],
+      aboutPage: ['stats', 'detailedStory', 'values', 'timeline']
+    };
+    if (!allowedCollections[section]?.includes(collection)) {
+      throw new Error('This About collection cannot be edited with this action.');
+    }
+    const path = `/collections/${encodeURIComponent(section)}/${encodeURIComponent(collection)}${
+      itemId === null ? '' : `/${encodeURIComponent(itemId)}`
+    }`;
+    const result = await requestAboutApi(path, {
+      method,
+      ...(item === undefined ? {} : {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item)
+      })
+    });
+    applySavedAbout(result);
+    return result;
+  }, [applySavedAbout]);
+
+  const addAboutCollectionItem = useCallback((section, collection, item) => {
+    return mutateAboutCollection(section, collection, 'POST', null, item);
+  }, [mutateAboutCollection]);
+
+  const updateAboutCollectionItem = useCallback((section, collection, itemId, item) => {
+    return mutateAboutCollection(section, collection, 'PATCH', itemId, item);
+  }, [mutateAboutCollection]);
+
+  const deleteAboutCollectionItem = useCallback((section, collection, itemId) => {
+    return mutateAboutCollection(section, collection, 'DELETE', itemId);
+  }, [mutateAboutCollection]);
+
+  useEffect(() => {
+    void refreshAboutContent().catch(() => {});
+  }, [refreshAboutContent]);
 
   const refreshFooterData = useCallback(async () => {
     setFooterContentLoading(true);
@@ -722,6 +840,8 @@ export const AppContextProvider = ({ children }) => {
   useEffect(() => {
     const storedContent = { ...siteContent };
     delete storedContent.blogs;
+    delete storedContent.aboutPage;
+    delete storedContent.aboutSection;
     window.localStorage.setItem(SITE_CONTENT_STORAGE_KEY, JSON.stringify(storedContent));
   }, [siteContent]);
 
@@ -1239,7 +1359,7 @@ export const AppContextProvider = ({ children }) => {
   };
 
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveMulticardsPage, multicardsContentLoading, multicardsContentError, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, aboutContentLoading, aboutContentError, refreshAboutContent, saveAboutContent, addAboutCollectionItem, updateAboutCollectionItem, deleteAboutCollectionItem, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveMulticardsPage, multicardsContentLoading, multicardsContentError, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
       {children}
     </AppContext.Provider>
   );

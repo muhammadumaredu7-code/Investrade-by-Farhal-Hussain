@@ -7,12 +7,14 @@ import {
   Cpu,
   ArrowLeft,
   X,
-  Package
+  Package,
+  Video
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
+import { getProductVideoEmbedUrl } from '../../../utils/productVideo.js';
 import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
 const ProductDetail = () => {
@@ -30,6 +32,8 @@ const ProductDetail = () => {
   const [purchasesError, setPurchasesError] = useState('');
   const [purchasesRetryKey, setPurchasesRetryKey] = useState(0);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const [openWalkthroughForProduct, setOpenWalkthroughForProduct] = useState(null);
+  const isHowItWorksVideoOpen = openWalkthroughForProduct === id;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -112,6 +116,10 @@ const ProductDetail = () => {
     if (!item.expiresAt) return true;
     return new Date(item.expiresAt).getTime() > currentTime;
   });
+  const howItWorksVideoUrl = product.howItWorksVideoUrl || '';
+  const howItWorksEmbedUrl = product.howItWorksVideoSource === 'cloudinary'
+    ? ''
+    : getProductVideoEmbedUrl(howItWorksVideoUrl);
 
   const handlePaymentSubmit = async (paymentMethod) => {
     setCheckoutError('');
@@ -220,6 +228,74 @@ const ProductDetail = () => {
             </div>
 
           </div>
+
+          {howItWorksVideoUrl && (
+            <section className="overflow-hidden rounded-3xl border border-[#a3e635]/25 bg-gradient-to-br from-[#0b1708] via-[#040e04] to-[#071108] shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+              <div className="flex flex-col gap-3 border-b border-[#a3e635]/15 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+                <div>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#a3e635]/25 bg-[#a3e635]/[0.08] px-3 py-1 text-[9px] font-black uppercase tracking-[0.18em] text-[#c8f58d]">
+                    <Video className="h-3.5 w-3.5" /> Product walkthrough
+                  </span>
+                  <h2 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">How AI Bot Works</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                    Watch the product walkthrough to learn how {product.title} works.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-expanded={isHowItWorksVideoOpen}
+                  aria-controls="how-it-works-video"
+                  onClick={() => setOpenWalkthroughForProduct((openProductId) => (
+                    openProductId === id ? null : id
+                  ))}
+                  className="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-[#a3e635]/35 bg-[#a3e635]/10 px-4 py-2.5 text-xs font-extrabold text-[#d9f99d] shadow-[0_0_22px_rgba(163,230,53,0.12)] transition hover:border-[#a3e635]/60 hover:bg-[#a3e635]/15 focus:outline-none focus:ring-2 focus:ring-[#a3e635]/50"
+                >
+                  <Video className="h-4 w-4" />
+                  {isHowItWorksVideoOpen ? 'Hide Video' : 'View/Watch Now'}
+                </button>
+              </div>
+              <div id="how-it-works-video" hidden={!isHowItWorksVideoOpen}>
+                {isHowItWorksVideoOpen && (
+                  <div className="p-3 sm:p-5 lg:p-7">
+                    <div className="mx-auto aspect-video w-full max-w-5xl overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_16px_50px_rgba(0,0,0,0.45)]">
+                      {product.howItWorksVideoSource === 'cloudinary' ? (
+                        <video
+                          src={howItWorksVideoUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-contain"
+                          aria-label={`How AI Bot Works: ${product.title}`}
+                        />
+                      ) : howItWorksEmbedUrl ? (
+                        <iframe
+                          src={howItWorksEmbedUrl}
+                          title={`How AI Bot Works: ${product.title}`}
+                          className="h-full w-full"
+                          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allowFullScreen
+                        />
+                      ) : (
+                        <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center">
+                          <Video className="h-9 w-9 text-[#a3e635]" />
+                          <p className="text-sm text-gray-300">This video can be opened from its original source.</p>
+                          <a
+                            href={howItWorksVideoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-xl bg-[#a3e635] px-4 py-2.5 text-xs font-extrabold text-black transition hover:bg-lime-300"
+                          >
+                            Open video
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* ---------------- 2. DETAILED SPECS & FEATURES ---------------- */}
           <div className="p-8 sm:p-10 rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/30 shadow-2xl backdrop-blur-xl space-y-8">

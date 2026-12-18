@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Quote,
   Sparkles,
   Star,
@@ -29,6 +27,43 @@ const accountRoleLabels = {
   vip_client: 'VIP Client'
 };
 
+const ReviewTickerCard = ({ review }) => (
+  <article
+    aria-label={`${review.name}, ${review.rating} out of 5 stars`}
+    className="reviews-ticker-card"
+  >
+    <div className="flex items-start justify-between gap-5">
+      <div className="flex gap-1" aria-label={`${review.rating} out of 5 stars`}>
+        {[1, 2, 3, 4, 5].map((star) => (
+          <Star
+            key={star}
+            className={`h-4 w-4 ${star <= review.rating ? 'fill-[#a3e635] text-[#a3e635]' : 'text-gray-700'}`}
+          />
+        ))}
+      </div>
+      <Quote aria-hidden="true" className="h-8 w-8 shrink-0 text-[#a3e635]/25" />
+    </div>
+    <p className="flex-1 text-sm leading-7 text-gray-200">
+      “{review.review}”
+    </p>
+    <div className="flex items-center gap-3">
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0b1b08] text-lg font-black text-[#a3e635]">
+        {review.image ? (
+          <img src={review.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+        ) : (
+          review.name?.slice(0, 1).toUpperCase()
+        )}
+      </div>
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-extrabold text-white">{review.name}</h3>
+        {review.role && <p className="mt-0.5 truncate text-xs font-semibold text-[#a3e635]">{review.role}</p>}
+        {review.location && <p className="mt-0.5 truncate text-[11px] text-gray-500">{review.location}</p>}
+      </div>
+      <CheckCircle2 aria-label="Verified review" className="ml-auto h-4 w-4 shrink-0 text-[#a3e635]" />
+    </div>
+  </article>
+);
+
 const Reviews = () => {
   const { siteContent } = useAppContext();
   const { user, isLoading: authLoading } = useAuth();
@@ -38,8 +73,6 @@ const Reviews = () => {
   const userId = user?._id || user?.id || '';
   const myReview = userId && myReviewState.userId === String(userId) ? myReviewState.review : null;
   const accountRole = `Investrade ${accountRoleLabels[user?.role] || 'Client'}`;
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isAutoplay, setIsAutoplay] = useState(true);
   const [draft, setDraft] = useState(emptyDraft);
   const [formOpen, setFormOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -92,14 +125,6 @@ const Reviews = () => {
     user?.country,
     user?.role
   ]);
-
-  useEffect(() => {
-    if (!isAutoplay || reviews.length < 2) return undefined;
-    const interval = window.setInterval(() => {
-      setCurrentIndex((index) => (index + 1) % reviews.length);
-    }, 5000);
-    return () => window.clearInterval(interval);
-  }, [isAutoplay, reviews.length]);
 
   const openReviewForm = () => {
     setDraft(myReview
@@ -170,15 +195,13 @@ const Reviews = () => {
     }
   };
 
-  const activeIndex = currentIndex < reviews.length ? currentIndex : 0;
-  const currentReview = reviews[activeIndex];
   const averageRating = reviews.length
     ? (reviews.reduce((total, review) => total + review.rating, 0) / reviews.length).toFixed(1)
     : '0.0';
   const heading = data.heading || 'Trusted by traders worldwide';
 
   return (
-    <section className="relative w-full overflow-hidden border-t border-[#a3e635]/20 bg-[#020602] px-4 py-20 font-sans text-white sm:px-6 lg:px-8">
+    <section className="relative w-full overflow-hidden bg-[#020602] px-4 py-20 font-sans text-white sm:px-6 lg:px-8">
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-[380px] w-[850px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-r from-[#a3e635]/10 via-[#bef264]/[0.08] to-[#84cc16]/10 opacity-60" />
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-30 [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)]" />
 
@@ -209,7 +232,7 @@ const Reviews = () => {
           </div>
         </header>
 
-        <div className="mx-auto max-w-4xl">
+        <div className="mx-auto max-w-6xl">
           {loading ? (
             <p className="rounded-3xl border border-white/10 bg-[#040e04] p-10 text-center text-sm text-gray-400" role="status">
               Loading client reviews...
@@ -221,73 +244,26 @@ const Reviews = () => {
                 Try again
               </button>
             </div>
-          ) : currentReview ? (
+          ) : reviews.length ? (
             <div
-              onMouseEnter={() => setIsAutoplay(false)}
-              onMouseLeave={() => setIsAutoplay(true)}
-              className="relative rounded-3xl border border-[#a3e635]/35 bg-[#040e04] p-7 shadow-[0_25px_60px_rgba(0,0,0,0.75)] sm:p-12"
+              className="reviews-ticker-viewport"
+              role="region"
+              aria-label="Client reviews ticker"
+              aria-live="off"
+              tabIndex={0}
             >
-              <Quote className="pointer-events-none absolute right-8 top-6 h-20 w-20 text-[#a3e635]/10" />
-              <div className="relative z-10 flex flex-col items-center gap-8 md:flex-row">
-                <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-[#a3e635]/50 bg-[#0b1b08] sm:h-36 sm:w-36">
-                  {currentReview.image ? (
-                    <img src={currentReview.image} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="flex h-full items-center justify-center text-3xl font-black text-[#a3e635]">
-                      {currentReview.name?.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="absolute -bottom-0.5 -right-0.5 rounded-tl-lg bg-[#a3e635] p-1.5 text-black">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </span>
-                </div>
-                <div className="flex-1 space-y-4 text-center md:text-left">
-                  <div className="flex justify-center gap-1 md:justify-start" aria-label={`${currentReview.rating} out of 5 stars`}>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <Star key={star} className={`h-5 w-5 ${star <= currentReview.rating ? 'fill-[#a3e635] text-[#a3e635]' : 'text-gray-700'}`} />
+              <div
+                className={`reviews-ticker-track${reviews.length > 1 ? ' reviews-ticker-moving' : ''}`}
+                style={{ '--reviews-ticker-duration': `${Math.max(30, reviews.length * 5)}s` }}
+              >
+                {[0, ...(reviews.length > 1 ? [1] : [])].map((copy) => (
+                  <div key={copy} className="reviews-ticker-group" aria-hidden={copy === 1 ? 'true' : undefined}>
+                    {reviews.map((review) => (
+                      <ReviewTickerCard key={`${copy}-${review.id}`} review={review} />
                     ))}
                   </div>
-                  <p className="min-h-20 text-left text-sm italic leading-relaxed text-gray-200 sm:text-base">
-                    “{currentReview.review}”
-                  </p>
-                  <div className="flex flex-col justify-between gap-2 border-t border-[#a3e635]/20 pt-3 sm:flex-row sm:items-center">
-                    <div>
-                      <h3 className="text-lg font-extrabold text-white">{currentReview.name}</h3>
-                      {currentReview.role && <p className="text-xs font-bold text-[#a3e635]">{currentReview.role}</p>}
-                    </div>
-                    {currentReview.location && (
-                      <span className="w-fit rounded-full border border-[#a3e635]/30 bg-[#a3e635]/10 px-3 py-1 text-[11px] font-semibold text-gray-300">
-                        {currentReview.location}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                ))}
               </div>
-              {reviews.length > 1 && (
-                <div className="mt-8 flex items-center justify-between border-t border-[#a3e635]/15 pt-5">
-                  <span className="text-xs text-gray-400">Review {activeIndex + 1} of {reviews.length}</span>
-                  <div className="flex items-center gap-2">
-                    <div className="flex max-w-40 items-center gap-1 overflow-x-auto px-1">
-                      {reviews.map((review, index) => (
-                        <button
-                          key={review.id}
-                          type="button"
-                          onClick={() => setCurrentIndex(index)}
-                          aria-label={`Go to review ${index + 1}`}
-                          aria-current={activeIndex === index ? 'true' : undefined}
-                          className={`h-2 shrink-0 rounded-full transition-all ${activeIndex === index ? 'w-6 bg-[#a3e635]' : 'w-2 bg-gray-700 hover:bg-gray-500'}`}
-                        />
-                      ))}
-                    </div>
-                    <button type="button" onClick={() => setCurrentIndex((activeIndex - 1 + reviews.length) % reviews.length)} aria-label="Previous review" className="rounded-xl border border-[#a3e635]/30 bg-[#081806] p-2.5 text-gray-300 hover:bg-[#a3e635] hover:text-black">
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => setCurrentIndex((activeIndex + 1) % reviews.length)} aria-label="Next review" className="rounded-xl border border-[#a3e635]/30 bg-[#081806] p-2.5 text-gray-300 hover:bg-[#a3e635] hover:text-black">
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           ) : (
             <p className="rounded-3xl border border-dashed border-[#a3e635]/20 bg-[#040e04] p-10 text-center text-sm text-gray-400">

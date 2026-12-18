@@ -21,6 +21,14 @@ const uploadBuffer = (buffer) => new Promise((resolve, reject) => {
     stream.end(buffer);
 });
 
+const uploadProductVideo = (buffer) => new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+        { folder: "investrade/products/how-it-works", resource_type: "video" },
+        (error, result) => error ? reject(error) : resolve(result)
+    );
+    stream.end(buffer);
+});
+
 const uploadDataUri = (dataUri) => cloudinary.uploader.upload(dataUri, {
     folder: "investrade/products",
     resource_type: "image"
@@ -45,8 +53,9 @@ const getPayload = (body = {}) => {
 };
 
 const uploadProductImage = async (req, payload) => {
-    if (req.file) {
-        return uploadBuffer(req.file.buffer);
+    const imageFile = req.files?.image?.[0] || req.file;
+    if (imageFile) {
+        return uploadBuffer(imageFile.buffer);
     }
 
     const image = payload.image || payload.imageData;
@@ -61,6 +70,24 @@ const uploadProductImage = async (req, payload) => {
     }
 
     return null;
+};
+
+const getProductVideoUrlError = (value) => {
+    if (!value) return "";
+    try {
+        const url = new URL(value);
+        const allowedHosts = new Set([
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com",
+            "instagram.com", "www.instagram.com",
+            "facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch",
+            "drive.google.com"
+        ]);
+        return url.protocol === "https:" && allowedHosts.has(url.hostname.toLowerCase())
+            ? ""
+            : "Use a secure YouTube, Instagram, Facebook, or Google Drive video link.";
+    } catch {
+        return "Enter a valid secure video link.";
+    }
 };
 
 const setFirstPlanPrices = (payload) => {
@@ -1125,20 +1152,38 @@ export const getProductById = async (req, res) => {
 
 export const createProduct = async (req, res) => {
     let uploadedImage;
+    let uploadedVideo;
     try {
         const payload = getPayload(req.body);
+        const videoUrl = typeof payload.howItWorksVideoUrl === "string" ? payload.howItWorksVideoUrl.trim() : "";
+        const videoFile = req.files?.howItWorksVideo?.[0];
+        const videoUrlError = videoFile ? "" : getProductVideoUrlError(videoUrl);
+        if (videoUrlError) {
+            const error = new Error(videoUrlError);
+            error.statusCode = 400;
+            throw error;
+        }
+
         uploadedImage = await uploadProductImage(req, payload);
+        if (videoFile) uploadedVideo = await uploadProductVideo(videoFile.buffer);
         delete payload.image;
         delete payload.imageData;
+        delete payload.howItWorksVideoPublicId;
+        delete payload.howItWorksVideoSource;
         setFirstPlanPrices(payload);
 
         if (uploadedImage) {
             payload.mediaUrl = uploadedImage.secure_url;
             payload.imagePublicId = uploadedImage.public_id;
         }
+        payload.howItWorksVideoUrl = uploadedVideo?.secure_url || videoUrl;
+        payload.howItWorksVideoSource = uploadedVideo ? "cloudinary" : "external";
+        payload.howItWorksVideoPublicId = uploadedVideo?.public_id || "";
 
         if (!payload.mediaUrl && !uploadedImage) {
-            return res.status(400).json({ success: false, message: "Product image is required" });
+            const error = new Error("Product image is required");
+            error.statusCode = 400;
+            throw error;
         }
 
         const product = await Product.create(payload);
@@ -1151,7 +1196,14 @@ export const createProduct = async (req, res) => {
                 console.error("Unable to clean up an unused product image:", cleanupError.message);
             }
         }
-        return res.status(error.name === "ValidationError" ? 400 : 500).json({
+        if (uploadedVideo?.public_id) {
+            try {
+                await cloudinary.uploader.destroy(uploadedVideo.public_id, { resource_type: "video" });
+            } catch (cleanupError) {
+                console.error("Unable to clean up an unused product video:", cleanupError.message);
+            }
+        }
+        return res.status(error.statusCode || (error.name === "ValidationError" ? 400 : 500)).json({
             success: false,
             message: error.message
         });
@@ -1160,6 +1212,7 @@ export const createProduct = async (req, res) => {
 
 export const updateProduct = async (req, res) => {
     let uploadedImage;
+    let uploadedVideo;
     try {
         const product = await Product.findById(req.params.productId);
         if (!product) {
@@ -1168,22 +1221,57 @@ export const updateProduct = async (req, res) => {
 
         const payload = getPayload(req.body);
         const previousImagePublicId = product.imagePublicId;
+        const previousVideoPublicId = product.howItWorksVideoPublicId;
+        const imageFile = req.files?.image?.[0] || req.file;
+        const videoFile = req.files?.howItWorksVideo?.[0];
         const hasReplacementImage = Boolean(
-            req.file
+            imageFile
             || (typeof payload.image === "string" && /^data:image\/[^;]+;base64,/i.test(payload.image))
             || (typeof payload.imageData === "string" && /^data:image\/[^;]+;base64,/i.test(payload.imageData))
             || (typeof payload.mediaUrl === "string" && /^https?:\/\//i.test(payload.mediaUrl) && payload.mediaUrl !== product.mediaUrl)
         );
         if (!hasReplacementImage) delete payload.mediaUrl;
         uploadedImage = hasReplacementImage ? await uploadProductImage(req, payload) : null;
+        if (videoFile) uploadedVideo = await uploadProductVideo(videoFile.buffer);
         delete payload.image;
         delete payload.imageData;
         delete payload.imagePublicId;
+        delete payload.howItWorksVideoPublicId;
+        delete payload.howItWorksVideoSource;
 
         if (uploadedImage) {
             payload.mediaUrl = uploadedImage.secure_url;
             payload.imagePublicId = uploadedImage.public_id;
         }
+        if (uploadedVideo) {
+            payload.howItWorksVideoUrl = uploadedVideo.secure_url;
+            payload.howItWorksVideoSource = "cloudinary";
+            payload.howItWorksVideoPublicId = uploadedVideo.public_id;
+        } else if (payload.howItWorksVideoUrl !== undefined) {
+            const videoUrl = typeof payload.howItWorksVideoUrl === "string"
+                ? payload.howItWorksVideoUrl.trim()
+                : "";
+            if (videoUrl !== product.howItWorksVideoUrl) {
+                const videoUrlError = getProductVideoUrlError(videoUrl);
+                if (videoUrlError) {
+                    const error = new Error(videoUrlError);
+                    error.statusCode = 400;
+                    throw error;
+                }
+                payload.howItWorksVideoUrl = videoUrl;
+                payload.howItWorksVideoSource = "external";
+                payload.howItWorksVideoPublicId = "";
+            } else {
+                delete payload.howItWorksVideoUrl;
+            }
+        }
+        const shouldRemovePreviousVideo = Boolean(
+            previousVideoPublicId
+            && (uploadedVideo || (
+                payload.howItWorksVideoUrl !== undefined
+                && payload.howItWorksVideoUrl !== product.howItWorksVideoUrl
+            ))
+        );
 
         Object.assign(product, payload);
         if (Array.isArray(product.pricingPlans) && product.pricingPlans.length > 0) {
@@ -1199,6 +1287,13 @@ export const updateProduct = async (req, res) => {
                 console.error("Updated product image, but unable to remove its previous image:", cleanupError.message);
             }
         }
+        if (shouldRemovePreviousVideo) {
+            try {
+                await cloudinary.uploader.destroy(previousVideoPublicId, { resource_type: "video" });
+            } catch (cleanupError) {
+                console.error("Updated product video, but unable to remove its previous video:", cleanupError.message);
+            }
+        }
         return res.status(200).json({ success: true, product });
     } catch (error) {
         if (uploadedImage?.public_id) {
@@ -1208,10 +1303,17 @@ export const updateProduct = async (req, res) => {
                 console.error("Unable to clean up an unused replacement product image:", cleanupError.message);
             }
         }
+        if (uploadedVideo?.public_id) {
+            try {
+                await cloudinary.uploader.destroy(uploadedVideo.public_id, { resource_type: "video" });
+            } catch (cleanupError) {
+                console.error("Unable to clean up an unused replacement product video:", cleanupError.message);
+            }
+        }
         if (error.name === "CastError") {
             return res.status(404).json({ success: false, message: "Product not found" });
         }
-        return res.status(error.name === "ValidationError" ? 400 : 500).json({
+        return res.status(error.statusCode || (error.name === "ValidationError" ? 400 : 500)).json({
             success: false,
             message: error.message
         });
@@ -1231,6 +1333,18 @@ export const deleteProduct = async (req, res) => {
                 return res.status(502).json({
                     success: false,
                     message: "Product image could not be removed from Cloudinary."
+                });
+            }
+        }
+        if (product.howItWorksVideoPublicId) {
+            const result = await cloudinary.uploader.destroy(
+                product.howItWorksVideoPublicId,
+                { resource_type: "video" }
+            );
+            if (result?.result !== "ok" && result?.result !== "not found") {
+                return res.status(502).json({
+                    success: false,
+                    message: "Product video could not be removed from Cloudinary."
                 });
             }
         }
