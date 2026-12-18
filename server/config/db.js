@@ -1,32 +1,37 @@
 import mongoose from "mongoose";
 
-// Connection state ko track karne ke liye variable
-let isConnected = false;
+const connectionCache = globalThis.investradeMongoConnectionCache || {
+    promise: null
+};
+
+globalThis.investradeMongoConnectionCache = connectionCache;
 
 const connectDB = async () => {
-    // Agar pehle se connected hai toh dubara connect na karein (Performance fix)
-    if (isConnected) {
-        console.log("Using existing database connection");
-        return;
+    if (mongoose.connection.readyState === 1) {
+        return mongoose.connection;
     }
 
-
-    try {
-        // Mongoose settings
+    if (!connectionCache.promise) {
         mongoose.set('strictQuery', true);
 
-        // Connection process
-        const db = await mongoose.connect(process.env.MONGODB_URI, {
-            dbName: "Investrade", 
+        connectionCache.promise = mongoose.connect(process.env.MONGODB_URI, {
+            dbName: "Investrade",
+            maxPoolSize: 10,
+            minPoolSize: 0,
+            serverSelectionTimeoutMS: 10000
+        }).then((db) => {
+            console.log("Database connected successfully to Atlas");
+            return db;
+        }).catch((error) => {
+            console.error("MongoDB Connection Error:", error.message);
+            throw error;
+        }).finally(() => {
+            connectionCache.promise = null;
         });
-
-        isConnected = db.connections[0].readyState;
-        console.log("Database connected successfully to Atlas");
-
-    } catch (error) {
-        console.error("MongoDB Connection Error:", error.message);
-        throw error;
     }
+
+    const db = await connectionCache.promise;
+    return db.connection;
 };
 
 export default connectDB;
