@@ -19,6 +19,7 @@ import {
     updateAccount
 } from "../controller/accountController.js";
 import { adminAuth, protect } from "../middleware/Auth.js";
+import { SUPPORTED_DOCUMENT_TYPES } from "../services/fileValidation.js";
 
 const documentFields = [
     "applicantNicFront", "applicantNicBack", "nomineeNicFront", "nomineeNicBack",
@@ -29,10 +30,8 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024, files: documentFields.length },
     fileFilter: (_req, file, callback) => {
-        const isImage = file.mimetype.startsWith("image/");
-        const isPdf = file.mimetype === "application/pdf";
-        if (!isImage && !isPdf) {
-            return callback(new Error("Only image and PDF documents are allowed"));
+        if (!SUPPORTED_DOCUMENT_TYPES.has(file.mimetype)) {
+            return callback(new Error("Upload a JPG, PNG, WebP, GIF, or PDF document"));
         }
         return callback(null, true);
     }

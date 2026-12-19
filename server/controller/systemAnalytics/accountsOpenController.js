@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import AccountsOpenContent from "../../model/systemAnalytics/accountsOpenModal.js";
+import { matchesFileSignature } from "../../services/fileValidation.js";
 
 const SINGLETON_ID = "account-opening-page";
 const PAGE_FIELDS = new Set([
@@ -26,7 +27,8 @@ const ALLOWED_PSX_FIELDS = new Set([
     "nomineeSectionHeading",
     "documentSectionHeading",
     "formFields",
-    "documentUploads"
+    "documentUploads",
+    "bankAccountListImage"
 ]);
 const ALLOWED_MARKET_FIELDS = new Set([
     "id",
@@ -106,6 +108,7 @@ const DEFAULT_NOMINEE_RELATION_FIELD = {
 };
 const MAX_LIST_ITEMS = 100;
 const MAX_TEXT_LENGTH = 10000;
+const MAX_BANK_ACCOUNT_IMAGE_LENGTH = 520000;
 
 const isPlainObject = (value) => value !== null
     && typeof value === "object"
@@ -146,6 +149,40 @@ const validateStringList = (value, field) => {
     return null;
 };
 
+const validateBankAccountListImage = (value) => {
+    if (value === undefined) return null;
+    if (typeof value !== "string" || value.length > MAX_BANK_ACCOUNT_IMAGE_LENGTH) {
+        return "psxRegistration.bankAccountListImage must be a supported image or HTTPS URL.";
+    }
+    if (!value) return null;
+
+    const dataUrlMatch = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (dataUrlMatch) {
+        const buffer = Buffer.from(dataUrlMatch[2], "base64");
+        if (
+            buffer.toString("base64") !== dataUrlMatch[2]
+            || !matchesFileSignature({ buffer, mimetype: dataUrlMatch[1] })
+        ) {
+            return "psxRegistration.bankAccountListImage must contain a valid image.";
+        }
+        return null;
+    }
+
+    try {
+        const url = new URL(value);
+        if (
+            url.protocol === "https:"
+            && url.hostname
+            && !url.username
+            && !url.password
+            && value.length <= 2048
+        ) return null;
+    } catch {
+        return "psxRegistration.bankAccountListImage must be a supported image or HTTPS URL.";
+    }
+    return "psxRegistration.bankAccountListImage must be a supported image or HTTPS URL.";
+};
+
 const validateList = (items, field, allowedFields, requiredFields, listPath) => {
     if (!Array.isArray(items) || items.length === 0 || items.length > MAX_LIST_ITEMS) {
         return `${field} must contain between 1 and ${MAX_LIST_ITEMS} items.`;
@@ -161,6 +198,9 @@ const validateList = (items, field, allowedFields, requiredFields, listPath) => 
         for (const key of requiredFields) {
             const error = validateText(item[key], `${field}[${index}].${key}`, { required: true, maxLength: 3000 });
             if (error) return error;
+        }
+        if (listPath === "psxRegistration.documentUploads" && item.key === "incomeProof" && item.required !== false) {
+            return "The PSX incomeProof document must remain optional.";
         }
         if (item.id !== undefined) {
             const error = validateText(item.id, `${field}[${index}].id`, { required: true, maxLength: 100 });
@@ -254,6 +294,8 @@ export const validateAccountsOpenPage = (page, { requireAll = true } = {}) => {
                 if (error) return error;
             } else if (requireAll) return `psxRegistration.${field} is required.`;
         }
+        const bankAccountImageError = validateBankAccountListImage(page.psxRegistration.bankAccountListImage);
+        if (bankAccountImageError) return bankAccountImageError;
         const { formFields, documentUploads } = page.psxRegistration;
         if (formFields !== undefined) {
             const error = validateList(formFields, "psxRegistration.formFields", ALLOWED_PSX_FORM_FIELDS, ["id", "key", "section", "label", "type"], "psxRegistration.formFields");
@@ -300,12 +342,15 @@ export const ensureNomineeRelationField = (page) => {
             placeholder: existing.placeholder || DEFAULT_NOMINEE_RELATION_FIELD.placeholder
         };
     }
+    const psxRegistration = { ...page.psxRegistration, formFields };
+    if (Array.isArray(psxRegistration.documentUploads)) {
+        psxRegistration.documentUploads = psxRegistration.documentUploads.map((upload) => (
+            upload?.key === "incomeProof" ? { ...upload, required: false } : upload
+        ));
+    }
     return {
         ...page,
-        psxRegistration: {
-            ...page.psxRegistration,
-            formFields
-        }
+        psxRegistration
     };
 };
 

@@ -46,6 +46,25 @@ const DEFAULT_NOMINEE_RELATION_FIELD = {
   visibleFor: ['sahulat', 'normal'],
   options: NOMINEE_RELATION_OPTIONS
 };
+const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
+const SUPPORTED_DOCUMENT_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif'
+]);
+const fieldValidation = {
+  fullName: { maxLength: 120 },
+  cnic: { maxLength: 15, pattern: '(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])', title: 'Enter 13 CNIC digits, with or without hyphens.' },
+  mobileNumber: { maxLength: 18, pattern: '(?:03[0-9]{2}[- ]?[0-9]{7}|(?:\\+?92|0092)[- ]?3[0-9]{2}[- ]?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
+  email: { maxLength: 254 },
+  ibanNumber: { maxLength: 34, pattern: 'PK[0-9]{2}[ ]?[A-Z]{4}(?:[ ]?[0-9]{4}){4}', title: 'Enter a valid Pakistani IBAN.' },
+  nomineeName: { maxLength: 120 },
+  nomineeCnic: { maxLength: 15, pattern: '(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])', title: 'Enter 13 CNIC digits, with or without hyphens.' },
+  nomineePhone: { maxLength: 18, pattern: '(?:03[0-9]{2}[- ]?[0-9]{7}|(?:\\+?92|0092)[- ]?3[0-9]{2}[- ]?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
+  nomineeEmail: { maxLength: 254 }
+};
 
 const PsxRegistration = () => {
   const navigate = useNavigate();
@@ -66,6 +85,8 @@ const PsxRegistration = () => {
   const documentUploads = registrationConfig.documentUploads || [];
   const [searchParams] = useSearchParams();
   const accountType = searchParams.get('type') === 'normal' ? 'normal' : 'sahulat';
+  const referralRemarks = searchParams.get('referral') || '';
+  const referralUserId = searchParams.get('referrer') || '';
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -81,11 +102,22 @@ const PsxRegistration = () => {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [bankAccountListOpen, setBankAccountListOpen] = useState(false);
 
   const handleFileChange = (e, key) => {
-    if (e.target.files && e.target.files[0]) {
-      setFiles((prev) => ({ ...prev, [key]: e.target.files[0] }));
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!SUPPORTED_DOCUMENT_TYPES.has(file.type)) {
+      toast.error('Upload a JPG, PNG, WebP, GIF, or PDF document.');
+      e.target.value = '';
+      return;
     }
+    if (file.size > MAX_DOCUMENT_SIZE) {
+      toast.error('Each document must be 10 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+    setFiles((prev) => ({ ...prev, [key]: file }));
   };
 
   const removeFile = (key) => {
@@ -133,6 +165,10 @@ const PsxRegistration = () => {
       requestBody.append('occupation', submittedFormData.occupation || '');
       requestBody.append('source', 'PSX registration form');
       requestBody.append('formResponses', JSON.stringify(submittedFormData));
+      if (referralUserId && referralRemarks) {
+        requestBody.append('referrerId', referralUserId);
+        requestBody.append('referralRemarks', referralRemarks);
+      }
       requestBody.append('details', JSON.stringify({
         applicant: getSectionDetails('applicant'),
         nominee: getSectionDetails('nominee')
@@ -254,6 +290,9 @@ const PsxRegistration = () => {
                         <input
                           type={['text', 'email', 'tel', 'date'].includes(field.type) ? field.type : 'text'}
                           required={field.required}
+                          maxLength={fieldValidation[field.key]?.maxLength}
+                          pattern={fieldValidation[field.key]?.pattern}
+                          title={fieldValidation[field.key]?.title}
                           placeholder={field.placeholder}
                           value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
@@ -290,6 +329,9 @@ const PsxRegistration = () => {
                         <input
                           type={['text', 'email', 'tel', 'date'].includes(field.type) ? field.type : 'text'}
                           required={field.required}
+                          maxLength={fieldValidation[field.key]?.maxLength}
+                          pattern={fieldValidation[field.key]?.pattern}
+                          title={fieldValidation[field.key]?.title}
                           autoComplete="off"
                           placeholder={field.placeholder}
                           value={getRegistrationValue(field.id)}
@@ -312,18 +354,42 @@ const PsxRegistration = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   
                   {documentUploads.filter((upload) => upload.visibleFor?.includes(accountType)).map((upload) => (
-                    <FileUploadBox
-                      key={upload.id || upload.key}
-                      label={upload.label}
-                      required={upload.required || (upload.requiredForOccupation && getRegistrationValue('occupation') === upload.requiredForOccupation)}
-                      file={files[upload.key]}
-                      onFileSelect={(event) => handleFileChange(event, upload.key)}
-                      onRemove={() => removeFile(upload.key)}
-                    />
+                    <div key={upload.id || upload.key} className="space-y-2">
+                      <FileUploadBox
+                        label={upload.label}
+                        required={upload.key !== 'incomeProof' && (upload.required || (upload.requiredForOccupation && getRegistrationValue('occupation') === upload.requiredForOccupation))}
+                        file={files[upload.key]}
+                        onFileSelect={(event) => handleFileChange(event, upload.key)}
+                        onRemove={() => removeFile(upload.key)}
+                      />
+                      {upload.key === 'depositSlip' && (
+                        <button
+                          type="button"
+                          onClick={() => setBankAccountListOpen(true)}
+                          className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/[0.06] px-3 py-2 text-xs font-bold text-cyan-100 transition hover:border-cyan-200/50 hover:bg-cyan-300/10"
+                        >
+                          <Building2 className="h-4 w-4" />
+                          Bank Account Number
+                        </button>
+                      )}
+                    </div>
                   ))}
 
                 </div>
               </div>
+
+              {referralRemarks && (
+                <label className="block space-y-2 border-t border-[#a3e635]/15 pt-5 text-xs font-bold text-gray-300">
+                  Referral remarks
+                  <input
+                    type="text"
+                    value={referralRemarks}
+                    readOnly
+                    className="w-full cursor-not-allowed rounded-xl border border-[#a3e635]/25 bg-[#081806] px-4 py-3 text-sm text-[#d9f99d] outline-none"
+                  />
+                  <span className="block text-[10px] font-normal text-gray-500">This referral detail is read-only and will be submitted with your documents.</span>
+                </label>
+              )}
 
               {/* SUBMIT BUTTON */}
               <div className="pt-4">
@@ -348,6 +414,45 @@ const PsxRegistration = () => {
 
         </div>
       </main>
+
+      {bankAccountListOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bank-account-list-title"
+            className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-cyan-200/20 bg-[#08120b] shadow-2xl"
+          >
+            <header className="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6">
+              <div>
+                <h2 id="bank-account-list-title" className="text-sm font-extrabold text-white">Bank Account Number</h2>
+                <p className="mt-1 text-[11px] text-gray-400">Use the account details shown for your application.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBankAccountListOpen(false)}
+                aria-label="Close bank account details"
+                className="rounded-lg border border-white/10 p-2 text-gray-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+            <div className="max-h-[calc(90vh-76px)] overflow-auto p-3 sm:p-5">
+              {registrationConfig.bankAccountListImage ? (
+                <img
+                  src={registrationConfig.bankAccountListImage}
+                  alt="Admin-provided bank account list"
+                  className="mx-auto max-h-[72vh] w-auto max-w-full rounded-lg object-contain"
+                />
+              ) : (
+                <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-4 text-sm text-amber-100">
+                  Bank account details are not available right now. Please contact our support team.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
     </div>
   );
@@ -384,7 +489,7 @@ const FileUploadBox = ({ label, file, onFileSelect, onRemove, required = true })
           <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#a3e635]/10 text-[#a3e635] border border-[#a3e635]/20">
             Select
           </span>
-          <input type="file" required={required} accept="image/*,.pdf" onChange={onFileSelect} className="hidden" />
+          <input type="file" required={required} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" onChange={onFileSelect} className="hidden" />
         </label>
       )}
     </div>

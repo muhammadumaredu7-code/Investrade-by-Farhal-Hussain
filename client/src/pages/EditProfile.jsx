@@ -18,7 +18,8 @@ import {
   Hash,
   AlertTriangle,
   X,
-  MailCheck
+  MailCheck,
+  Copy
 } from 'lucide-react';
 import PhoneInput, {
   isSupportedCountry,
@@ -92,6 +93,7 @@ const EditProfile = () => {
       username: '',
       psxAccountNumber: '',
       mt5Id: '',
+      referralRemarks: '',
       role: '',
       responsibility: ''
     }
@@ -216,6 +218,7 @@ const EditProfile = () => {
           username: user.username || '',
           psxAccountNumber: user.psxAccountNumber || '',
           mt5Id: user.mt5Id || '',
+          referralRemarks: user.referralRemarks || '',
           avatar: user.image || '',
           role: user.role || '',
           responsibility: user.responsibility || ''
@@ -251,7 +254,10 @@ const EditProfile = () => {
           country: profile.country,
           username: profile.username,
           psxAccountNumber: profile.psxAccountNumber,
-          mt5Id: profile.mt5Id
+          mt5Id: profile.mt5Id,
+          ...( ['admin', 'team_member'].includes(profile.role)
+            ? { referralRemarks: profile.referralRemarks }
+            : {})
         })
       });
       const result = await response.json();
@@ -269,6 +275,7 @@ const EditProfile = () => {
         country: result.user.country || '',
         psxAccountNumber: result.user.psxAccountNumber || '',
         mt5Id: result.user.mt5Id || '',
+        referralRemarks: result.user.referralRemarks || '',
         avatar: result.user.image || '',
         role: result.user.role || '',
         responsibility: result.user.responsibility || ''
@@ -278,6 +285,30 @@ const EditProfile = () => {
       triggerErrorToast(error.message || 'Your profile could not be saved.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const copyReferralLink = async (marketId) => {
+    const remarks = profile.referralRemarks.trim();
+    if (!remarks || !userId) {
+      triggerErrorToast('Add and save your referral remarks before copying a referral link.');
+      return;
+    }
+    if (user?.referralRemarks !== remarks) {
+      triggerErrorToast('Save your referral remarks before copying a referral link.');
+      return;
+    }
+
+    const url = new URL('/account-opening', window.location.origin);
+    url.searchParams.set('market', marketId);
+    url.searchParams.set('referrer', userId);
+    url.searchParams.set('referral', remarks);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      triggerToast(`${marketId.toUpperCase()} referral link copied.`);
+    } catch (error) {
+      console.error('Unable to copy the referral link.', error);
+      triggerErrorToast('Could not copy the referral link. Please try again.');
     }
   };
 
@@ -856,6 +887,49 @@ const EditProfile = () => {
               </div>
             </div>
           </section>
+
+          {['admin', 'team_member'].includes(profile.role) && (
+            <section className="space-y-4 rounded-3xl border border-cyan-300/15 bg-gradient-to-br from-[#08130d]/95 via-[#080b12]/95 to-[#0d0a16]/95 p-5 shadow-2xl backdrop-blur-xl sm:p-8">
+              <div>
+                <h3 className="text-base font-black text-white">Referral details</h3>
+                <p className="mt-2 text-xs leading-relaxed text-gray-400">
+                  Save the remarks that should appear on client applications, then copy a market-specific link to share.
+                </p>
+              </div>
+              <label htmlFor="profile-referral-remarks" className="block space-y-1.5 text-xs font-bold text-gray-300">
+                Your Referal Remarks
+                <input
+                  type="text"
+                  id="profile-referral-remarks"
+                  maxLength={250}
+                  placeholder="your dealer code C/O your Name, your Commision ID"
+                  value={profile.referralRemarks || ''}
+                  onChange={(event) => setProfile((current) => ({ ...current, referralRemarks: event.target.value }))}
+                  className={inputClassName}
+                />
+              </label>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => void copyReferralLink('psx')}
+                  disabled={!profile.referralRemarks.trim() || user?.referralRemarks !== profile.referralRemarks.trim()}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.05] px-4 py-3 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Copy className="h-4 w-4" />
+                  Copy PSX referral link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyReferralLink('pmex')}
+                  disabled={!profile.referralRemarks.trim() || user?.referralRemarks !== profile.referralRemarks.trim()}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.05] px-4 py-3 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Copy className="h-4 w-4" />
+                  Copy PMEX referral link
+                </button>
+              </div>
+            </section>
+          )}
 
           <section className="flex flex-col gap-5 rounded-3xl border border-emerald-300/15 bg-emerald-400/[0.05] p-5 shadow-xl backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:p-8">
             <span className="shrink-0 rounded-2xl border border-emerald-300/20 bg-emerald-400/10 p-3">

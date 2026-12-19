@@ -78,6 +78,12 @@ const userSchema = new mongoose.Schema({
         maxlength: 80,
         default: ''
     },
+    referralRemarks: {
+        type: String,
+        trim: true,
+        maxlength: 250,
+        default: ''
+    },
     country: {
         type: String,
         trim: true,

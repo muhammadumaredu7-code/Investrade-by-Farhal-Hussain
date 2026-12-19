@@ -21,6 +21,7 @@ import {
   UserRound,
   Check,
   Copy,
+  MessageCircle,
   Upload,
   BadgeCheck,
   Download,
@@ -42,7 +43,22 @@ const occupationIconMap = {
 
 const MAX_TRANSFER_SCREENSHOT_SIZE = 1024 * 1024;
 const ACCEPTED_TRANSFER_SCREENSHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_ACCOUNT_DOCUMENT_SIZE = 10 * 1024 * 1024;
+const ACCEPTED_ACCOUNT_DOCUMENT_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif'
+]);
 const PENDING_FOREX_REGISTRATION_KEY = 'investrade-pending-forex-registration';
+const PSX_TRANSFER_WHATSAPP_MESSAGE = [
+  'Hello Investrade Support,',
+  '',
+  'I already have a PSX account and would like to transfer it to Investrade for professional trading guidance, market insights and signals, and dedicated customer support.',
+  '',
+  'Please guide me through the transfer process and let me know the required documents. Thank you.'
+].join('\n');
 const applicationStatusClasses = {
   PENDING: 'border-amber-300/25 bg-amber-300/10 text-amber-200',
   REVIEWING: 'border-sky-300/25 bg-sky-300/10 text-sky-200',
@@ -77,17 +93,35 @@ const getAccountVideoEmbedUrl = (videoUrl) => {
   return '';
 };
 
+const getContactWhatsAppNumber = (contactInfo = []) => {
+  const phone = contactInfo.find((item) => item.icon === 'Phone')?.value || '';
+  const phoneDigits = String(phone).replace(/\D/g, '');
+  return /^[1-9]\d{7,14}$/.test(phoneDigits) ? phoneDigits : '';
+};
+
 const AccountOpening = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, isLoading: isAuthLoading } = useAuth();
   const { siteContent } = useAppContext();
+  const transferWhatsAppNumber = getContactWhatsAppNumber(
+    siteContent.contactPage?.contactInfo ?? dummyData.contactPage.contactInfo
+  );
+  const transferWhatsAppHref = transferWhatsAppNumber
+    ? `https://wa.me/${transferWhatsAppNumber}?text=${encodeURIComponent(PSX_TRANSFER_WHATSAPP_MESSAGE)}`
+    : '';
   const isTrackingApplications = searchParams.get('track') === 'true';
   const pageData = siteContent.accountOpeningPage;
   const registrationConfig = pageData?.psxRegistration || {};
   const occupationOptions = pageData.occupationOptions || [];
-  const [selectedMarketId, setSelectedMarketId] = useState('forex');
+  const [selectedMarketId, setSelectedMarketId] = useState(() => (
+    ['psx', 'pmex', 'forex'].includes(searchParams.get('market'))
+      ? searchParams.get('market')
+      : 'forex'
+  ));
   const [isTransferAccountView, setIsTransferAccountView] = useState(false);
+  const referralRemarks = searchParams.get('referral') || '';
+  const referralUserId = searchParams.get('referrer') || '';
 
   // PSX Selection Modal State
   const [isPsxModalOpen, setIsPsxModalOpen] = useState(false);
@@ -517,6 +551,14 @@ const AccountOpening = () => {
                             </ul>
                           </section>
                         )}
+                        {application.referralRemarks && (
+                          <section>
+                            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Referral remarks</h3>
+                            <p className="rounded-lg border border-cyan-300/15 bg-cyan-300/[0.04] px-3 py-2 text-xs text-cyan-100">
+                              {application.referralRemarks}
+                            </p>
+                          </section>
+                        )}
                         {application.details?.applicant && (
                           <section>
                             <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Account application details</h3>
@@ -740,11 +782,25 @@ const AccountOpening = () => {
                           <span className="block break-words">{document.label}</span>
                           <input
                             type="file"
-                            accept="image/*,.pdf"
-                            onChange={(event) => setApplicationEditFiles((current) => ({
-                              ...current,
-                              [document.key]: event.target.files?.[0] || null
-                            }))}
+                            accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (!file) return;
+                              if (!ACCEPTED_ACCOUNT_DOCUMENT_TYPES.has(file.type)) {
+                                toast.error('Upload a JPG, PNG, WebP, GIF, or PDF document.');
+                                event.target.value = '';
+                                return;
+                              }
+                              if (file.size > MAX_ACCOUNT_DOCUMENT_SIZE) {
+                                toast.error('Each document must be 10 MB or smaller.');
+                                event.target.value = '';
+                                return;
+                              }
+                              setApplicationEditFiles((current) => ({
+                                ...current,
+                                [document.key]: file
+                              }));
+                            }}
                             className="block w-full min-w-0 rounded-lg border border-white/10 bg-[#0b160d] p-2 text-[10px] text-gray-300 file:mr-2 file:rounded-md file:border-0 file:bg-[#a3e635]/15 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-[#a3e635]"
                           />
                         </label>
@@ -829,6 +885,14 @@ const AccountOpening = () => {
   const accountVideoEmbedUrl = getAccountVideoEmbedUrl(accountVideoUrl);
   const partnerLink = pageData.referralLinks.exnessIb || dummyData.accountOpeningPage.referralLinks.exnessIb;
   const partnerCode = currentMarket.partnerCode?.trim() || (selectedMarketId === 'forex' ? defaultForexMarket?.partnerCode : '');
+  const getPsxRegistrationUrl = (type) => {
+    const params = new URLSearchParams({ type });
+    if (referralUserId && referralRemarks) {
+      params.set('referrer', referralUserId);
+      params.set('referral', referralRemarks);
+    }
+    return `/psx-registration?${params.toString()}`;
+  };
 
   const handleCopyPartnerDetail = async (label, value) => {
     try {
@@ -930,7 +994,11 @@ const AccountOpening = () => {
         phone: getRequestFieldValue('phone').trim(),
         message: getRequestFieldValue('message').trim(),
         formResponses: requestForm,
-        source: 'Account opening page'
+        source: 'Account opening page',
+        ...(referralUserId && referralRemarks ? {
+          referrerId: referralUserId,
+          referralRemarks
+        } : {})
       };
 
       if (isForexRequest) {
@@ -954,6 +1022,7 @@ const AccountOpening = () => {
           ...result.account,
           market: currentMarket.name,
           accountType: requestDetails.accountType,
+          referralRemarks: result.account.referralRemarks || referralRemarks,
           createdAt: result.account.requestedAt
         });
         window.sessionStorage.setItem(PENDING_FOREX_REGISTRATION_KEY, JSON.stringify({
@@ -1322,6 +1391,39 @@ const AccountOpening = () => {
                   </div>
                 </div>
               )}
+
+              {selectedMarketId === 'psx' && (
+                <section className="flex flex-col gap-4 rounded-2xl border border-[#a3e635]/25 bg-[#081806] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/25 bg-[#a3e635]/10 text-[#a3e635]">
+                      <MessageCircle className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white sm:text-base">
+                        Already have a PSX account? Transfer to Investrade
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                        Chat with our team on WhatsApp for guidance with your account transfer.
+                      </p>
+                    </div>
+                  </div>
+                  {transferWhatsAppHref ? (
+                    <a
+                      href={transferWhatsAppHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-xs font-extrabold text-[#07100b] transition hover:bg-[#bef264] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a3e635]"
+                    >
+                      Transfer via WhatsApp
+                      <ArrowRight className="h-4 w-4" />
+                    </a>
+                  ) : (
+                    <p role="status" className="text-xs text-amber-200">
+                      WhatsApp support is currently unavailable. Please contact our team through the Contact page.
+                    </p>
+                  )}
+                </section>
+              )}
             </div>
           </div>
         </div>
@@ -1396,7 +1498,7 @@ const AccountOpening = () => {
                     <div className="pt-2">
                       <button
                         type="button"
-                        onClick={() => navigate('/psx-registration?type=sahulat')}
+                        onClick={() => navigate(getPsxRegistrationUrl('sahulat'))}
                         className="w-full py-3 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:bg-[#84cc16] transition-colors cursor-pointer"
                       >
                         <span>Open PSX Saahulat Account Now</span>
@@ -1423,7 +1525,7 @@ const AccountOpening = () => {
                     <div className="pt-2">
                       <button
                         type="button"
-                        onClick={() => navigate('/psx-registration?type=normal')}
+                        onClick={() => navigate(getPsxRegistrationUrl('normal'))}
                         className="w-full py-3 rounded-xl bg-sky-400 text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:bg-sky-300 transition-colors cursor-pointer"
                       >
                         <span>Open PSX Normal Account Now</span>
@@ -1489,6 +1591,19 @@ const AccountOpening = () => {
                 </label>
               ))}
             </div>
+
+            {referralRemarks && (
+              <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
+                Referral remarks
+                <input
+                  type="text"
+                  value={referralRemarks}
+                  readOnly
+                  className="w-full cursor-not-allowed rounded-xl border border-cyan-300/20 bg-[#081806] px-4 py-3 text-sm text-cyan-100 outline-none"
+                />
+                <span className="block text-[10px] font-normal text-gray-500">Included with your account request for our team to review.</span>
+              </label>
+            )}
 
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3 text-[11px] leading-relaxed text-gray-300">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />

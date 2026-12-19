@@ -189,6 +189,48 @@ test("profile update persists E.164 phone, country, username, PSX account number
     assert.equal(response.body.user.mt5Id, "MT5-456");
 });
 
+test("team member can save referral remarks through their profile", async () => {
+    mockProfileSyncUpdates();
+    let update;
+    const user = {
+        _id: "team-member",
+        role: "team_member",
+        name: "Team Member",
+        email: "team@example.com",
+        referralRemarks: "Dealer 548 C/O Umar"
+    };
+    replaceMethod(User, "findByIdAndUpdate", async (userId, fields, options) => {
+        update = { userId, fields, options };
+        return user;
+    });
+
+    const response = createResponse();
+    await updateCurrentUser({
+        user: { _id: user._id, role: user.role },
+        body: { referralRemarks: " Dealer 548 C/O Umar " }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(update.fields, { referralRemarks: "Dealer 548 C/O Umar" });
+    assert.equal(response.body.user.referralRemarks, "Dealer 548 C/O Umar");
+});
+
+test("client cannot set referral remarks through their profile", async () => {
+    let databaseWasUpdated = false;
+    replaceMethod(User, "findByIdAndUpdate", async () => {
+        databaseWasUpdated = true;
+    });
+
+    const response = createResponse();
+    await updateCurrentUser({
+        user: { _id: "client-user", role: "client" },
+        body: { referralRemarks: "Forged attribution" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(databaseWasUpdated, false);
+});
+
 test("profile update rejects non-international phone numbers before database writes", async () => {
     let databaseWasUpdated = false;
     replaceMethod(User, "findByIdAndUpdate", async () => {

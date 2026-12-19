@@ -3,6 +3,8 @@ import { Readable } from "node:stream";
 import yazl from "yazl";
 import cloudinary from "../config/cloudinary.js";
 import Account from "../model/Account.js";
+import User from "../model/User.js";
+import { matchesFileSignature } from "../services/fileValidation.js";
 
 const FOREX_COMPLETION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const marketNames = {
@@ -76,6 +78,98 @@ const nomineeRelations = new Set([
     "Friend",
     "Other"
 ]);
+const psxOccupations = new Set([
+    "Student / Household",
+    "Employee / Salaried",
+    "Business / Owner"
+]);
+
+const isValidPakistanMobile = (value) => /^(?:03\d{9}|\+?923\d{9}|00923\d{9})$/.test(
+    String(value || "").trim().replace(/[\s()-]/g, "")
+);
+
+const isValidPakistanIban = (value) => {
+    const iban = String(value || "").replace(/\s/g, "").toUpperCase();
+    if (!/^PK\d{2}[A-Z]{4}\d{16}$/.test(iban)) return false;
+    const rearranged = `${iban.slice(4)}${iban.slice(0, 4)}`;
+    let remainder = 0;
+    for (const character of rearranged) {
+        const digits = /[A-Z]/.test(character)
+            ? String(character.charCodeAt(0) - 55)
+            : character;
+        for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+    }
+    return remainder === 1;
+};
+
+const isValidDateOfBirth = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime())
+        && date.toISOString().slice(0, 10) === value
+        && date <= new Date(new Date().toISOString().slice(0, 10));
+};
+
+const validatePsxResponses = (formResponses) => {
+    const fieldMaximumLengths = {
+        fullName: 120,
+        cnic: 15,
+        mobileNumber: 18,
+        email: 254,
+        ibanNumber: 34,
+        occupation: 80,
+        nomineeRelation: 80,
+        nomineeName: 120,
+        nomineeCnic: 15,
+        nomineeDateOfBirth: 10,
+        nomineePhone: 18,
+        nomineeEmail: 254
+    };
+    for (const [key, value] of Object.entries(formResponses)) {
+        if (key === "selectedOccupations" && Array.isArray(value)) {
+            if (value.length > 100 || value.some((occupation) => typeof occupation !== "string" || occupation.length > 100)) {
+                throw new Error("selectedOccupations must contain at most 100 valid options");
+            }
+            continue;
+        }
+        if (
+            typeof value !== "string"
+            || value.length > (fieldMaximumLengths[key] || (key === "message" ? 5000 : 2000))
+            || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
+        ) {
+            throw new Error(`Invalid PSX application information: ${key}`);
+        }
+    }
+
+    const cnicPattern = /^(?:\d{13}|\d{5}-\d{7}-\d)$/;
+    if (!cnicPattern.test(formResponses.cnic || "")) {
+        throw new Error("Enter a valid 13-digit applicant CNIC");
+    }
+    if (!isValidPakistanMobile(formResponses.mobileNumber)) {
+        throw new Error("Enter a valid Pakistani applicant mobile number");
+    }
+    if (String(formResponses.email || "").length > 254 || !validateEmail(formResponses.email || "")) {
+        throw new Error("Enter a valid applicant email address");
+    }
+    if (!isValidPakistanIban(formResponses.ibanNumber)) {
+        throw new Error("Enter a valid Pakistani bank IBAN");
+    }
+    if (!cnicPattern.test(formResponses.nomineeCnic || "")) {
+        throw new Error("Enter a valid 13-digit nominee CNIC");
+    }
+    if (!isValidPakistanMobile(formResponses.nomineePhone)) {
+        throw new Error("Enter a valid Pakistani nominee mobile number");
+    }
+    if (String(formResponses.nomineeEmail || "").length > 254 || !validateEmail(formResponses.nomineeEmail || "")) {
+        throw new Error("Enter a valid nominee email address");
+    }
+    if (!isValidDateOfBirth(formResponses.nomineeDateOfBirth)) {
+        throw new Error("Enter a valid nominee date of birth that is not in the future");
+    }
+    if (formResponses.occupation && !psxOccupations.has(formResponses.occupation)) {
+        throw new Error("Select a valid PSX occupation");
+    }
+};
 
 const parseObject = (value, fieldName) => {
     if (value === undefined || value === null || value === "") return {};
@@ -218,6 +312,9 @@ const validateApplication = ({ marketId, accountType, fullName, email, phone, fo
     if (!phone || phone.length < 7) throw new Error("A valid phone number is required");
 
     if (marketId !== "psx") return;
+    if (fullName.length > 120 || !isValidPakistanMobile(phone)) {
+        throw new Error("Enter a valid name and Pakistani mobile number");
+    }
     const requiredFields = [
         "fullName", "cnic", "mobileNumber", "email", "ibanNumber",
         "nomineeRelation", "nomineeName", "nomineeCnic", "nomineeDateOfBirth", "nomineePhone", "nomineeEmail"
@@ -230,12 +327,12 @@ const validateApplication = ({ marketId, accountType, fullName, email, phone, fo
     if (!nomineeRelations.has(String(formResponses.nomineeRelation || "").trim())) {
         throw new Error("Invalid nomineeRelation. Select a valid nominee relationship");
     }
+    validatePsxResponses(formResponses);
     if (accountType === "PSX Normal / Standard" && !String(formResponses.occupation || "").trim()) {
         throw new Error("Occupation is required for a PSX Normal / Standard account");
     }
 
     const requiredDocuments = [...requiredPsxDocuments];
-    if (accountType === "PSX Saahulat") requiredDocuments.push("incomeProof");
     if (accountType === "PSX Normal / Standard") {
         requiredDocuments.push("bankStatement");
         if (formResponses.occupation === "Business / Owner") requiredDocuments.push("fbr114Statement");
@@ -246,6 +343,10 @@ const validateApplication = ({ marketId, accountType, fullName, email, phone, fo
 };
 
 const uploadDocument = (file, key, marketId) => new Promise((resolve, reject) => {
+    if (!matchesFileSignature(file)) {
+        reject(new Error(`Invalid document file: ${file.originalname || key}. Upload an unmodified JPG, PNG, WebP, GIF, or PDF.`));
+        return;
+    }
     const stream = cloudinary.uploader.upload_stream({
         folder: `investrade/accounts/${marketId}`,
         resource_type: "auto",
@@ -335,6 +436,17 @@ const getDocumentDownloadFilename = (document) => {
     return `${name}.${extension}`;
 };
 
+const getDocumentArchiveFilenames = (document, marketId) => {
+    const originalFilename = getDocumentDownloadFilename(document);
+    if (marketId !== "psx" || document.key !== "applicantNicBack") return [originalFilename];
+    const extension = originalFilename.slice(originalFilename.lastIndexOf(".") + 1);
+    return [
+        originalFilename,
+        `Mailing_Address_Proof.${extension}`,
+        `Permenant_Address_Proof.${extension}`
+    ];
+};
+
 const getSafeDownloadStem = (value) => String(value || "account-application")
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -369,7 +481,7 @@ export const downloadAllAccountDocuments = async (req, res) => {
             if (!response.ok || !response.body) {
                 throw new Error(`Cloudinary download failed for ${document.label || document.key} (HTTP ${response.status})`);
             }
-            remoteDocuments.push({ document, body: response.body });
+            remoteDocuments.push({ document, body: response.body, archiveBodies: [response.body] });
         }
 
         const archive = new yazl.ZipFile();
@@ -385,13 +497,26 @@ export const downloadAllAccountDocuments = async (req, res) => {
             `attachment; filename="${getSafeDownloadStem(`${account.marketId}-${account.fullName}`)}-documents.zip"`
         );
         archive.outputStream.pipe(res);
-        for (const { document, body } of remoteDocuments) {
-            archive.addReadStream(Readable.fromWeb(body), getDocumentDownloadFilename(document));
+        for (const remoteDocument of remoteDocuments) {
+            const { document, body } = remoteDocument;
+            const filenames = getDocumentArchiveFilenames(document, account.marketId);
+            if (filenames.length === 1) {
+                archive.addReadStream(Readable.fromWeb(body), filenames[0]);
+                continue;
+            }
+
+            const [originalBody, duplicateBodies] = body.tee();
+            const [mailingAddressBody, permanentAddressBody] = duplicateBodies.tee();
+            const archiveBodies = [originalBody, mailingAddressBody, permanentAddressBody];
+            remoteDocument.archiveBodies = archiveBodies;
+            archiveBodies.forEach((archiveBody, index) => {
+                archive.addReadStream(Readable.fromWeb(archiveBody), filenames[index]);
+            });
         }
         archive.end();
     } catch (error) {
         const cleanupResults = await Promise.allSettled(
-            remoteDocuments.map(({ body }) => body.cancel())
+            remoteDocuments.flatMap(({ archiveBodies }) => archiveBodies.map((body) => body.cancel()))
         );
         cleanupResults
             .filter((result) => result.status === "rejected")
@@ -432,6 +557,7 @@ const getRequestFields = (body, existing = null) => {
     const occupation = String(body.occupation ?? existing?.occupation ?? "").trim();
     const message = String(body.message ?? existing?.message ?? "").trim();
     const source = String(body.source ?? existing?.source ?? "Account opening page").trim();
+    const referralRemarks = String(body.referralRemarks ?? existing?.referralRemarks ?? "").trim();
     const status = String(body.status ?? existing?.status ?? "PENDING").toUpperCase();
     const applicationData = getApplicationData(body, existing);
     const formResponses = { ...applicationData.formResponses };
@@ -476,9 +602,32 @@ const getRequestFields = (body, existing = null) => {
         selectedOccupations,
         message: message || String(applicationData.message || ""),
         source,
+        referralUserId: existing?.referralUserId || "",
+        referralRemarks,
         status,
         details,
         formResponses
+    };
+};
+
+const resolveReferralAttribution = async (body) => {
+    const referrerId = String(body.referrerId || "").trim();
+    const referralRemarks = typeof body.referralRemarks === "string" ? body.referralRemarks.trim() : "";
+    if (!referrerId && !referralRemarks) {
+        return { referralUserId: "", referralRemarks: "" };
+    }
+    if (!referrerId || !referralRemarks || referralRemarks.length > 250) {
+        throw new Error("The referral link is invalid or incomplete.");
+    }
+
+    const referrer = await User.findById(referrerId);
+    if (!referrer || !["admin", "team_member"].includes(referrer.role)
+        || !referrer.referralRemarks || referrer.referralRemarks !== referralRemarks) {
+        throw new Error("The referral link is invalid or has expired.");
+    }
+    return {
+        referralUserId: String(referrer._id),
+        referralRemarks: referrer.referralRemarks
     };
 };
 
@@ -501,6 +650,11 @@ const isBadRequest = (error) => (
     || error.message.startsWith("Client message ")
     || error.message.startsWith("Use a valid HTTPS")
     || error.message.startsWith("A CDC/NCCPL")
+    || error.message.startsWith("Invalid document file")
+    || error.message.startsWith("Invalid PSX application information")
+    || error.message.startsWith("Enter a valid")
+    || error.message.startsWith("Select a valid PSX occupation")
+    || error.message.startsWith("The referral link")
 );
 
 export const listAccounts = async (req, res) => {
@@ -595,6 +749,7 @@ export const createAccount = async (req, res) => {
         const payload = getRequestFields(req.body);
         const files = getFiles(req);
         validateApplication({ ...payload, files });
+        Object.assign(payload, await resolveReferralAttribution(req.body));
         uploadedDocuments = await uploadDocuments(files, payload.marketId);
         payload.documents = uploadedDocuments;
         payload.userId = String(req.user._id);
@@ -612,6 +767,7 @@ export const createAccount = async (req, res) => {
                 id: account.id,
                 marketId: account.marketId,
                 accountType: account.accountType,
+                referralRemarks: account.referralRemarks,
                 selectedOccupations: account.selectedOccupations,
                 status: account.status,
                 requestedAt: account.createdAt
@@ -1013,7 +1169,7 @@ export const updateAccount = async (req, res) => {
         validateReviewUpdate(nextStatus, clientMessage, verificationVideoUrl);
 
         const hasApplicationEdits = Object.keys(req.body).some((key) => (
-            ["marketId", "accountType", "fullName", "email", "phone", "occupation", "selectedOccupations", "message", "source", "details", "formResponses"].includes(key)
+            ["marketId", "accountType", "fullName", "email", "phone", "occupation", "selectedOccupations", "message", "source", "details", "formResponses", "referralRemarks"].includes(key)
         )) || Object.keys(files).length > 0;
         if (hasApplicationEdits) validateApplication({ ...payload, files: { ...files, ...Object.fromEntries(account.documents.map((doc) => [doc.key, [{}]])) } });
 

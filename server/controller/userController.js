@@ -29,6 +29,7 @@ const publicUser = (user) => ({
     username: user.username,
     psxAccountNumber: user.psxAccountNumber,
     mt5Id: user.mt5Id,
+    referralRemarks: user.referralRemarks || '',
     role: user.role,
     responsibility: user.responsibility || '',
     status: user.status,
@@ -72,6 +73,7 @@ export const getCurrentUser = async (req, res) => {
 
 export const updateCurrentUser = async (req, res) => {
     const allowedFields = ["name", "contact", "country", "username", "psxAccountNumber", "mt5Id"];
+    if (["admin", "team_member"].includes(req.user.role)) allowedFields.push("referralRemarks");
     const updates = Object.fromEntries(
         allowedFields
             .filter((field) => Object.hasOwn(req.body || {}, field))
@@ -80,7 +82,7 @@ export const updateCurrentUser = async (req, res) => {
     if (!Object.keys(updates).length) {
         return res.status(400).json({ success: false, message: "Provide at least one editable profile field." });
     }
-    const fieldLimits = { name: 80, contact: 40, country: 80, username: 50, psxAccountNumber: 80, mt5Id: 80 };
+    const fieldLimits = { name: 80, contact: 40, country: 80, username: 50, psxAccountNumber: 80, mt5Id: 80, referralRemarks: 250 };
     for (const [field, value] of Object.entries(updates)) {
         if (typeof value !== "string" || value.length > fieldLimits[field]) {
             return res.status(400).json({ success: false, message: `Invalid ${field} value.` });
@@ -747,7 +749,8 @@ export const getUserById = async (req, res) => {
 
 export const updateUserById = async (req, res) => {
     const allowedFields = [
-        "name", "contact", "country", "username", "psxAccountNumber", "mt5Id", "role", "responsibility", "status"
+        "name", "contact", "country", "username", "psxAccountNumber", "mt5Id", "referralRemarks",
+        "role", "responsibility", "status"
     ];
     const updates = Object.fromEntries(
         allowedFields

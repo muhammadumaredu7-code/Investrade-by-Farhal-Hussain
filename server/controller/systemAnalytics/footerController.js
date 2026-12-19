@@ -1,5 +1,6 @@
 import cloudinary from "../../config/cloudinary.js";
 import FooterContent from "../../model/systemAnalytics/footerModal.js";
+import { matchesFileSignature, SUPPORTED_DOCUMENT_TYPES } from "../../services/fileValidation.js";
 
 const SINGLETON_ID = "site-footer";
 const LEGAL_FILES_FOLDER = "investrade/footer/legal-documents";
@@ -22,14 +23,6 @@ const FOOTER_FIELDS = [
     "disclaimer"
 ];
 const COLLECTIONS = new Set(["usefulLinks", "socialLinks", "communityGroups", "legalLinks"]);
-const ALLOWED_FILE_TYPES = new Set([
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif"
-]);
-
 const isPlainObject = (value) => value !== null
     && typeof value === "object"
     && !Array.isArray(value)
@@ -112,22 +105,6 @@ const uploadBuffer = (buffer, resourceType) => new Promise((resolve, reject) => 
     stream.end(buffer);
 });
 
-const matchesFileSignature = (file) => {
-    const { buffer, mimetype } = file;
-    if (mimetype === "application/pdf") return buffer.subarray(0, 5).toString() === "%PDF-";
-    if (mimetype === "image/jpeg") return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    if (mimetype === "image/png") return buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    if (mimetype === "image/gif") {
-        const signature = buffer.subarray(0, 6).toString();
-        return signature === "GIF87a" || signature === "GIF89a";
-    }
-    if (mimetype === "image/webp") {
-        return buffer.subarray(0, 4).toString() === "RIFF"
-            && buffer.subarray(8, 12).toString() === "WEBP";
-    }
-    return false;
-};
-
 const getLegalFileResourceType = (file) => (
     file.mimetype === "application/pdf" ? "raw" : "image"
 );
@@ -158,7 +135,7 @@ const validateLegalLinkInput = (req, res, requireFile) => {
         res.status(400).json({ success: false, message: "Provide a label or upload a replacement document." });
         return false;
     }
-    if (req.file && (!ALLOWED_FILE_TYPES.has(req.file.mimetype) || !matchesFileSignature(req.file))) {
+    if (req.file && (!SUPPORTED_DOCUMENT_TYPES.has(req.file.mimetype) || !matchesFileSignature(req.file))) {
         res.status(400).json({ success: false, message: "The document content does not match an allowed PDF or image type." });
         return false;
     }

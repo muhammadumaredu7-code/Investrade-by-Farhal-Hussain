@@ -21,6 +21,8 @@ const accountSchema = new mongoose.Schema({
     market: { type: String, required: true, trim: true },
     accountType: { type: String, required: true, trim: true },
     userId: { type: String, index: true, default: "" },
+    referralUserId: { type: String, trim: true, default: "" },
+    referralRemarks: { type: String, trim: true, maxlength: 250, default: "" },
     completionTokenHash: { type: String, select: false, default: undefined },
     completionTokenExpiresAt: { type: Date, select: false, default: undefined },
     fullName: { type: String, required: true, trim: true },

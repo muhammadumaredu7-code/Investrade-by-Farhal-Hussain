@@ -1119,6 +1119,7 @@
     },
     "psxRegistration": {
       "documentUploadGuidelines": "ALL ATTACHED IMAGES MUST BE IN PROPER SCAN QUALITY, WELL-LIT, FULLY READABLE, AND NOT BLURRY. INCOMPLETE OR UNREADABLE DOCUMENTS WILL BE REJECTED BY CDC/SECP VERIFICATION DESK. IF YOU HAVE ANY ISSUE, PLEASE CONTACT OUR TEAM.",
+      "bankAccountListImage": "",
       "applicantSectionHeading": "Applicant Basic Information",
       "nomineeSectionHeading": "Nominee Information",
       "documentSectionHeading": "Required Scanned Documents Upload",
@@ -1143,7 +1144,7 @@
         { "id": "nomineeNicBack", "key": "nomineeNicBack", "label": "Nominee CNIC (Back Side)", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "ibanChequeProof", "key": "ibanChequeProof", "label": "IBAN Cheque Copy / Maintenance Certificate", "required": true, "visibleFor": ["sahulat", "normal"] },
         { "id": "signatureProof", "key": "signatureProof", "label": "Signature Proof (Blank & Plane Paper)", "required": true, "visibleFor": ["sahulat", "normal"] },
-        { "id": "incomeProof", "key": "incomeProof", "label": "Income / Pocket Money Proof Image", "required": true, "visibleFor": ["sahulat"] },
+        { "id": "incomeProof", "key": "incomeProof", "label": "Income / Pocket Money Proof Image", "required": false, "visibleFor": ["sahulat"] },
         { "id": "bankStatement", "key": "bankStatement", "label": "Current 6 Months Bank Statement", "required": true, "visibleFor": ["normal"] },
         { "id": "fbr114Statement", "key": "fbr114Statement", "label": "FBR Form 114 Tax Return Statement", "required": false, "requiredForOccupation": "Business / Owner", "visibleFor": ["normal"] },
         { "id": "depositSlip", "key": "depositSlip", "label": "Initial Deposit Slip (PKR 5,000 For Activation)", "required": true, "visibleFor": ["sahulat", "normal"] }

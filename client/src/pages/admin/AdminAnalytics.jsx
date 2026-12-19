@@ -130,8 +130,8 @@ const ImageFieldEditor = ({ value, onChange }) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      toast.error('Choose a JPG, PNG, or WebP image.');
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      toast.error('Choose a JPG, PNG, WebP, or GIF image.');
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
@@ -171,9 +171,9 @@ const ImageFieldEditor = ({ value, onChange }) => {
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15">
         <Image className="h-4 w-4" />
         {uploading ? 'Optimizing image...' : 'Upload image'}
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={handleUpload} className="sr-only" />
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} onChange={handleUpload} className="sr-only" />
       </label>
-      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP up to 8 MB. Uploaded images are resized/compressed for browser storage.</p>
+      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP, or GIF up to 8 MB. Uploaded images are resized/compressed for browser storage.</p>
     </div>
   );
 };
@@ -623,6 +623,8 @@ const AdminAnalytics = () => {
   const [activeSectionId, setActiveSectionId] = useState('hero');
   const [activeSourceKey, setActiveSourceKey] = useState('heroData');
   const [contentDraft, setContentDraft] = useState(null);
+  const [bankAccountImageDraft, setBankAccountImageDraft] = useState(null);
+  const [bankAccountImageSaving, setBankAccountImageSaving] = useState(false);
   const [recordDraft, setRecordDraft] = useState(null);
   const [editingRecordIndex, setEditingRecordIndex] = useState(null);
   const [deleteRecordIndex, setDeleteRecordIndex] = useState(null);
@@ -789,11 +791,20 @@ const AdminAnalytics = () => {
   const records = collectionPath
     ? getAtPath(currentData, collectionPath) || []
     : Array.isArray(currentData) ? currentData : [];
-  const contentFields = Array.isArray(currentData) ? [] : getEditableFields(currentData);
+  const contentFields = Array.isArray(currentData)
+    ? []
+    : getEditableFields(currentData).filter(({ path }) => !(
+      activeSource.key === 'accountOpeningPage'
+      && path === 'psxRegistration.bankAccountListImage'
+    ));
+  const bankAccountListImage = activeSource.key === 'accountOpeningPage'
+    ? getAtPath(currentData, 'psxRegistration.bankAccountListImage') || ''
+    : '';
   const setSection = (section) => {
     setActiveSectionId(section.id);
     setActiveSourceKey(section.sources[0].key);
     setContentDraft(null);
+    setBankAccountImageDraft(null);
     if (section.id === 'reviews') void loadReviews();
     if (section.id === 'community') {
       setCommunityPostsLoading(true);
@@ -880,6 +891,28 @@ const AdminAnalytics = () => {
     if (await commitSource(contentDraft)) {
       setContentDraft(null);
       toast.success(`${activeSource.label} updated.`);
+    }
+  };
+
+  const saveBankAccountListImage = async (event) => {
+    event.preventDefault();
+    if (accountOpeningContentLoading) {
+      toast.error('Account-opening content is still loading. Please try again in a moment.');
+      return;
+    }
+
+    const nextPage = structuredClone(currentData);
+    setAtPath(nextPage, 'psxRegistration.bankAccountListImage', bankAccountImageDraft || '');
+    setBankAccountImageSaving(true);
+    try {
+      await saveAccountOpeningPage(nextPage);
+      setBankAccountImageDraft(null);
+      toast.success(bankAccountImageDraft ? 'Bank account list image saved.' : 'Bank account list image removed.');
+    } catch (error) {
+      console.error('Unable to save the bank account list image.', error);
+      toast.error(error.message || 'The bank account list image could not be saved.');
+    } finally {
+      setBankAccountImageSaving(false);
     }
   };
 
@@ -1717,7 +1750,10 @@ const AdminAnalytics = () => {
                   Content source
                   <select
                     value={activeSource.key}
-                    onChange={(event) => setActiveSourceKey(event.target.value)}
+                    onChange={(event) => {
+                      setActiveSourceKey(event.target.value);
+                      setBankAccountImageDraft(null);
+                    }}
                     className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-xs normal-case tracking-normal text-white outline-none focus:border-cyan-300/40 sm:min-w-52"
                   >
                     {activeSection.sources.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
@@ -1799,6 +1835,47 @@ const AdminAnalytics = () => {
                   </button>
                 )}
               </div>
+            )}
+
+            {activeSource.key === 'accountOpeningPage' && (
+              <section className="space-y-4 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.04] p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-300/20 bg-cyan-300/10 text-cyan-200">
+                      <Image className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Bank account list image</h3>
+                      <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-gray-400">
+                        Upload or replace the picture clients see when they click “Bank Account Number” below the PSX deposit slip. Remove it any time.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={accountOpeningContentLoading}
+                    onClick={() => setBankAccountImageDraft(String(bankAccountListImage))}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-cyan-300 px-4 py-2.5 text-xs font-extrabold text-[#07100b] transition hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-50"
+                  >
+                    <Upload className="h-4 w-4" />
+                    {bankAccountListImage ? 'Manage image' : 'Upload image'}
+                  </button>
+                </div>
+                {bankAccountListImage ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/20 p-3 sm:flex-row sm:items-center">
+                    <img
+                      src={bankAccountListImage}
+                      alt="Current bank account list"
+                      className="max-h-40 w-full rounded-lg object-contain sm:w-56"
+                    />
+                    <p className="text-[11px] text-emerald-200">Image is set and available to PSX applicants.</p>
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-white/10 px-4 py-4 text-center text-xs text-gray-500">
+                    No bank account list image uploaded. Clients will see a contact-support message until one is added.
+                  </p>
+                )}
+              </section>
             )}
 
             {activeSource.key === 'accountManagementPage' && (
@@ -1941,7 +2018,10 @@ const AdminAnalytics = () => {
                       List
                       <select
                         value={currentCollection}
-                        onChange={(event) => setActiveSourceKey(`${activeSource.key}:${event.target.value}`)}
+                        onChange={(event) => {
+                          setActiveSourceKey(`${activeSource.key}:${event.target.value}`);
+                          setBankAccountImageDraft(null);
+                        }}
                         className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-xs normal-case tracking-normal text-white outline-none focus:border-cyan-300/40 sm:min-w-52"
                       >
                         {activeSource.collections.map((collection) => (
@@ -2315,7 +2395,9 @@ const AdminAnalytics = () => {
               </button>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {getEditableFields(contentDraft, '', ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key)).map(({ path, value }) => (
+              {getEditableFields(contentDraft, '', ['accountManagementPage', 'accountOpeningPage'].includes(activeSource.key))
+                .filter(({ path }) => !(activeSource.key === 'accountOpeningPage' && path === 'psxRegistration.bankAccountListImage'))
+                .map(({ path, value }) => (
                 <label key={path} className="space-y-1.5 text-xs font-semibold text-gray-300">
                   {readableLabel(path)}
                 {Array.isArray(value) ? (
@@ -2361,6 +2443,56 @@ const AdminAnalytics = () => {
               <button type="button" onClick={() => setContentDraft(null)} className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05]">Cancel</button>
               <button type="submit" className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-cyan-200">
                 <Save className="h-4 w-4" /> Save page content
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {bankAccountImageDraft !== null && activeSource.key === 'accountOpeningPage' && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={saveBankAccountListImage}
+            className="my-auto max-h-[92vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl border border-cyan-300/15 bg-[#0b120e] p-5 shadow-2xl sm:p-7"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-200">Account Opening</span>
+                <h2 className="mt-1 text-xl font-black text-white">Manage bank account list image</h2>
+                <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                  Upload or paste an image URL. This image appears to PSX clients when they click “Bank Account Number.”
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={bankAccountImageSaving}
+                onClick={() => setBankAccountImageDraft(null)}
+                aria-label="Close bank account list image manager"
+                className="rounded-xl border border-white/10 p-2 text-gray-400 hover:text-white disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ImageFieldEditor
+              value={bankAccountImageDraft}
+              onChange={setBankAccountImageDraft}
+            />
+            <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={bankAccountImageSaving}
+                onClick={() => setBankAccountImageDraft(null)}
+                className="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={bankAccountImageSaving || accountOpeningContentLoading}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-300 px-5 py-3 text-xs font-extrabold text-[#07100b] hover:bg-cyan-200 disabled:cursor-wait disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                {bankAccountImageSaving ? 'Saving...' : bankAccountImageDraft ? 'Save image' : 'Remove image'}
               </button>
             </div>
           </form>

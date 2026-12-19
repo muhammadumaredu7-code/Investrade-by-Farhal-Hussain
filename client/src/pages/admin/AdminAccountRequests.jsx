@@ -50,6 +50,7 @@ const emptyRequestForm = {
   phone: '',
   occupation: '',
   message: '',
+  referralRemarks: '',
   status: 'PENDING',
   clientMessage: '',
   verificationVideoUrl: ''
@@ -90,6 +91,44 @@ const formatInformationValue = (value, level = 0) => {
     )).join('\n');
   }
   return `${indentation}${String(value)}`;
+};
+
+const getPsxInformationSections = (request) => {
+  const responses = request.formResponses || {};
+  const applicant = request.details?.applicant || {};
+  const nominee = request.details?.nominee || {};
+  const firstProvided = (...values) => values.find((value) => (
+    value !== undefined && value !== null && String(value).trim() !== ''
+  )) || '';
+  const selectedOccupations = (request.selectedOccupations || [])
+    .map((occupation) => typeof occupation === 'string' ? occupation : occupation.label)
+    .filter(Boolean)
+    .join(', ');
+  const accountDetails = {
+    'Account type': request.accountType || '',
+    'Full name': firstProvided(applicant['Applicant Full Name (As per CNIC)'], applicant['Full name'], responses.fullName, request.fullName),
+    CNIC: firstProvided(applicant['CNIC Number'], applicant.CNIC, responses.cnic),
+    Mobile: firstProvided(applicant['Mobile Number (Registered on Client CNIC)'], applicant.Mobile, responses.mobileNumber, request.phone),
+    Email: firstProvided(applicant['Email Address'], applicant.Email, responses.email, request.email),
+    'Bank IBAN': firstProvided(applicant['Bank IBAN Number'], applicant['Bank IBAN'], responses.ibanNumber),
+    Occupation: firstProvided(applicant.Occupation, responses.occupation, request.occupation)
+  };
+  if (request.accountType !== 'PSX Saahulat') {
+    accountDetails['Selected occupations'] = firstProvided(applicant['Selected occupations'], selectedOccupations, responses.selectedOccupations);
+  }
+
+  return [
+    ['REFERRAL REMARKS', request.referralRemarks || ''],
+    ['ACCOUNT APPLICATION DETAILS', accountDetails],
+    ['NOMINEE DETAILS', {
+      'Relationship with nominee': firstProvided(nominee['Relationship with nominee'], nominee['Relationship with Nominee'], responses.nomineeRelation),
+      'Full name': firstProvided(nominee['Nominee Full Name'], nominee['Full name'], responses.nomineeName),
+      CNIC: firstProvided(nominee['Nominee CNIC'], nominee.CNIC, responses.nomineeCnic),
+      'Date of birth': firstProvided(nominee['Nominee Date of Birth'], nominee['Date of birth'], responses.nomineeDateOfBirth),
+      Phone: firstProvided(nominee['Nominee Phone Number'], nominee.Phone, responses.nomineePhone),
+      Email: firstProvided(nominee['Nominee Email Address'], nominee.Email, responses.nomineeEmail)
+    }]
+  ];
 };
 
 const AdminAccountRequests = () => {
@@ -186,42 +225,46 @@ const AdminAccountRequests = () => {
     if (downloadingInformationId === requestKey) return;
     setDownloadingInformationId(requestKey);
 
-    const reportSections = [
-      ['APPLICATION REFERENCE', request.id || 'Not available'],
-      ['APPLICANT INFORMATION', {
-        'Full name': request.fullName || '',
-        Email: request.email || '',
-        Phone: request.phone || '',
-        Occupation: request.occupation || ''
-      }],
-      ['ACCOUNT APPLICATION', {
-        Market: request.market || request.marketId || '',
-        'Market ID': request.marketId || '',
-        'Account type': request.accountType || '',
-        Status: request.status || '',
-        'Submitted at': formatSubmittedAt(request.requestedAt || request.createdAt),
-        'Last updated': request.updatedAt ? formatSubmittedAt(request.updatedAt) : 'Not provided',
-        Source: request.source || '',
-        'MT5 login ID': request.mt5LoginId || request.mt5Id || ''
-      }],
-      ['SELECTED OCCUPATIONS', request.selectedOccupations || []],
-      ['SUBMITTED FORM RESPONSES', request.formResponses || {}],
-      ['FULL APPLICATION DETAILS', request.details || {}],
-      ['CLIENT MESSAGE', request.message || ''],
-      ['ADMIN UPDATE', {
-        Message: request.clientMessage || '',
-        'Verification video URL': request.verificationVideoUrl || ''
-      }],
-      ['UPLOADED DOCUMENTS', (request.documents || []).map((document) => ({
-        Label: document.label || document.originalName || document.key,
-        'Original filename': document.originalName || '',
-        'Download filename': document.downloadFilename || '',
-        Format: document.format || '',
-        'Size in bytes': document.bytes || 0
-      }))]
-    ];
+    const reportSections = request.marketId === 'psx'
+      ? getPsxInformationSections(request)
+      : [
+        ['APPLICATION REFERENCE', request.id || 'Not available'],
+        ['APPLICANT INFORMATION', {
+          'Full name': request.fullName || '',
+          Email: request.email || '',
+          Phone: request.phone || '',
+          Occupation: request.occupation || ''
+        }],
+        ['ACCOUNT APPLICATION', {
+          Market: request.market || request.marketId || '',
+          'Market ID': request.marketId || '',
+          'Account type': request.accountType || '',
+          'Referral remarks': request.referralRemarks || '',
+          Status: request.status || '',
+          'Submitted at': formatSubmittedAt(request.requestedAt || request.createdAt),
+          'Last updated': request.updatedAt ? formatSubmittedAt(request.updatedAt) : 'Not provided',
+          Source: request.source || '',
+          'MT5 login ID': request.mt5LoginId || request.mt5Id || ''
+        }],
+        ['SELECTED OCCUPATIONS', request.selectedOccupations || []],
+        ['SUBMITTED FORM RESPONSES', request.formResponses || {}],
+        ['FULL APPLICATION DETAILS', request.details || {}],
+        ['CLIENT MESSAGE', request.message || ''],
+        ['ADMIN UPDATE', {
+          Message: request.clientMessage || '',
+          'Verification video URL': request.verificationVideoUrl || ''
+        }],
+        ['UPLOADED DOCUMENTS', (request.documents || []).map((document) => ({
+          Label: document.label || document.originalName || document.key,
+          'Original filename': document.originalName || '',
+          'Download filename': document.downloadFilename || '',
+          Format: document.format || '',
+          'Size in bytes': document.bytes || 0
+        }))]
+      ];
     const generatedAt = new Date().toLocaleString();
     const fileStem = `${getSafeDownloadStem(`${request.marketId || request.market}-${request.fullName}`)}-application-information`;
+    const isPsxRequest = request.marketId === 'psx';
 
     try {
       if (format === 'pdf') {
@@ -243,12 +286,14 @@ const AdminAccountRequests = () => {
           pdf.text('INVESTRADE', margin, 13);
           pdf.setTextColor(255, 255, 255);
           pdf.setFontSize(9);
-          pdf.text('ACCOUNT APPLICATION INFORMATION', margin, 21);
+          pdf.text(isPsxRequest ? 'PSX ACCOUNT APPLICATION INFORMATION' : 'ACCOUNT APPLICATION INFORMATION', margin, 21);
           pdf.setTextColor(210, 220, 210);
           pdf.setFontSize(8);
           pdf.setFont('helvetica', 'normal');
-          pdf.text(`Reference: ${request.id || 'Not available'}`, pageWidth - margin, 15, { align: 'right' });
-          pdf.text(`Generated: ${generatedAt}`, pageWidth - margin, 21, { align: 'right' });
+          if (!isPsxRequest) {
+            pdf.text(`Reference: ${request.id || 'Not available'}`, pageWidth - margin, 15, { align: 'right' });
+            pdf.text(`Generated: ${generatedAt}`, pageWidth - margin, 21, { align: 'right' });
+          }
         };
 
         addPageHeader();
@@ -297,8 +342,8 @@ const AdminAccountRequests = () => {
         pdf.save(`${fileStem}.pdf`);
       } else {
         const report = [
-          'INVESTRADE | ACCOUNT APPLICATION INFORMATION',
-          `Generated: ${generatedAt}`,
+          isPsxRequest ? 'INVESTRADE | PSX ACCOUNT APPLICATION INFORMATION' : 'INVESTRADE | ACCOUNT APPLICATION INFORMATION',
+          ...(!isPsxRequest ? [`Generated: ${generatedAt}`] : []),
           '='.repeat(52),
           '',
           ...reportSections.flatMap(([heading, value]) => [
@@ -376,7 +421,8 @@ const AdminAccountRequests = () => {
         request.occupation,
         request.userId,
         request.mt5LoginId,
-        request.source
+        request.source,
+        request.referralRemarks
       ].filter(Boolean).join(' ').toLowerCase();
       return matchesStatus && matchesMarket && (!normalizedSearch || searchableContent.includes(normalizedSearch));
     }).sort((first, second) => new Date(second.requestedAt) - new Date(first.requestedAt));
@@ -398,6 +444,7 @@ const AdminAccountRequests = () => {
       phone: request.phone || '',
       occupation: request.occupation || '',
       message: request.message || '',
+      referralRemarks: request.referralRemarks || '',
       status: request.status || 'PENDING',
       clientMessage: request.clientMessage || '',
       verificationVideoUrl: request.verificationVideoUrl || ''
@@ -453,6 +500,7 @@ const AdminAccountRequests = () => {
       phone: requestForm.phone.trim(),
       occupation: requestForm.occupation.trim(),
       message: requestForm.message.trim(),
+      referralRemarks: requestForm.referralRemarks.trim(),
       clientMessage: requestForm.clientMessage.trim(),
       verificationVideoUrl: requestForm.verificationVideoUrl.trim(),
       source: editingRequest?.source || 'Admin-created request',
@@ -749,6 +797,11 @@ const AdminAccountRequests = () => {
                           <span className="text-gray-500">Occupation:</span> {request.occupation}
                         </p>
                       )}
+                      {request.referralRemarks && (
+                        <p className="break-words text-cyan-100 sm:col-span-2">
+                          <span className="text-gray-500">Referral remarks:</span> {request.referralRemarks}
+                        </p>
+                      )}
                       {typeof nomineeRelation === 'string' && nomineeRelation.trim() && (
                         <p className="text-gray-300 sm:col-span-2">
                           <span className="text-gray-500">Relationship with nominee:</span> {nomineeRelation}
@@ -839,6 +892,12 @@ const AdminAccountRequests = () => {
                           <span className="hidden text-[10px] font-medium text-gray-500 group-open:inline">Hide details</span>
                         </summary>
                         <div className="space-y-4 border-t border-white/[0.06] p-3 sm:p-4">
+                          {request.marketId === 'psx' && (
+                            <p className="flex items-start gap-2 rounded-lg border border-amber-300/15 bg-amber-300/[0.05] px-3 py-2.5 text-[10px] leading-relaxed text-amber-100">
+                              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              Automated checks validate input formats and file types only; they cannot confirm document authenticity. Review every field and document manually before approval.
+                            </p>
+                          )}
                           {request.documents?.length > 0 && (
                             <section>
                               <h4 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">Uploaded application documents</h4>
@@ -1141,6 +1200,17 @@ const AdminAccountRequests = () => {
                   value={requestForm.message}
                   onChange={(event) => setRequestForm({ ...requestForm, message: event.target.value })}
                   className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-3 text-sm text-white outline-none focus:border-cyan-300/40"
+                />
+              </label>
+              <label className="space-y-1.5 text-xs font-semibold text-gray-300 sm:col-span-2">
+                Referral remarks <span className="font-normal text-gray-500">(optional)</span>
+                <input
+                  type="text"
+                  maxLength={250}
+                  value={requestForm.referralRemarks}
+                  onChange={(event) => setRequestForm({ ...requestForm, referralRemarks: event.target.value })}
+                  placeholder="Dealer code C/O name, commission ID"
+                  className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-3 text-sm text-white outline-none focus:border-cyan-300/40"
                 />
               </label>
               <label className="space-y-1.5 text-xs font-semibold text-gray-300 sm:col-span-2">
