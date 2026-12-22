@@ -84,6 +84,18 @@ const userSchema = new mongoose.Schema({
         maxlength: 250,
         default: ''
     },
+    exnessPartnerLink: {
+        type: String,
+        trim: true,
+        maxlength: 2048,
+        default: ''
+    },
+    exnessPartnerCode: {
+        type: String,
+        trim: true,
+        maxlength: 80,
+        default: ''
+    },
     country: {
         type: String,
         trim: true,

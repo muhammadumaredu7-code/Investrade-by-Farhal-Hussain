@@ -1,37 +1,33 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { mountTradingViewWidget } from '../../../utils/tradingViewWidget.js';
 
 const Ticker = () => {
   const tickerContainerRef = useRef(null);
+  const [hasLoadError, setHasLoadError] = useState(false);
 
   useEffect(() => {
     const container = tickerContainerRef.current;
     if (!container) return undefined;
 
-    const widget = document.createElement('div');
-    widget.className = 'tradingview-widget-container__widget';
-    const script = document.createElement('script');
-    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-    script.async = true;
-    script.textContent = JSON.stringify({
-      symbols: [
-        { proName: 'FX:EURUSD', title: 'EUR/USD' },
-        { proName: 'FX:GBPUSD', title: 'GBP/USD' },
-        { proName: 'OANDA:XAUUSD', title: 'Gold' },
-        { proName: 'NASDAQ:QQQ', title: 'Nasdaq 100' },
-        { proName: 'AMEX:SPY', title: 'S&P 500' },
-        { proName: 'BITSTAMP:BTCUSD', title: 'Bitcoin' }
-      ],
-      showSymbolLogo: true,
-      colorTheme: 'dark',
-      isTransparent: true,
-      displayMode: 'adaptive',
-      locale: 'en'
+    return mountTradingViewWidget(container, {
+      type: 'ticker-tape',
+      config: {
+        symbols: [
+          { proName: 'FX:EURUSD', title: 'EUR/USD' },
+          { proName: 'FX:GBPUSD', title: 'GBP/USD' },
+          { proName: 'OANDA:XAUUSD', title: 'Gold' },
+          { proName: 'NASDAQ:QQQ', title: 'Nasdaq 100' },
+          { proName: 'AMEX:SPY', title: 'S&P 500' },
+          { proName: 'BITSTAMP:BTCUSD', title: 'Bitcoin' }
+        ],
+        showSymbolLogo: true,
+        colorTheme: 'dark',
+        isTransparent: true,
+        displayMode: 'adaptive',
+        locale: 'en'
+      },
+      onError: () => setHasLoadError(true)
     });
-    container.append(widget, script);
-
-    return () => {
-      container.replaceChildren();
-    };
   }, []);
 
   return (
@@ -45,6 +41,19 @@ const Ticker = () => {
           className="tradingview-widget-container min-w-0 h-12 w-full overflow-hidden"
           aria-label="Live market prices and percentage changes"
         />
+        {hasLoadError && (
+          <p role="status" className="px-4 py-3 text-center text-xs text-gray-300">
+            Live market prices are temporarily unavailable. Check your connection and refresh, or visit{' '}
+            <a
+              href="https://www.tradingview.com/markets/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-[#a3e635] hover:underline"
+            >
+              TradingView
+            </a>.
+          </p>
+        )}
       </div>
     </section>
   );

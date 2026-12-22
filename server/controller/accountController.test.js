@@ -5,8 +5,17 @@ import { Writable } from "node:stream";
 import { inflateRawSync } from "node:zlib";
 import cloudinary from "../config/cloudinary.js";
 import Account from "../model/Account.js";
+import AccountsOpenContent from "../model/systemAnalytics/accountsOpenModal.js";
 import User from "../model/User.js";
-import { createAccount, downloadAllAccountDocuments } from "./accountController.js";
+import {
+    createAccount,
+    createForexAccount,
+    downloadAllAccountDocuments,
+    downloadMyReferralAccountDocuments,
+    listMyReferralAccounts,
+    updateMyReferralAccountReview
+} from "./accountController.js";
+import { teamMemberAuth } from "../middleware/Auth.js";
 import {
     ensureNomineeRelationField,
     validateAccountsOpenPage
@@ -98,7 +107,11 @@ test("PSX/PMEX application stores verified referral remarks with the user attrib
         referralRemarks: "548 C/O Umar K6767 Commission ID"
     };
     let createdAccount;
-    replaceMethod(User, "findById", async () => referralUser);
+    replaceMethod(User, "findById", () => ({
+        select() {
+            return Promise.resolve(referralUser);
+        }
+    }));
     replaceMethod(Account, "create", async (payload) => {
         createdAccount = payload;
         return { id: "application-1", ...payload, createdAt: new Date("2026-01-01T00:00:00Z") };
@@ -127,10 +140,14 @@ test("PSX/PMEX application stores verified referral remarks with the user attrib
 
 test("account submission rejects referral remarks that do not match the referrer's saved profile", async () => {
     let accountWasCreated = false;
-    replaceMethod(User, "findById", async () => ({
-        _id: "team-member-1",
-        role: "team_member",
-        referralRemarks: "Saved referral"
+    replaceMethod(User, "findById", () => ({
+        select() {
+            return Promise.resolve({
+                _id: "team-member-1",
+                role: "team_member",
+                referralRemarks: "Saved referral"
+            });
+        }
     }));
     replaceMethod(Account, "create", async () => {
         accountWasCreated = true;
@@ -154,6 +171,268 @@ test("account submission rejects referral remarks that do not match the referrer
 
     assert.equal(response.statusCode, 400);
     assert.equal(accountWasCreated, false);
+});
+
+test("Forex referral requests use the saved Team Member Exness partner details", async () => {
+    const referralUser = {
+        _id: "team-member-1",
+        role: "team_member",
+        referralRemarks: "Saved referral",
+        exnessPartnerLink: "https://one.exnessonelink.com/a/team-member",
+        exnessPartnerCode: "TEAM-123"
+    };
+    let createdAccount;
+    replaceMethod(User, "findById", () => ({
+        select() {
+            return Promise.resolve(referralUser);
+        }
+    }));
+    replaceMethod(Account, "create", async (payload) => {
+        createdAccount = payload;
+        return {
+            id: "forex-application-1",
+            createdAt: new Date("2026-01-01T00:00:00Z"),
+            ...payload
+        };
+    });
+
+    const response = createResponse();
+    await createForexAccount({
+        user: { _id: "client-1" },
+        body: {
+            fullName: "Client Name",
+            email: "client@example.com",
+            phone: "+923001234567",
+            referrerId: referralUser._id,
+            referralRemarks: referralUser.referralRemarks,
+            formResponses: JSON.stringify({ sourceField: "client input" })
+        }
+    }, response);
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(createdAccount.referralUserId, referralUser._id);
+    assert.equal(createdAccount.referralRemarks, referralUser.referralRemarks);
+    assert.equal(createdAccount.formResponses.exnessPartnerLink, referralUser.exnessPartnerLink);
+    assert.equal(createdAccount.formResponses.exnessPartnerCode, referralUser.exnessPartnerCode);
+    assert.equal(response.body.registrationUrl, referralUser.exnessPartnerLink);
+});
+
+test("team member referral account list is filtered by the logged-in team member ID", async () => {
+    let capturedFilter;
+    const account = {
+        documents: [],
+        toJSON() {
+            return {
+                id: "application-1",
+                fullName: "Referral Client",
+                referralUserId: "team-member-1",
+                documents: []
+            };
+        }
+    };
+    replaceMethod(Account, "find", (filter) => {
+        capturedFilter = filter;
+        return {
+            select() {
+                return this;
+            },
+            sort() {
+                return Promise.resolve([account]);
+            }
+        };
+    });
+
+    const response = createResponse();
+    await listMyReferralAccounts({ user: { _id: "team-member-1" } }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(capturedFilter, { referralUserId: "team-member-1" });
+    assert.equal(response.body.count, 1);
+    assert.equal(response.body.accounts[0].id, "application-1");
+});
+
+test("team member authorization rejects non-team-member roles", () => {
+    let nextCalled = false;
+    const response = createResponse();
+    teamMemberAuth({ user: { role: "client" } }, response, () => {
+        nextCalled = true;
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.equal(nextCalled, false);
+});
+
+test("team member document download filters by referral attribution", async () => {
+    let capturedFilter;
+    replaceMethod(Account, "findOne", (filter) => {
+        capturedFilter = filter;
+        return {
+            select() {
+                return Promise.resolve({
+                    marketId: "psx",
+                    fullName: "Referral Client",
+                    documents: []
+                });
+            }
+        };
+    });
+
+    const response = createResponse();
+    await downloadMyReferralAccountDocuments({
+        params: { accountId: "application-1" },
+        user: { _id: "team-member-1" }
+    }, response);
+
+    assert.deepEqual(capturedFilter, {
+        _id: "application-1",
+        referralUserId: "team-member-1"
+    });
+    assert.equal(response.statusCode, 404);
+    assert.equal(response.body.message, "This account request has no uploaded documents");
+});
+
+test("team member can update status and client message only for their own referral request", async () => {
+    let capturedFilter;
+    let wasSaved = false;
+    const account = {
+        status: "PENDING",
+        clientMessage: "",
+        verificationVideoUrl: "",
+        documents: [],
+        toJSON() {
+            return {
+                id: "application-1",
+                status: this.status,
+                clientMessage: this.clientMessage,
+                verificationVideoUrl: this.verificationVideoUrl,
+                documents: []
+            };
+        },
+        async save() {
+            wasSaved = true;
+        }
+    };
+    replaceMethod(Account, "findOne", (filter) => {
+        capturedFilter = filter;
+        return {
+            select() {
+                return Promise.resolve(account);
+            }
+        };
+    });
+
+    const response = createResponse();
+    await updateMyReferralAccountReview({
+        params: { accountId: "application-1" },
+        user: { _id: "team-member-1" },
+        body: {
+            status: "REVIEWING",
+            clientMessage: "Your application is being reviewed."
+        }
+    }, response);
+
+    assert.deepEqual(capturedFilter, {
+        _id: "application-1",
+        referralUserId: "team-member-1"
+    });
+    assert.equal(wasSaved, true);
+    assert.equal(account.status, "REVIEWING");
+    assert.equal(account.clientMessage, "Your application is being reviewed.");
+    assert.equal(response.statusCode, 200);
+});
+
+test("team member review update requires a valid video for CDC/NCCPL verification", async () => {
+    replaceMethod(AccountsOpenContent, "findById", () => ({
+        select() {
+            return Promise.resolve({ accountOpeningPage: { verificationVideoUrls: { cdc: "" } } });
+        }
+    }));
+    replaceMethod(Account, "findOne", () => ({
+        select() {
+            return Promise.resolve({
+                status: "PENDING",
+                clientMessage: "",
+                verificationVideoUrl: "",
+                documents: [],
+                toJSON: () => ({ id: "application-1", documents: [] }),
+                async save() {}
+            });
+        }
+    }));
+
+    const response = createResponse();
+    await updateMyReferralAccountReview({
+        params: { accountId: "application-1" },
+        user: { _id: "team-member-1" },
+        body: { status: "VERIFICATION_CDC", clientMessage: "" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body.message, /verification video URL is required/);
+});
+
+test("team member review automatically uses the saved CDC video URL", async () => {
+    replaceMethod(AccountsOpenContent, "findById", () => ({
+        select() {
+            return Promise.resolve({
+                accountOpeningPage: {
+                    verificationVideoUrls: { cdc: "https://youtu.be/cdc-check" }
+                }
+            });
+        }
+    }));
+    let savedAccount;
+    const account = {
+        status: "PENDING",
+        clientMessage: "",
+        verificationVideoUrl: "",
+        documents: [],
+        toJSON() {
+            return {
+                id: "application-1",
+                status: this.status,
+                clientMessage: this.clientMessage,
+                verificationVideoUrl: this.verificationVideoUrl,
+                documents: []
+            };
+        },
+        async save() {
+            savedAccount = this;
+        }
+    };
+    replaceMethod(Account, "findOne", () => ({
+        select() {
+            return Promise.resolve(account);
+        }
+    }));
+
+    const response = createResponse();
+    await updateMyReferralAccountReview({
+        params: { accountId: "application-1" },
+        user: { _id: "team-member-1" },
+        body: { status: "VERIFICATION_CDC", clientMessage: "" }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(savedAccount.verificationVideoUrl, "https://youtu.be/cdc-check");
+});
+
+test("team member review endpoint rejects changes outside review fields", async () => {
+    let databaseQueried = false;
+    replaceMethod(Account, "findOne", () => {
+        databaseQueried = true;
+        return {};
+    });
+
+    const response = createResponse();
+    await updateMyReferralAccountReview({
+        params: { accountId: "application-1" },
+        user: { _id: "team-member-1" },
+        body: { status: "APPROVED", referralUserId: "another-member" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(databaseQueried, false);
 });
 
 test("PSX account submission rejects malformed CNIC and IBAN values", async () => {
@@ -187,6 +466,8 @@ test("PSX account submission rejects malformed CNIC and IBAN values", async () =
 
 test("PSX account submission accepts valid field formats before checking required documents", async () => {
     const formResponses = validPsxFormResponses();
+    formResponses.nomineephone = formResponses.nomineePhone;
+    delete formResponses.nomineePhone;
     const response = createResponse();
 
     await createAccount({
@@ -309,6 +590,31 @@ test("admin bank-account image accepts supported images and rejects invalid data
     );
 });
 
+test("verification video settings accept supported links and reject unsafe hosts", () => {
+    assert.equal(
+        validateAccountsOpenPage({
+            verificationVideoUrls: {
+                cdc: "https://youtu.be/cdc-check",
+                nccpl: "https://drive.google.com/file/d/nccpl-check",
+                mt5: "https://youtu.be/mt5-setup"
+            }
+        }, { requireAll: false }),
+        null
+    );
+    assert.match(
+        validateAccountsOpenPage({
+            verificationVideoUrls: { cdc: "https://example.com/video" }
+        }, { requireAll: false }),
+        /valid HTTPS YouTube or Google Drive URL/
+    );
+    assert.match(
+        validateAccountsOpenPage({
+            verificationVideoUrls: { other: "https://youtu.be/video" }
+        }, { requireAll: false }),
+        /Unsupported verificationVideoUrls field/
+    );
+});
+
 test("PSX income proof stays optional in the saved upload configuration", () => {
     const config = {
         psxRegistration: {
@@ -329,6 +635,38 @@ test("PSX income proof stays optional in the saved upload configuration", () => 
         validateAccountsOpenPage(config, { requireAll: false }),
         /incomeProof document must remain optional/
     );
+});
+
+test("PSX nominee phone configuration is normalized to the canonical validation key", () => {
+    const config = {
+        psxRegistration: {
+            formFields: [
+                {
+                    id: "nomineeRelation",
+                    key: "nomineeRelation",
+                    section: "nominee",
+                    label: "Relationship with Nominee",
+                    type: "select",
+                    required: true,
+                    visibleFor: ["sahulat", "normal"],
+                    options: ["Father"]
+                },
+                {
+                    id: "nomineePhone",
+                    key: "nomineephone",
+                    section: "nominee",
+                    label: "Nominee Phone Number",
+                    type: "tel",
+                    required: true,
+                    visibleFor: ["sahulat", "normal"]
+                }
+            ]
+        }
+    };
+
+    const normalizedConfig = ensureNomineeRelationField(config);
+    assert.equal(normalizedConfig.psxRegistration.formFields[1].key, "nomineePhone");
+    assert.equal(normalizedConfig.psxRegistration.formFields[1].id, "nomineePhone");
 });
 
 test("PSX document archive includes address-proof copies of the applicant CNIC back", async () => {

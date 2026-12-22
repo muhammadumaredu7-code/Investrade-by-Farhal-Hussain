@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import cloudinary from "../config/cloudinary.js";
 import EmailVerification from "../model/EmailVerification.js";
 import User from "../model/User.js";
+import { isValidExnessPartnerCode, isValidExnessPartnerLink } from "../services/exnessPartner.js";
 import { syncUserProfileReferences } from "../services/userProfileSync.js";
 import {
     assertEmailDeliveryConfigured,
@@ -30,6 +31,8 @@ const publicUser = (user) => ({
     psxAccountNumber: user.psxAccountNumber,
     mt5Id: user.mt5Id,
     referralRemarks: user.referralRemarks || '',
+    exnessPartnerLink: user.exnessPartnerLink || '',
+    exnessPartnerCode: user.exnessPartnerCode || '',
     role: user.role,
     responsibility: user.responsibility || '',
     status: user.status,
@@ -74,6 +77,7 @@ export const getCurrentUser = async (req, res) => {
 export const updateCurrentUser = async (req, res) => {
     const allowedFields = ["name", "contact", "country", "username", "psxAccountNumber", "mt5Id"];
     if (["admin", "team_member"].includes(req.user.role)) allowedFields.push("referralRemarks");
+    if (req.user.role === "team_member") allowedFields.push("exnessPartnerLink", "exnessPartnerCode");
     const updates = Object.fromEntries(
         allowedFields
             .filter((field) => Object.hasOwn(req.body || {}, field))
@@ -82,12 +86,34 @@ export const updateCurrentUser = async (req, res) => {
     if (!Object.keys(updates).length) {
         return res.status(400).json({ success: false, message: "Provide at least one editable profile field." });
     }
-    const fieldLimits = { name: 80, contact: 40, country: 80, username: 50, psxAccountNumber: 80, mt5Id: 80, referralRemarks: 250 };
+    const fieldLimits = {
+        name: 80,
+        contact: 40,
+        country: 80,
+        username: 50,
+        psxAccountNumber: 80,
+        mt5Id: 80,
+        referralRemarks: 250,
+        exnessPartnerLink: 2048,
+        exnessPartnerCode: 80
+    };
     for (const [field, value] of Object.entries(updates)) {
         if (typeof value !== "string" || value.length > fieldLimits[field]) {
             return res.status(400).json({ success: false, message: `Invalid ${field} value.` });
         }
         updates[field] = value.trim();
+    }
+    if (Object.hasOwn(updates, "exnessPartnerLink") && !isValidExnessPartnerLink(updates.exnessPartnerLink)) {
+        return res.status(400).json({
+            success: false,
+            message: "Enter a valid HTTPS Exness partner link."
+        });
+    }
+    if (Object.hasOwn(updates, "exnessPartnerCode") && !isValidExnessPartnerCode(updates.exnessPartnerCode)) {
+        return res.status(400).json({
+            success: false,
+            message: "Enter a valid Exness partner code using 80 characters or fewer."
+        });
     }
     if (updates.contact && !/^\+[1-9]\d{1,14}$/.test(updates.contact)) {
         return res.status(400).json({
@@ -744,6 +770,31 @@ export const getUserById = async (req, res) => {
         return res.status(200).json({ success: true, user: publicUser(user) });
     } catch (error) {
         return handleControllerError(res, error, "User could not be loaded.");
+    }
+};
+
+export const getForexReferralDetails = async (req, res) => {
+    const referralRemarks = typeof req.query.referral === "string" ? req.query.referral.trim() : "";
+    if (!referralRemarks || referralRemarks.length > 250) {
+        return res.status(400).json({ success: false, message: "The Forex referral link is incomplete." });
+    }
+
+    try {
+        const user = await User.findById(req.params.userId)
+            .select("_id role referralRemarks exnessPartnerLink exnessPartnerCode");
+        if (!user || !["admin", "team_member"].includes(user.role) || user.referralRemarks !== referralRemarks) {
+            return res.status(404).json({ success: false, message: "The Forex referral link is invalid or has expired." });
+        }
+        return res.status(200).json({
+            success: true,
+            referral: {
+                isTeamMember: user.role === "team_member",
+                exnessPartnerLink: user.role === "team_member" ? user.exnessPartnerLink || "" : "",
+                exnessPartnerCode: user.role === "team_member" ? user.exnessPartnerCode || "" : ""
+            }
+        });
+    } catch (error) {
+        return handleControllerError(res, error, "The Forex referral details could not be loaded.");
     }
 };
 

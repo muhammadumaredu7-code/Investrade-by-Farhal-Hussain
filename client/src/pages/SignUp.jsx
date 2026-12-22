@@ -6,6 +6,7 @@ import dummyData from '../assets/dummyData.json';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton.jsx';
 import { useAuth } from '../context/authContext.js';
 import logo from '../assets/logo2.png';
+import { consumeAuthRedirect, getPendingAuthRedirect } from '../utils/authRedirect.js';
 
 const inputClassName = 'w-full rounded-xl border border-white/10 bg-white/[0.08] px-4 py-3 text-sm text-white outline-none transition placeholder:text-gray-500 focus:border-[#a3e635]/60 focus:ring-2 focus:ring-[#a3e635]/15';
 
@@ -35,7 +36,7 @@ const SignUp = () => {
     setErrorMsg('');
     try {
       await signInWithGoogle(credential);
-      navigate('/home', { replace: true });
+      navigate(consumeAuthRedirect(), { replace: true });
     } catch (error) {
       setErrorMsg(error.message || 'Google sign-up could not be completed.');
     } finally {
@@ -51,7 +52,10 @@ const SignUp = () => {
       await signUpWithEmail(name, email, password);
       navigate('/verify-code', {
         replace: true,
-        state: { email: email.trim() }
+        state: {
+          email: email.trim(),
+          redirectTo: getPendingAuthRedirect() || '/home'
+        }
       });
     } catch (error) {
       setErrorMsg(error.message || 'Account creation could not be completed.');
@@ -152,7 +156,7 @@ const SignUp = () => {
                     type="button"
                     onClick={() => setActiveStep(idx)}
                     onMouseEnter={() => setActiveStep(idx)}
-                    className={`w-full px-4 py-3 rounded-xl border text-xs flex items-center gap-3 transition-all duration-300 cursor-pointer ${
+                    className={`w-full min-h-11 px-4 py-3 rounded-xl border text-xs flex items-center gap-3 transition-all duration-300 cursor-pointer ${
                       isSelected
                         ? 'bg-white text-black border-white font-semibold shadow-[0_10px_28px_rgba(163,230,53,0.28)] scale-[1.02]'
                         : 'bg-[#091509]/90 hover:bg-[#0d1f0d] text-gray-200 border-white/10 hover:border-[#a3e635]/40 font-medium'
@@ -256,7 +260,7 @@ const SignUp = () => {
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute inset-y-0 right-0 flex items-center px-4 text-gray-400 transition hover:text-[#a3e635]"
+                  className="absolute inset-y-0 right-0 flex min-h-11 min-w-11 items-center justify-center px-3 text-gray-400 transition hover:text-[#a3e635]"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -266,7 +270,7 @@ const SignUp = () => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full rounded-xl bg-gradient-to-r from-[#a3e635] to-[#bef264] px-4 py-3 text-sm font-black text-[#071006] shadow-[0_8px_24px_rgba(163,230,53,0.16)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-12 w-full touch-manipulation rounded-xl bg-gradient-to-r from-[#a3e635] to-[#bef264] px-4 py-3 text-center text-sm font-black text-[#071006] shadow-[0_8px_24px_rgba(163,230,53,0.16)] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635] focus-visible:ring-offset-2 focus-visible:ring-offset-[#020602] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? 'Creating account…' : 'Create account'}
             </button>

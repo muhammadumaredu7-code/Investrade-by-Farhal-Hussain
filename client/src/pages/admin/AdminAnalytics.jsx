@@ -1409,8 +1409,12 @@ const AdminAnalytics = () => {
         }
         const isRequiredNomineeRelation = currentCollection === 'psxRegistration.formFields'
           && records[editingRecordIndex]?.key === 'nomineeRelation';
+        const isRequiredNomineePhone = currentCollection === 'psxRegistration.formFields'
+          && records[editingRecordIndex]?.id === 'nomineePhone';
         const fieldKey = isRequiredNomineeRelation
           ? 'nomineeRelation'
+          : isRequiredNomineePhone
+            ? 'nomineePhone'
           : (nextRecord.key || (editingRecordIndex === null ? nextRecord.label : records[editingRecordIndex].key))
           .trim()
           .toLowerCase()

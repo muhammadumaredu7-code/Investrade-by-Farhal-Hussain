@@ -1,8 +1,35 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { GoogleLogin } from "@react-oauth/google";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+const MAX_GOOGLE_BUTTON_WIDTH = 360;
 
 const GoogleSignInButton = ({ onCredential, disabled = false }) => {
+  const containerRef = useRef(null);
+  const [buttonWidth, setButtonWidth] = useState(MAX_GOOGLE_BUTTON_WIDTH);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    const updateButtonWidth = () => {
+      const availableWidth = Math.floor(container.getBoundingClientRect().width);
+      if (availableWidth > 0) {
+        setButtonWidth(Math.min(MAX_GOOGLE_BUTTON_WIDTH, availableWidth));
+      }
+    };
+
+    updateButtonWidth();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateButtonWidth);
+      return () => window.removeEventListener("resize", updateButtonWidth);
+    }
+
+    const resizeObserver = new ResizeObserver(updateButtonWidth);
+    resizeObserver.observe(container);
+    return () => resizeObserver.disconnect();
+  }, []);
+
   if (!GOOGLE_CLIENT_ID) {
     return (
       <p role="alert" className="rounded-lg border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-center text-xs text-amber-100">
@@ -12,7 +39,10 @@ const GoogleSignInButton = ({ onCredential, disabled = false }) => {
   }
 
   return (
-    <div className={`flex justify-center transition-opacity ${disabled ? "pointer-events-none opacity-60" : ""}`}>
+    <div
+      ref={containerRef}
+      className={`flex w-full min-w-0 justify-center transition-opacity ${disabled ? "pointer-events-none opacity-60" : ""}`}
+    >
       <GoogleLogin
         onSuccess={({ credential }) => {
           if (credential) void onCredential(credential);
@@ -23,7 +53,7 @@ const GoogleSignInButton = ({ onCredential, disabled = false }) => {
         text="continue_with"
         shape="rect"
         logo_alignment="left"
-        width="360"
+        width={String(buttonWidth)}
         locale="en"
       />
     </div>

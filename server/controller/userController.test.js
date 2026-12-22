@@ -17,6 +17,7 @@ import {
     deleteCurrentUserImage,
     changeCurrentUserPassword,
     getCurrentUser,
+    getForexReferralDetails,
     listPublicTeamMembers,
     requestCurrentUserPasswordCode,
     requestAccountDeletionCode,
@@ -213,6 +214,108 @@ test("team member can save referral remarks through their profile", async () => 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(update.fields, { referralRemarks: "Dealer 548 C/O Umar" });
     assert.equal(response.body.user.referralRemarks, "Dealer 548 C/O Umar");
+});
+
+test("team member can save a validated Exness partner link and code", async () => {
+    mockProfileSyncUpdates();
+    let updatedFields;
+    const user = {
+        _id: "team-member",
+        role: "team_member",
+        name: "Team Member",
+        email: "team@example.com",
+        referralRemarks: "Dealer 548",
+        exnessPartnerLink: "https://one.exnessonelink.com/a/member",
+        exnessPartnerCode: "MEMBER-123"
+    };
+    replaceMethod(User, "findByIdAndUpdate", async (_userId, fields) => {
+        updatedFields = fields;
+        return user;
+    });
+
+    const response = createResponse();
+    await updateCurrentUser({
+        user: { _id: user._id, role: user.role },
+        body: {
+            exnessPartnerLink: " https://one.exnessonelink.com/a/member ",
+            exnessPartnerCode: " MEMBER-123 "
+        }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(updatedFields, {
+        exnessPartnerLink: "https://one.exnessonelink.com/a/member",
+        exnessPartnerCode: "MEMBER-123"
+    });
+    assert.equal(response.body.user.exnessPartnerLink, user.exnessPartnerLink);
+    assert.equal(response.body.user.exnessPartnerCode, user.exnessPartnerCode);
+});
+
+test("team member profile rejects non-Exness partner URLs", async () => {
+    let databaseWasUpdated = false;
+    replaceMethod(User, "findByIdAndUpdate", async () => {
+        databaseWasUpdated = true;
+    });
+
+    const response = createResponse();
+    await updateCurrentUser({
+        user: { _id: "team-member", role: "team_member" },
+        body: { exnessPartnerLink: "https://example.com/affiliate" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(databaseWasUpdated, false);
+});
+
+test("team member profile accepts Exness OneLink and toExness partner domains", async () => {
+    mockProfileSyncUpdates();
+    let savedLink;
+    const user = {
+        _id: "team-member",
+        role: "team_member",
+        name: "Team Member",
+        email: "team@example.com",
+        exnessPartnerLink: "https://one.toexness.com/a/partner"
+    };
+    replaceMethod(User, "findByIdAndUpdate", async (_userId, fields) => {
+        savedLink = fields.exnessPartnerLink;
+        return user;
+    });
+
+    const response = createResponse();
+    await updateCurrentUser({
+        user: { _id: user._id, role: user.role },
+        body: { exnessPartnerLink: "https://one.toexness.com/a/partner" }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(savedLink, "https://one.toexness.com/a/partner");
+});
+
+test("Forex referral details only return the matching Team Member's partner information", async () => {
+    replaceMethod(User, "findById", () => ({
+        select() {
+            return Promise.resolve({
+                role: "team_member",
+                referralRemarks: "Dealer 548",
+                exnessPartnerLink: "https://one.exnessonelink.com/a/member",
+                exnessPartnerCode: "MEMBER-123"
+            });
+        }
+    }));
+
+    const response = createResponse();
+    await getForexReferralDetails({
+        params: { userId: "team-member" },
+        query: { referral: "Dealer 548" }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body.referral, {
+        isTeamMember: true,
+        exnessPartnerLink: "https://one.exnessonelink.com/a/member",
+        exnessPartnerCode: "MEMBER-123"
+    });
 });
 
 test("client cannot set referral remarks through their profile", async () => {

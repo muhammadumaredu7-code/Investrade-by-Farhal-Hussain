@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -15,6 +15,12 @@ import {
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/authContext.js';
 import { API_BASE_URL } from '../../../config/api.js';
+import { storeAuthRedirect } from '../../../utils/authRedirect.js';
+import {
+  buildAccountOpeningReferralUrl,
+  getAccountOpeningReferralStorageKey,
+  saveAccountOpeningReferralContext
+} from '../../../utils/accountOpeningReferral.js';
 
 const NOMINEE_RELATION_OPTIONS = [
   'Father',
@@ -57,14 +63,37 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
 const fieldValidation = {
   fullName: { maxLength: 120 },
   cnic: { maxLength: 15, pattern: '(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])', title: 'Enter 13 CNIC digits, with or without hyphens.' },
-  mobileNumber: { maxLength: 18, pattern: '(?:03[0-9]{2}[- ]?[0-9]{7}|(?:\\+?92|0092)[- ]?3[0-9]{2}[- ]?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
+  mobileNumber: { maxLength: 18, pattern: '(?:03[0-9]{2}(?:-| )?[0-9]{7}|(?:\\+?92|0092)(?:-| )?3[0-9]{2}(?:-| )?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
   email: { maxLength: 254 },
   ibanNumber: { maxLength: 34, pattern: 'PK[0-9]{2}[ ]?[A-Z]{4}(?:[ ]?[0-9]{4}){4}', title: 'Enter a valid Pakistani IBAN.' },
   nomineeName: { maxLength: 120 },
   nomineeCnic: { maxLength: 15, pattern: '(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])', title: 'Enter 13 CNIC digits, with or without hyphens.' },
-  nomineePhone: { maxLength: 18, pattern: '(?:03[0-9]{2}[- ]?[0-9]{7}|(?:\\+?92|0092)[- ]?3[0-9]{2}[- ]?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
+  nomineePhone: { maxLength: 18, pattern: '(?:03[0-9]{2}(?:-| )?[0-9]{7}|(?:\\+?92|0092)(?:-| )?3[0-9]{2}(?:-| )?[0-9]{7})', title: 'Enter a valid Pakistani mobile number.' },
   nomineeEmail: { maxLength: 254 }
 };
+
+const PSX_DRAFT_STORAGE_PREFIX = 'investrade-psx-registration-draft';
+
+const getPsxDraftStorageKey = ({ accountType, referralUserId, referralRemarks, userId }) => {
+  const referralIdentity = referralUserId && referralRemarks
+    ? `referral-${encodeURIComponent(referralUserId)}-${encodeURIComponent(referralRemarks)}`
+    : `user-${encodeURIComponent(userId || 'anonymous')}`;
+  return `${PSX_DRAFT_STORAGE_PREFIX}-${referralIdentity}-${accountType}`;
+};
+
+const writePsxDraft = (storageKey, draft) => {
+  window.localStorage.setItem(storageKey, JSON.stringify({
+    ...draft,
+    savedAt: new Date().toISOString()
+  }));
+};
+
+const getInitialFormData = (registrationFields, accountType) => Object.fromEntries(
+  registrationFields.map((field) => [
+    field.key,
+    field.key === 'occupation' && accountType === 'sahulat' ? 'Student / Household' : ''
+  ])
+);
 
 const PsxRegistration = () => {
   const navigate = useNavigate();
@@ -87,22 +116,150 @@ const PsxRegistration = () => {
   const accountType = searchParams.get('type') === 'normal' ? 'normal' : 'sahulat';
   const referralRemarks = searchParams.get('referral') || '';
   const referralUserId = searchParams.get('referrer') || '';
+  const referralUrl = referralUserId && referralRemarks
+    ? buildAccountOpeningReferralUrl('psx', referralUserId, referralRemarks)
+    : '';
+  const draftStorageKey = getPsxDraftStorageKey({
+    accountType,
+    referralUserId,
+    referralRemarks,
+    userId: user?._id || user?.id
+  });
+
+  const loadSavedDraft = () => {
+    try {
+      const savedDraft = window.localStorage.getItem(draftStorageKey);
+      if (!savedDraft) return getInitialFormData(registrationFields, accountType);
+      const parsedDraft = JSON.parse(savedDraft);
+      if (
+        parsedDraft?.accountType !== accountType
+        || parsedDraft.referrerId !== referralUserId
+        || parsedDraft.referralRemarks !== referralRemarks
+        || (parsedDraft.referralUrl && parsedDraft.referralUrl !== referralUrl)
+        || !parsedDraft.formResponses
+        || typeof parsedDraft.formResponses !== 'object'
+        || Array.isArray(parsedDraft.formResponses)
+      ) {
+        throw new Error('The saved PSX draft has an invalid format.');
+      }
+      const allowedKeys = new Set(registrationFields.map((field) => field.key));
+      if (Object.keys(parsedDraft.formResponses).some((key) => !allowedKeys.has(key))) {
+        throw new Error('The saved PSX draft contains unsupported fields.');
+      }
+      return {
+        ...getInitialFormData(registrationFields, accountType),
+        ...Object.fromEntries(
+          Object.entries(parsedDraft.formResponses).filter(([, value]) => typeof value === 'string')
+        )
+      };
+    } catch (error) {
+      console.error('Unable to restore the PSX registration draft.', error);
+      return getInitialFormData(registrationFields, accountType);
+    }
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [accountType]);
 
-  const [formData, setFormData] = useState(() => Object.fromEntries(
-    registrationFields.map((field) => [
-      field.key,
-      field.key === 'occupation' && accountType === 'sahulat' ? 'Student / Household' : ''
-    ])
-  ));
+  const [formData, setFormData] = useState(loadSavedDraft);
+  const formDataRef = useRef(formData);
   const [files, setFiles] = useState(() => Object.fromEntries(documentUploads.map((upload) => [upload.key, null])));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [bankAccountListOpen, setBankAccountListOpen] = useState(false);
+
+  useEffect(() => {
+    const userId = user?._id || user?.id;
+    if (!userId || !referralUrl) return;
+    try {
+      saveAccountOpeningReferralContext(userId, 'psx', referralUserId, referralRemarks);
+    } catch (error) {
+      console.error('Unable to save the PSX referral link.', error);
+      toast.error('Your PSX referral link could not be saved on this device.');
+    }
+  }, [referralRemarks, referralUrl, referralUserId, user?._id, user?.id]);
+
+  useEffect(() => {
+    formDataRef.current = formData;
+  }, [formData]);
+
+  const saveDraft = (showConfirmation = false) => {
+    const formResponses = formDataRef.current;
+    if (!Object.values(formResponses).some((value) => String(value || '').trim())) {
+      if (showConfirmation) toast.error('Enter at least one detail before saving your information.');
+      return false;
+    }
+    try {
+      writePsxDraft(draftStorageKey, {
+        accountType,
+        referrerId: referralUserId,
+        referralRemarks,
+        referralUrl,
+        formResponses
+      });
+      if (showConfirmation) toast.success('Your PSX form information was saved.');
+      return true;
+    } catch (error) {
+      console.error('Unable to save the PSX registration draft.', error);
+      if (showConfirmation) toast.error('Your information could not be saved. Please try again.');
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    if (!Object.values(formData).some((value) => String(value || '').trim())) return;
+    try {
+      writePsxDraft(draftStorageKey, {
+        accountType,
+        referrerId: referralUserId,
+        referralRemarks,
+        referralUrl,
+        formResponses: formData
+      });
+    } catch (error) {
+      console.error('Unable to auto-save the PSX registration draft.', error);
+    }
+  }, [accountType, draftStorageKey, formData, referralRemarks, referralUrl, referralUserId]);
+
+  useEffect(() => {
+    const handlePageExit = () => {
+      const formResponses = formDataRef.current;
+      if (!Object.values(formResponses).some((value) => String(value || '').trim())) return;
+      try {
+        writePsxDraft(draftStorageKey, {
+          accountType,
+          referrerId: referralUserId,
+          referralRemarks,
+          referralUrl,
+          formResponses
+        });
+      } catch (error) {
+        console.error('Unable to save the PSX registration draft on page exit.', error);
+      }
+    };
+    window.addEventListener('pagehide', handlePageExit);
+    return () => window.removeEventListener('pagehide', handlePageExit);
+  }, [accountType, draftStorageKey, referralRemarks, referralUrl, referralUserId]);
+
+  const removeSavedDraft = () => {
+    try {
+      window.localStorage.removeItem(draftStorageKey);
+      const userId = user?._id || user?.id;
+      if (userId && referralUrl) {
+        window.localStorage.removeItem(getAccountOpeningReferralStorageKey(userId, 'psx'));
+      }
+      const initialFormData = getInitialFormData(registrationFields, accountType);
+      setFormData(initialFormData);
+      formDataRef.current = initialFormData;
+      setFiles(Object.fromEntries(documentUploads.map((upload) => [upload.key, null])));
+      toast.success('Saved PSX form information was removed.');
+    } catch (error) {
+      console.error('Unable to remove the PSX registration draft.', error);
+      toast.error('Saved information could not be removed. Please try again.');
+    }
+  };
 
   const handleFileChange = (e, key) => {
     const file = e.target.files?.[0];
@@ -128,8 +285,6 @@ const PsxRegistration = () => {
     const field = registrationFields.find((item) => item.id === fieldId);
     if (!field) return '';
     const profileValue = {
-      fullName: user?.name || user?.fullName,
-      email: user?.email,
       mobileNumber: user?.phone || user?.phoneNumber
     }[field.key];
     return formData[field.key] || profileValue || '';
@@ -139,7 +294,22 @@ const PsxRegistration = () => {
     e.preventDefault();
     if (!user?._id) {
       toast.error('Please sign in before submitting your PSX application.');
+      storeAuthRedirect(window.location.pathname + window.location.search);
       navigate('/login');
+      return;
+    }
+
+    const missingRequiredDocument = documentUploads.find((upload) => (
+      upload.visibleFor?.includes(accountType)
+      && upload.key !== 'incomeProof'
+      && (upload.required || (
+        upload.requiredForOccupation
+        && getRegistrationValue('occupation') === upload.requiredForOccupation
+      ))
+      && !files[upload.key]
+    ));
+    if (missingRequiredDocument) {
+      toast.error(`Upload ${missingRequiredDocument.label || 'the required document'} before submitting.`);
       return;
     }
 
@@ -147,6 +317,7 @@ const PsxRegistration = () => {
     try {
       const submittedFormData = {
         ...formData,
+        nomineePhone: formData.nomineePhone || formData.nomineephone || '',
         fullName: getRegistrationValue('fullName').trim(),
         email: getRegistrationValue('email').trim(),
         mobileNumber: getRegistrationValue('mobileNumber').trim()
@@ -188,6 +359,7 @@ const PsxRegistration = () => {
       }
 
       setIsSubmitted(true);
+      window.localStorage.removeItem(draftStorageKey);
       toast.success('Your PSX application has been securely submitted for review.');
     } catch (error) {
       console.error('Unable to submit PSX account request.', error);
@@ -293,6 +465,7 @@ const PsxRegistration = () => {
                           maxLength={fieldValidation[field.key]?.maxLength}
                           pattern={fieldValidation[field.key]?.pattern}
                           title={fieldValidation[field.key]?.title}
+                          autoComplete={['fullName', 'email'].includes(field.key) ? 'off' : undefined}
                           placeholder={field.placeholder}
                           value={getRegistrationValue(field.id)}
                           onChange={(event) => setFormData((current) => ({ ...current, [field.key]: event.target.value }))}
@@ -378,21 +551,26 @@ const PsxRegistration = () => {
                 </div>
               </div>
 
-              {referralRemarks && (
-                <label className="block space-y-2 border-t border-[#a3e635]/15 pt-5 text-xs font-bold text-gray-300">
-                  Referral remarks
-                  <input
-                    type="text"
-                    value={referralRemarks}
-                    readOnly
-                    className="w-full cursor-not-allowed rounded-xl border border-[#a3e635]/25 bg-[#081806] px-4 py-3 text-sm text-[#d9f99d] outline-none"
-                  />
-                  <span className="block text-[10px] font-normal text-gray-500">This referral detail is read-only and will be submitted with your documents.</span>
-                </label>
-              )}
-
               {/* SUBMIT BUTTON */}
-              <div className="pt-4">
+              <div className="grid gap-3 pt-4 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => saveDraft(true)}
+                  disabled={isSubmitting}
+                  className="min-h-12 rounded-2xl border border-cyan-300/25 bg-cyan-300/[0.06] px-5 py-3 text-sm font-extrabold text-cyan-100 transition hover:border-cyan-200/50 hover:bg-cyan-300/10 disabled:cursor-wait disabled:opacity-60"
+                >
+                  Save information
+                </button>
+                <button
+                  type="button"
+                  onClick={removeSavedDraft}
+                  disabled={isSubmitting}
+                  className="min-h-12 rounded-2xl border border-rose-300/25 bg-rose-300/[0.05] px-5 py-3 text-sm font-extrabold text-rose-100 transition hover:border-rose-200/50 hover:bg-rose-300/10 disabled:cursor-wait disabled:opacity-60"
+                >
+                  Remove saved information
+                </button>
+              </div>
+              <div className="pt-1">
                 <button
                   type="submit"
                   disabled={isSubmitting}
@@ -489,7 +667,13 @@ const FileUploadBox = ({ label, file, onFileSelect, onRemove, required = true })
           <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#a3e635]/10 text-[#a3e635] border border-[#a3e635]/20">
             Select
           </span>
-          <input type="file" required={required} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" onChange={onFileSelect} className="hidden" />
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+            onChange={onFileSelect}
+            className="hidden"
+            tabIndex={-1}
+          />
         </label>
       )}
     </div>

@@ -5,6 +5,7 @@ import { ShieldCheck, RefreshCw, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import dummyData from '../assets/dummyData.json';
 import { useAuth } from '../context/authContext.js';
 import logo from '../assets/logo2.png';
+import { consumeAuthRedirect } from '../utils/authRedirect.js';
 
 const VerifyCode = () => {
   const navigate = useNavigate();
@@ -119,7 +120,7 @@ const VerifyCode = () => {
         throw new Error('Email verification is not available. Please refresh and try again.');
       }
       await auth.verifyEmailCode(targetEmail, code);
-      navigate('/home', { replace: true });
+      navigate(consumeAuthRedirect(location.state?.redirectTo || '/home'), { replace: true });
     } catch (error) {
       setErrorMsg(error.message || 'Invalid or expired verification code.');
     } finally {

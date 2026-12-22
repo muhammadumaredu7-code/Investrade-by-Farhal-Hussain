@@ -65,3 +65,10 @@ export const adminAuth = (req, res, next) => {
     }
     return next();
 };
+
+export const teamMemberAuth = (req, res, next) => {
+    if (!req.user || req.user.role !== "team_member") {
+        return res.status(403).json({ success: false, message: "Team member access required" });
+    }
+    return next();
+};

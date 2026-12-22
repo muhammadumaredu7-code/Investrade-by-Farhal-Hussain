@@ -6,6 +6,7 @@ import dummyData from '../assets/dummyData.json';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton.jsx';
 import { useAuth } from '../context/authContext.js';
 import logo from '../assets/logo2.png';
+import { consumeAuthRedirect } from '../utils/authRedirect.js';
 
 const inputClassName = 'w-full rounded-xl border border-white/10 bg-white/[0.08] px-4 py-3 text-sm text-white outline-none transition placeholder:text-gray-500 focus:border-[#a3e635]/60 focus:ring-2 focus:ring-[#a3e635]/15';
 
@@ -34,7 +35,7 @@ const Login = () => {
     setErrorMsg('');
     try {
       await signInWithGoogle(credential);
-      navigate('/home', { replace: true });
+      navigate(consumeAuthRedirect(), { replace: true });
     } catch (error) {
       setErrorMsg(error.message || 'Google sign-in could not be completed.');
     } finally {
@@ -48,7 +49,7 @@ const Login = () => {
     setErrorMsg('');
     try {
       await signInWithEmail(email, password);
-      navigate('/home', { replace: true });
+      navigate(consumeAuthRedirect(), { replace: true });
     } catch (error) {
       setErrorMsg(error.message || 'Sign-in could not be completed.');
     } finally {

@@ -65,7 +65,9 @@ const DashboardWelcome = ({ user }) => {
     ? 'Administrator'
     : user?.role === 'vip_client'
       ? 'VIP Client'
-      : 'Client';
+      : user?.role === 'team_member'
+        ? 'Team Member'
+        : 'Client';
   const memberSince = formatDate(user?.createdAt);
   const profileDetails = [
     { label: 'Email', value: user?.email, Icon: Mail },

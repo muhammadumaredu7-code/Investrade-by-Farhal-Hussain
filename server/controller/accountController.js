@@ -3,8 +3,17 @@ import { Readable } from "node:stream";
 import yazl from "yazl";
 import cloudinary from "../config/cloudinary.js";
 import Account from "../model/Account.js";
+import AccountsOpenContent from "../model/systemAnalytics/accountsOpenModal.js";
 import User from "../model/User.js";
 import { matchesFileSignature } from "../services/fileValidation.js";
+import {
+    getConfiguredVerificationVideoUrl,
+    isAllowedVerificationVideoUrl
+} from "../services/verificationVideo.js";
+import {
+    isValidExnessPartnerCode,
+    isValidExnessPartnerLink
+} from "../services/exnessPartner.js";
 
 const FOREX_COMPLETION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const marketNames = {
@@ -279,16 +288,11 @@ const getApplicationData = (body, existing = null) => {
 
 const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-const isAllowedVerificationVideoUrl = (value) => {
-    if (!value) return true;
-    try {
-        const url = new URL(value);
-        const host = url.hostname.toLowerCase();
-        return url.protocol === "https:"
-            && (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com") || host === "drive.google.com");
-    } catch {
-        return false;
-    }
+const getDefaultVerificationVideoUrl = async (status) => {
+    if (!verificationStatuses.has(status)) return "";
+    const config = await AccountsOpenContent.findById("account-opening-page")
+        .select("accountOpeningPage.verificationVideoUrls");
+    return getConfiguredVerificationVideoUrl(config?.accountOpeningPage, status);
 };
 
 const validateReviewUpdate = (status, clientMessage, verificationVideoUrl) => {
@@ -314,6 +318,9 @@ const validateApplication = ({ marketId, accountType, fullName, email, phone, fo
     if (marketId !== "psx") return;
     if (fullName.length > 120 || !isValidPakistanMobile(phone)) {
         throw new Error("Enter a valid name and Pakistani mobile number");
+    }
+    if (!formResponses.nomineePhone && formResponses.nomineephone) {
+        formResponses.nomineePhone = formResponses.nomineephone;
     }
     const requiredFields = [
         "fullName", "cnic", "mobileNumber", "email", "ibanNumber",
@@ -454,10 +461,10 @@ const getSafeDownloadStem = (value) => String(value || "account-application")
     .replace(/^-|-$/g, "")
     .slice(0, 100) || "account-application";
 
-export const downloadAllAccountDocuments = async (req, res) => {
+const downloadAccountDocuments = async (req, res, findAccount) => {
     const remoteDocuments = [];
     try {
-        const account = await Account.findById(req.params.accountId).select(accountSelection);
+        const account = await findAccount();
         if (!account) return res.status(404).json({ success: false, message: "Account request not found" });
         if (!account.documents.length) {
             return res.status(404).json({ success: false, message: "This account request has no uploaded documents" });
@@ -527,6 +534,75 @@ export const downloadAllAccountDocuments = async (req, res) => {
         console.error("Unable to create account document archive:", error);
         if (res.headersSent) return res.destroy(error);
         return res.status(502).json({ success: false, message: "The account documents could not be downloaded." });
+    }
+};
+
+export const downloadAllAccountDocuments = async (req, res) => (
+    downloadAccountDocuments(
+        req,
+        res,
+        () => Account.findById(req.params.accountId).select(accountSelection)
+    )
+);
+
+export const downloadMyReferralAccountDocuments = async (req, res) => (
+    downloadAccountDocuments(
+        req,
+        res,
+        () => Account.findOne({
+            _id: req.params.accountId,
+            referralUserId: String(req.user._id)
+        }).select(accountSelection)
+    )
+);
+
+export const updateMyReferralAccountReview = async (req, res) => {
+    try {
+        const supportedFields = new Set(["status", "clientMessage", "verificationVideoUrl"]);
+        const unsupportedFields = Object.keys(req.body || {}).filter((field) => !supportedFields.has(field));
+        if (unsupportedFields.length) {
+            return res.status(400).json({
+                success: false,
+                message: "Only application status, client message, and verification video URL can be updated."
+            });
+        }
+
+        const account = await Account.findOne({
+            _id: req.params.accountId,
+            referralUserId: String(req.user._id)
+        }).select(accountSelection);
+        if (!account) return res.status(404).json({ success: false, message: "Account request not found" });
+
+        const status = req.body.status === undefined
+            ? account.status
+            : String(req.body.status).trim().toUpperCase();
+        const clientMessage = String(req.body.clientMessage ?? account.clientMessage ?? "").trim();
+        const configuredVideoUrl = req.body.verificationVideoUrl
+            ? ""
+            : await getDefaultVerificationVideoUrl(status);
+        const verificationVideoUrl = String(
+            req.body.verificationVideoUrl || configuredVideoUrl || account.verificationVideoUrl || ""
+        ).trim();
+        validateReviewUpdate(status, clientMessage, verificationVideoUrl);
+
+        account.status = status;
+        account.clientMessage = clientMessage;
+        account.verificationVideoUrl = verificationVideoUrl;
+        await account.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Application status and client update saved.",
+            account: formatAccount(account)
+        });
+    } catch (error) {
+        if (error.name === "CastError") {
+            return res.status(404).json({ success: false, message: "Account request not found" });
+        }
+        if (isBadRequest(error)) {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        return res.status(500).json({ success: false, message: error.message });
     }
 };
 
@@ -614,20 +690,30 @@ const resolveReferralAttribution = async (body) => {
     const referrerId = String(body.referrerId || "").trim();
     const referralRemarks = typeof body.referralRemarks === "string" ? body.referralRemarks.trim() : "";
     if (!referrerId && !referralRemarks) {
-        return { referralUserId: "", referralRemarks: "" };
+        return {
+            referralUserId: "",
+            referralRemarks: "",
+            isTeamMember: false,
+            exnessPartnerLink: "",
+            exnessPartnerCode: ""
+        };
     }
     if (!referrerId || !referralRemarks || referralRemarks.length > 250) {
         throw new Error("The referral link is invalid or incomplete.");
     }
 
-    const referrer = await User.findById(referrerId);
+    const referrer = await User.findById(referrerId)
+        .select("_id role referralRemarks exnessPartnerLink exnessPartnerCode");
     if (!referrer || !["admin", "team_member"].includes(referrer.role)
         || !referrer.referralRemarks || referrer.referralRemarks !== referralRemarks) {
         throw new Error("The referral link is invalid or has expired.");
     }
     return {
         referralUserId: String(referrer._id),
-        referralRemarks: referrer.referralRemarks
+        referralRemarks: referrer.referralRemarks,
+        isTeamMember: referrer.role === "team_member",
+        exnessPartnerLink: referrer.role === "team_member" ? String(referrer.exnessPartnerLink || "").trim() : "",
+        exnessPartnerCode: referrer.role === "team_member" ? String(referrer.exnessPartnerCode || "").trim() : ""
     };
 };
 
@@ -635,6 +721,8 @@ const isBadRequest = (error) => (
     error.name === "ValidationError"
     || error.message.startsWith("marketId ")
     || error.message.startsWith("Invalid accountType")
+    || error.message.startsWith("The referral link")
+    || error.message.startsWith("This Team Member")
     || error.message.startsWith("A valid ")
     || error.message.startsWith("Missing required")
     || error.message.startsWith("Missing PSX")
@@ -654,7 +742,6 @@ const isBadRequest = (error) => (
     || error.message.startsWith("Invalid PSX application information")
     || error.message.startsWith("Enter a valid")
     || error.message.startsWith("Select a valid PSX occupation")
-    || error.message.startsWith("The referral link")
 );
 
 export const listAccounts = async (req, res) => {
@@ -724,6 +811,21 @@ export const listMyAccounts = async (req, res) => {
     }
 };
 
+export const listMyReferralAccounts = async (req, res) => {
+    try {
+        const accounts = await Account.find({ referralUserId: String(req.user._id) })
+            .select(accountSelection)
+            .sort({ createdAt: -1 });
+        return res.status(200).json({
+            success: true,
+            count: accounts.length,
+            accounts: accounts.map(formatAccount)
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 export const getAccountById = async (req, res) => {
     try {
         const account = await Account.findById(req.params.accountId).select(accountSelection);
@@ -749,7 +851,9 @@ export const createAccount = async (req, res) => {
         const payload = getRequestFields(req.body);
         const files = getFiles(req);
         validateApplication({ ...payload, files });
-        Object.assign(payload, await resolveReferralAttribution(req.body));
+        const referral = await resolveReferralAttribution(req.body);
+        payload.referralUserId = referral.referralUserId;
+        payload.referralRemarks = referral.referralRemarks;
         uploadedDocuments = await uploadDocuments(files, payload.marketId);
         payload.documents = uploadedDocuments;
         payload.userId = String(req.user._id);
@@ -828,6 +932,7 @@ export const createAdminAccount = async (req, res) => {
 
 export const createForexAccount = async (req, res) => {
     try {
+        const referral = await resolveReferralAttribution(req.body);
         const fullName = String(req.body.fullName || "").trim();
         const email = String(req.body.email || "").trim().toLowerCase();
         const phone = String(req.body.phone || "").trim();
@@ -837,6 +942,14 @@ export const createForexAccount = async (req, res) => {
         if (fullName.length < 2) throw new Error("A valid fullName is required");
         if (!validateEmail(email)) throw new Error("A valid email is required");
         if (phone.length < 7) throw new Error("A valid phone number is required");
+        if (referral.isTeamMember && (
+            !isValidExnessPartnerLink(referral.exnessPartnerLink)
+            || !referral.exnessPartnerLink
+            || !isValidExnessPartnerCode(referral.exnessPartnerCode)
+            || !referral.exnessPartnerCode
+        )) {
+            throw new Error("This Team Member has not completed their Exness partner details. Please contact them before continuing.");
+        }
 
         const completionToken = randomBytes(32).toString("hex");
         const account = await Account.create({
@@ -847,10 +960,22 @@ export const createForexAccount = async (req, res) => {
             fullName,
             email,
             phone,
+            referralUserId: referral.referralUserId,
+            referralRemarks: referral.referralRemarks,
             message,
             source: "Account opening page",
             status: "PENDING",
-            formResponses: { ...formResponses, fullName, email, phone, message },
+            formResponses: {
+                ...formResponses,
+                fullName,
+                email,
+                phone,
+                message,
+                ...(referral.isTeamMember ? {
+                    exnessPartnerLink: referral.exnessPartnerLink,
+                    exnessPartnerCode: referral.exnessPartnerCode
+                } : {})
+            },
             completionTokenHash: hashForexCompletionToken(completionToken),
             completionTokenExpiresAt: new Date(Date.now() + FOREX_COMPLETION_TOKEN_TTL_MS)
         });
@@ -862,8 +987,10 @@ export const createForexAccount = async (req, res) => {
                 id: account.id,
                 marketId: account.marketId,
                 status: account.status,
+                referralRemarks: account.referralRemarks,
                 requestedAt: account.createdAt
             },
+            ...(referral.isTeamMember ? { registrationUrl: referral.exnessPartnerLink } : {}),
             completionToken
         });
     } catch (error) {
@@ -1164,8 +1291,13 @@ export const updateAccount = async (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid account request status" });
         }
         const clientMessage = String(req.body.clientMessage ?? account.clientMessage ?? "").trim();
-        const verificationVideoUrl = String(req.body.verificationVideoUrl ?? account.verificationVideoUrl ?? "").trim();
         const nextStatus = req.body.status === undefined ? account.status : payload.status;
+        const configuredVideoUrl = req.body.verificationVideoUrl
+            ? ""
+            : await getDefaultVerificationVideoUrl(nextStatus);
+        const verificationVideoUrl = String(
+            req.body.verificationVideoUrl || configuredVideoUrl || account.verificationVideoUrl || ""
+        ).trim();
         validateReviewUpdate(nextStatus, clientMessage, verificationVideoUrl);
 
         const hasApplicationEdits = Object.keys(req.body).some((key) => (

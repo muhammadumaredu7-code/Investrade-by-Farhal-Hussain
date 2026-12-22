@@ -1117,6 +1117,11 @@
       "pmexPortal": "https://portal.pmex.com.pk/",
       "psxEAccount": "https://e-services.cdcaccess.com.pk/e-account/"
     },
+    "verificationVideoUrls": {
+      "cdc": "",
+      "nccpl": "",
+      "mt5": ""
+    },
     "psxRegistration": {
       "documentUploadGuidelines": "ALL ATTACHED IMAGES MUST BE IN PROPER SCAN QUALITY, WELL-LIT, FULLY READABLE, AND NOT BLURRY. INCOMPLETE OR UNREADABLE DOCUMENTS WILL BE REJECTED BY CDC/SECP VERIFICATION DESK. IF YOU HAVE ANY ISSUE, PLEASE CONTACT OUR TEAM.",
       "bankAccountListImage": "",

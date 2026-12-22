@@ -33,6 +33,12 @@ import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/authContext.js';
 import { API_BASE_URL } from '../../../config/api.js';
+import { storeAuthRedirect } from '../../../utils/authRedirect.js';
+import {
+  buildAccountOpeningReferralUrl,
+  getAccountOpeningReferralStorageKey,
+  saveAccountOpeningReferralContext
+} from '../../../utils/accountOpeningReferral.js';
 
 const occupationIconMap = {
   BriefcaseBusiness: Briefcase,
@@ -52,6 +58,8 @@ const ACCEPTED_ACCOUNT_DOCUMENT_TYPES = new Set([
   'image/gif'
 ]);
 const PENDING_FOREX_REGISTRATION_KEY = 'investrade-pending-forex-registration';
+const REQUEST_DRAFT_STORAGE_PREFIX = 'investrade-account-opening-draft';
+const LEGACY_FOREX_REFERRAL_STORAGE_PREFIX = 'investrade-forex-referral';
 const PSX_TRANSFER_WHATSAPP_MESSAGE = [
   'Hello Investrade Support,',
   '',
@@ -99,6 +107,49 @@ const getContactWhatsAppNumber = (contactInfo = []) => {
   return /^[1-9]\d{7,14}$/.test(phoneDigits) ? phoneDigits : '';
 };
 
+const getRequestDraftStorageKey = (userId, marketId, referrerId, referralRemarks) => {
+  const identity = referrerId && referralRemarks
+    ? `referral-${encodeURIComponent(referrerId)}-${encodeURIComponent(referralRemarks)}`
+    : `user-${encodeURIComponent(userId || 'anonymous')}`;
+  return `${REQUEST_DRAFT_STORAGE_PREFIX}-${identity}-${encodeURIComponent(marketId)}`;
+};
+
+const getLegacyForexReferralStorageKey = (userId) => (
+  `${LEGACY_FOREX_REFERRAL_STORAGE_PREFIX}-${encodeURIComponent(userId)}`
+);
+
+const readSavedReferralContext = (userId, marketId) => {
+  let savedReferral = window.localStorage.getItem(getAccountOpeningReferralStorageKey(userId, marketId));
+  if (!savedReferral && marketId === 'forex') {
+    savedReferral = window.localStorage.getItem(getLegacyForexReferralStorageKey(userId));
+  }
+  if (!savedReferral) return null;
+
+  const parsedReferral = JSON.parse(savedReferral);
+  if (
+    parsedReferral?.marketId !== marketId
+    || typeof parsedReferral.referrerId !== 'string'
+    || !parsedReferral.referrerId
+    || typeof parsedReferral.referralRemarks !== 'string'
+    || !parsedReferral.referralRemarks
+    || parsedReferral.referralUrl !== buildAccountOpeningReferralUrl(
+      marketId,
+      parsedReferral.referrerId,
+      parsedReferral.referralRemarks
+    )
+  ) {
+    throw new Error('The saved account-opening referral link has an invalid format.');
+  }
+  return parsedReferral;
+};
+
+const writeRequestDraft = (storageKey, draft) => {
+  window.localStorage.setItem(storageKey, JSON.stringify({
+    ...draft,
+    savedAt: new Date().toISOString()
+  }));
+};
+
 const AccountOpening = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -111,6 +162,7 @@ const AccountOpening = () => {
     ? `https://wa.me/${transferWhatsAppNumber}?text=${encodeURIComponent(PSX_TRANSFER_WHATSAPP_MESSAGE)}`
     : '';
   const isTrackingApplications = searchParams.get('track') === 'true';
+  const routeMarketId = searchParams.get('market');
   const pageData = siteContent.accountOpeningPage;
   const registrationConfig = pageData?.psxRegistration || {};
   const occupationOptions = pageData.occupationOptions || [];
@@ -122,13 +174,28 @@ const AccountOpening = () => {
   const [isTransferAccountView, setIsTransferAccountView] = useState(false);
   const referralRemarks = searchParams.get('referral') || '';
   const referralUserId = searchParams.get('referrer') || '';
+  const [forexReferralResult, setForexReferralResult] = useState(null);
+  const currentForexReferralKey = `${referralUserId}|${referralRemarks}`;
+  const hasCurrentForexReferralResult = forexReferralResult?.key === currentForexReferralKey;
+  const forexReferralDetails = hasCurrentForexReferralResult
+    ? forexReferralResult.referral
+    : null;
+  const forexReferralStatus = !referralUserId && !referralRemarks
+    ? 'idle'
+    : !referralUserId || !referralRemarks
+      ? 'error'
+      : hasCurrentForexReferralResult
+        ? forexReferralResult.status
+        : 'loading';
 
   // PSX Selection Modal State
   const [isPsxModalOpen, setIsPsxModalOpen] = useState(false);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isForexFollowupOpen, setIsForexFollowupOpen] = useState(false);
+  const [isMt5GuideOpen, setIsMt5GuideOpen] = useState(false);
   const [isRequestSubmittedOpen, setIsRequestSubmittedOpen] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const [hasSavedRequestDraft, setHasSavedRequestDraft] = useState(false);
   const [pendingForexRequest, setPendingForexRequest] = useState(null);
   const [trackedApplications, setTrackedApplications] = useState([]);
   const [trackedApplicationsUserId, setTrackedApplicationsUserId] = useState(null);
@@ -150,6 +217,41 @@ const AccountOpening = () => {
   const [requestForm, setRequestForm] = useState(() => Object.fromEntries(
     (pageData?.requestFields || []).map((field) => [field.key, ''])
   ));
+  const requestFormRef = useRef(requestForm);
+
+  useEffect(() => {
+    if (!referralUserId || !referralRemarks) return undefined;
+    const controller = new AbortController();
+    const loadReferralDetails = async () => {
+      try {
+        const params = new URLSearchParams({ referral: referralRemarks });
+        const response = await fetch(
+          `${API_BASE_URL}/api/users/referrals/${encodeURIComponent(referralUserId)}/forex?${params}`,
+          { signal: controller.signal }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.referral) {
+          throw new Error(result.message || 'Forex referral details could not be loaded.');
+        }
+        setForexReferralResult({
+          key: currentForexReferralKey,
+          referral: result.referral,
+          status: 'loaded'
+        });
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        console.error('Unable to load Forex referral details.', error);
+        setForexReferralResult({
+          key: currentForexReferralKey,
+          referral: null,
+          status: 'error'
+        });
+      }
+    };
+
+    void loadReferralDetails();
+    return () => controller.abort();
+  }, [currentForexReferralKey, referralRemarks, referralUserId]);
   const currentTrackedApplications = trackedApplicationsUserId === user?._id ? trackedApplications : [];
   const currentTrackingError = trackedApplicationsUserId === user?._id ? trackingError : '';
   const hasLoadedCurrentApplications = trackedApplicationsUserId === user?._id && hasLoadedTrackedApplications;
@@ -158,6 +260,84 @@ const AccountOpening = () => {
     || isLoadingTracking
     || (!hasLoadedCurrentApplications && !currentTrackingError)
   );
+
+  useEffect(() => {
+    requestFormRef.current = requestForm;
+  }, [requestForm]);
+
+  useEffect(() => {
+    const userId = user?._id || user?.id;
+    if (
+      isAuthLoading
+      || !userId
+      || routeMarketId !== selectedMarketId
+      || !referralUserId
+      || !referralRemarks
+    ) return;
+    try {
+      saveAccountOpeningReferralContext(userId, selectedMarketId, referralUserId, referralRemarks);
+    } catch (error) {
+      console.error('Unable to save the account-opening referral link.', error);
+      toast.error('Your account-opening referral link could not be saved on this device.');
+    }
+  }, [
+    isAuthLoading,
+    routeMarketId,
+    referralRemarks,
+    referralUserId,
+    selectedMarketId,
+    user?._id,
+    user?.id
+  ]);
+
+  useEffect(() => {
+    const userId = user?._id || user?.id;
+    if (!userId && !(referralUserId && referralRemarks)) return;
+    if (!Object.values(requestForm).some((value) => String(value || '').trim())) return;
+    try {
+      writeRequestDraft(
+        getRequestDraftStorageKey(userId, selectedMarketId, referralUserId, referralRemarks),
+        {
+          marketId: selectedMarketId,
+          referrerId: referralUserId,
+          referralRemarks,
+          referralUrl: referralUserId && referralRemarks
+            ? buildAccountOpeningReferralUrl(selectedMarketId, referralUserId, referralRemarks)
+            : '',
+          formResponses: requestForm
+        }
+      );
+    } catch (error) {
+      console.error('Unable to auto-save the account-opening draft.', error);
+    }
+  }, [referralRemarks, referralUserId, requestForm, selectedMarketId, user?._id, user?.id]);
+
+  useEffect(() => {
+    const handlePageExit = () => {
+      const userId = user?._id || user?.id;
+      if (!userId && !(referralUserId && referralRemarks)) return;
+      const formResponses = requestFormRef.current;
+      if (!Object.values(formResponses).some((value) => String(value || '').trim())) return;
+      try {
+        writeRequestDraft(
+          getRequestDraftStorageKey(userId, selectedMarketId, referralUserId, referralRemarks),
+          {
+            marketId: selectedMarketId,
+            referrerId: referralUserId,
+            referralRemarks,
+            referralUrl: referralUserId && referralRemarks
+              ? buildAccountOpeningReferralUrl(selectedMarketId, referralUserId, referralRemarks)
+              : '',
+            formResponses
+          }
+        );
+      } catch (error) {
+        console.error('Unable to save the account-opening draft on page exit.', error);
+      }
+    };
+    window.addEventListener('pagehide', handlePageExit);
+    return () => window.removeEventListener('pagehide', handlePageExit);
+  }, [referralRemarks, referralUserId, selectedMarketId, user?._id, user?.id]);
 
 
 
@@ -245,6 +425,7 @@ const AccountOpening = () => {
         setPendingForexRequest(result.account);
         setSelectedMarketId('forex');
         setIsRequestModalOpen(false);
+        setIsMt5GuideOpen(false);
         setIsForexFollowupOpen(true);
       } catch (error) {
         pendingRequestRestoreRef.current = false;
@@ -353,21 +534,21 @@ const AccountOpening = () => {
 
   if (isTrackingApplications) {
     return (
-      <main className="relative min-h-screen overflow-hidden bg-[#020602] px-4 pb-16 pt-28 text-white sm:px-6 lg:px-8">
+      <main className="relative min-h-screen overflow-hidden bg-[#020602] px-3 pb-12 pt-24 text-white sm:px-6 sm:pb-16 sm:pt-28 lg:px-8">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-20" />
-        <section className="relative mx-auto max-w-4xl space-y-6">
-          <header className="flex flex-col gap-4 rounded-3xl border border-[#a3e635]/20 bg-[#040e04]/90 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-            <div className="space-y-2">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[#a3e635]">Client applications</p>
-              <h1 className="text-2xl font-black sm:text-3xl">Track your application</h1>
-              <p className="max-w-xl text-sm leading-relaxed text-gray-400">
+        <section className="relative mx-auto max-w-6xl space-y-5 sm:space-y-6">
+          <header className="flex flex-col gap-4 rounded-3xl border border-[#a3e635]/20 bg-[#040e04]/90 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6 lg:p-8">
+            <div className="min-w-0 space-y-2">
+              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#a3e635] sm:text-xs">Client applications</p>
+              <h1 className="text-xl font-black sm:text-3xl">Track your application</h1>
+              <p className="max-w-xl text-xs leading-relaxed text-gray-400 sm:text-sm">
                 Review the latest status of account applications submitted from your profile.
               </p>
             </div>
             <button
               type="button"
               onClick={() => navigate('/account-opening')}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-gray-200 transition hover:border-[#a3e635]/40 hover:text-[#a3e635]"
+              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-gray-200 transition hover:border-[#a3e635]/40 hover:text-[#a3e635] sm:w-auto"
             >
               <ArrowRight className="h-4 w-4 rotate-180" />
               Back to account opening
@@ -375,11 +556,11 @@ const AccountOpening = () => {
           </header>
 
           {isAuthLoading ? (
-            <div role="status" className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center text-sm text-gray-300">
+            <div role="status" className="mx-auto w-full max-w-3xl rounded-2xl border border-white/10 bg-[#040e04]/80 p-5 text-center text-sm text-gray-300 sm:p-6">
               Checking your sign-in status...
             </div>
           ) : !user?._id ? (
-            <div className="rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-6 text-center">
+            <div className="mx-auto w-full max-w-3xl rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-5 text-center sm:p-6">
               <p className="font-semibold text-white">Sign in to track your applications</p>
               <p className="mt-2 text-sm text-gray-400">Applications are private and visible only to the account that submitted them.</p>
               <button
@@ -391,11 +572,11 @@ const AccountOpening = () => {
               </button>
             </div>
           ) : isLoadingCurrentApplications ? (
-            <div role="status" className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center text-sm text-gray-300">
+            <div role="status" className="mx-auto w-full max-w-3xl rounded-2xl border border-white/10 bg-[#040e04]/80 p-5 text-center text-sm text-gray-300 sm:p-6">
               Loading your applications...
             </div>
           ) : currentTrackingError ? (
-            <div role="alert" className="rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-6 text-center">
+            <div role="alert" className="mx-auto w-full max-w-3xl rounded-2xl border border-rose-300/20 bg-rose-300/[0.05] p-5 text-center sm:p-6">
               <p className="font-semibold text-rose-100">Applications could not be loaded</p>
               <p className="mt-2 break-words text-sm text-gray-300">{currentTrackingError}</p>
               <button
@@ -410,7 +591,7 @@ const AccountOpening = () => {
               </button>
             </div>
           ) : currentTrackedApplications.length ? (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className={`grid grid-cols-1 gap-4 ${currentTrackedApplications.length > 1 ? 'lg:grid-cols-2' : ''}`}>
               {currentTrackedApplications.map((application) => {
                 const status = String(application.status || 'PENDING').toUpperCase();
                 const statusClass = applicationStatusClasses[status] || applicationStatusClasses.PENDING;
@@ -427,7 +608,7 @@ const AccountOpening = () => {
                   : [];
                 const responseFields = application.formResponses || {};
                 return (
-                  <details key={application.id} className="group min-w-0 space-y-4 rounded-2xl border border-white/[0.09] bg-[#040e04]/90 p-5 shadow-xl sm:p-6">
+                  <details key={application.id} className="group min-w-0 space-y-4 rounded-2xl border border-white/[0.09] bg-[#040e04]/90 p-4 shadow-xl sm:p-6 lg:p-7">
                     <summary className="cursor-pointer list-none space-y-4 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635] marker:hidden">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -551,7 +732,7 @@ const AccountOpening = () => {
                             </ul>
                           </section>
                         )}
-                        {application.referralRemarks && (
+                        {application.marketId !== 'forex' && application.referralRemarks && (
                           <section>
                             <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-500">Referral remarks</h3>
                             <p className="rounded-lg border border-cyan-300/15 bg-cyan-300/[0.04] px-3 py-2 text-xs text-cyan-100">
@@ -615,7 +796,7 @@ const AccountOpening = () => {
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-white/10 bg-[#040e04]/80 p-6 text-center">
+            <div className="mx-auto w-full max-w-3xl rounded-2xl border border-white/10 bg-[#040e04]/80 p-5 text-center sm:p-6">
               <p className="font-semibold text-white">No applications found</p>
               <p className="mt-2 text-sm text-gray-400">New applications submitted while signed in will appear here.</p>
               <button
@@ -632,7 +813,7 @@ const AccountOpening = () => {
             <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
               <form
                 onSubmit={handleApplicationEditSubmit}
-                className="my-auto max-h-[92vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-[#a3e635]/20 bg-[#071008] p-5 shadow-2xl sm:p-7"
+                className="my-auto max-h-[calc(100dvh-1rem)] w-full min-w-0 max-w-4xl space-y-5 overflow-y-auto overscroll-contain rounded-3xl border border-[#a3e635]/20 bg-[#071008] p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-7"
               >
                 <header className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
                   <div className="min-w-0">
@@ -707,20 +888,26 @@ const AccountOpening = () => {
                   {editingApplication.marketId !== 'psx' && Object.entries(applicationEditData.formResponses)
                     .filter(([key, value]) => value !== '' && value !== null && value !== undefined
                       && !['fullName', 'email', 'phone', 'mobileNumber', 'message', 'occupation', 'mt5LoginId'].includes(key))
-                    .map(([key, value]) => (
-                      <label key={key} className="space-y-1.5 text-xs font-semibold capitalize text-gray-300">
-                        {key.replace(/([A-Z])/g, ' $1')}
-                        <input
-                          type="text"
-                          value={String(value)}
-                          onChange={(event) => setApplicationEditData((current) => ({
-                            ...current,
-                            formResponses: { ...current.formResponses, [key]: event.target.value }
-                          }))}
-                          className="w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50"
-                        />
-                      </label>
-                    ))}
+                    .map(([key, value]) => {
+                      const isPartnerField = ['exnessPartnerLink', 'exnessPartnerCode'].includes(key);
+                      return (
+                        <label key={key} className="space-y-1.5 text-xs font-semibold capitalize text-gray-300">
+                          {key.replace(/([A-Z])/g, ' $1')}
+                          <input
+                            type="text"
+                            value={String(value)}
+                            readOnly={isPartnerField}
+                            onChange={isPartnerField ? undefined : (event) => setApplicationEditData((current) => ({
+                              ...current,
+                              formResponses: { ...current.formResponses, [key]: event.target.value }
+                            }))}
+                            className={`w-full rounded-xl border border-white/10 bg-[#0b160d] px-3 py-3 text-sm text-white outline-none focus:border-[#a3e635]/50 ${
+                              isPartnerField ? 'cursor-not-allowed border-white/[0.06] bg-white/[0.03] text-gray-400' : ''
+                            }`}
+                          />
+                        </label>
+                      );
+                    })}
                   {editingApplication.marketId === 'psx' && editingApplication.accountType === 'PSX Normal / Standard' && (
                     <label className="space-y-1.5 text-xs font-semibold text-gray-300">
                       Occupation *
@@ -869,6 +1056,9 @@ const AccountOpening = () => {
 
   if (!pageData?.markets?.length) return null;
 
+  const marketOptions = ['pmex', 'forex', 'psx']
+    .map((marketId) => pageData.markets.find((market) => market.id === marketId))
+    .filter(Boolean);
   const currentMarket =
     pageData.markets.find((m) => m.id === selectedMarketId) || pageData.markets[0];
   const selectedMarketApplication = currentTrackedApplications.find(
@@ -883,8 +1073,20 @@ const AccountOpening = () => {
       : currentMarket.videoUrl?.trim() || defaultForexVideoUrl?.trim())
     : currentMarket.videoUrl?.trim();
   const accountVideoEmbedUrl = getAccountVideoEmbedUrl(accountVideoUrl);
-  const partnerLink = pageData.referralLinks.exnessIb || dummyData.accountOpeningPage.referralLinks.exnessIb;
-  const partnerCode = currentMarket.partnerCode?.trim() || (selectedMarketId === 'forex' ? defaultForexMarket?.partnerCode : '');
+  const mt5GuideEmbedUrl = getAccountVideoEmbedUrl(pageData.verificationVideoUrls?.mt5);
+  const referralDetailsUnavailable = Boolean(
+    (referralUserId || referralRemarks) && forexReferralStatus !== 'loaded'
+  );
+  const partnerLink = referralDetailsUnavailable
+    ? ''
+    : forexReferralDetails?.isTeamMember
+      ? forexReferralDetails.exnessPartnerLink || ''
+      : pageData.referralLinks.exnessIb || dummyData.accountOpeningPage.referralLinks.exnessIb;
+  const partnerCode = referralDetailsUnavailable
+    ? ''
+    : forexReferralDetails?.isTeamMember
+      ? forexReferralDetails.exnessPartnerCode || ''
+      : currentMarket.partnerCode?.trim() || (selectedMarketId === 'forex' ? defaultForexMarket?.partnerCode : '');
   const getPsxRegistrationUrl = (type) => {
     const params = new URLSearchParams({ type });
     if (referralUserId && referralRemarks) {
@@ -950,6 +1152,37 @@ const AccountOpening = () => {
     setTransferScreenshot(file);
   };
 
+  const handleSelectMarket = (marketId) => {
+    setSelectedMarketId(marketId);
+    setIsTransferAccountView(false);
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('market', marketId);
+    const currentReferralMatchesMarket = searchParams.get('market') === marketId
+      && referralUserId
+      && referralRemarks;
+    if (!currentReferralMatchesMarket) {
+      url.searchParams.delete('referrer');
+      url.searchParams.delete('referral');
+
+      const userId = user?._id || user?.id;
+      if (userId) {
+        try {
+          const savedReferral = readSavedReferralContext(userId, marketId);
+          if (savedReferral) {
+            url.searchParams.set('referrer', savedReferral.referrerId);
+            url.searchParams.set('referral', savedReferral.referralRemarks);
+          }
+        } catch (error) {
+          console.error('Unable to restore the selected market referral link.', error);
+          toast.error('The saved referral link for this market could not be restored.');
+        }
+      }
+    }
+
+    navigate(`${url.pathname}${url.search}${url.hash}`, { replace: true });
+  };
+
   // Primary Button Click Handler
   const handleProceedClick = () => {
     if (user?._id && currentTrackingError) {
@@ -962,7 +1195,103 @@ const AccountOpening = () => {
       return;
     }
     if (selectedMarketId === 'psx') setIsPsxModalOpen(true);
-    else setIsRequestModalOpen(true);
+    else openRequestModal();
+  };
+
+  const openRequestModal = () => {
+    setIsRequestModalOpen(true);
+    setHasSavedRequestDraft(false);
+
+    const userId = user?._id || user?.id;
+    const storageKey = getRequestDraftStorageKey(
+      userId,
+      selectedMarketId,
+      referralUserId,
+      referralRemarks
+    );
+    try {
+      const savedDraft = window.localStorage.getItem(storageKey);
+      if (!savedDraft) return;
+
+      const parsedDraft = JSON.parse(savedDraft);
+      if (
+        parsedDraft?.marketId !== selectedMarketId
+        || parsedDraft.referrerId !== referralUserId
+        || parsedDraft.referralRemarks !== referralRemarks
+        || !parsedDraft.formResponses
+        || typeof parsedDraft.formResponses !== 'object'
+        || Array.isArray(parsedDraft.formResponses)
+      ) {
+        throw new Error('The saved account-opening draft has an invalid format.');
+      }
+
+      const allowedFieldKeys = new Set((pageData.requestFields || []).map((field) => field.key));
+      const restoredForm = Object.fromEntries(
+        (pageData.requestFields || []).map((field) => [
+          field.key,
+          typeof parsedDraft.formResponses[field.key] === 'string'
+            ? parsedDraft.formResponses[field.key]
+            : ''
+        ])
+      );
+      if (Object.keys(parsedDraft.formResponses).some((key) => !allowedFieldKeys.has(key))) {
+        throw new Error('The saved account-opening draft contains unsupported fields.');
+      }
+
+      setRequestForm(restoredForm);
+      setHasSavedRequestDraft(true);
+    } catch (error) {
+      console.error('Unable to restore the account-opening draft.', error);
+      toast.error('Your saved draft could not be restored. Please enter the details again.');
+    }
+  };
+
+  const persistRequestDraft = (showConfirmation = false) => {
+    const userId = user?._id || user?.id;
+    if (!userId && !(referralUserId && referralRemarks)) {
+      if (showConfirmation) toast.error('Please sign in before saving an account-opening draft.');
+      return;
+    }
+    if (!Object.values(requestFormRef.current).some((value) => String(value || '').trim())) {
+      if (showConfirmation) toast.error('Enter at least one detail before saving your draft.');
+      return;
+    }
+
+    try {
+      writeRequestDraft(
+        getRequestDraftStorageKey(userId, selectedMarketId, referralUserId, referralRemarks),
+        {
+          marketId: selectedMarketId,
+          referrerId: referralUserId,
+          referralRemarks,
+          formResponses: requestFormRef.current
+        }
+      );
+      if (showConfirmation) {
+        setHasSavedRequestDraft(true);
+        setIsRequestModalOpen(false);
+        toast.success('Draft saved. You can continue from this form later.');
+      }
+    } catch (error) {
+      console.error('Unable to save the account-opening draft.', error);
+      if (showConfirmation) toast.error('Your draft could not be saved. Please try again.');
+    }
+  };
+
+  const saveRequestDraft = () => persistRequestDraft(true);
+
+  const clearSavedRequestDraft = () => {
+    const userId = user?._id || user?.id;
+    if (!userId && !(referralUserId && referralRemarks)) return;
+    try {
+      window.localStorage.removeItem(
+        getRequestDraftStorageKey(userId, selectedMarketId, referralUserId, referralRemarks)
+      );
+      setHasSavedRequestDraft(false);
+    } catch (error) {
+      console.error('Unable to clear the account-opening draft.', error);
+      toast.error('The request was submitted, but its saved draft could not be removed.');
+    }
   };
 
   const handleExternalRequestSubmit = async (event) => {
@@ -970,14 +1299,28 @@ const AccountOpening = () => {
     const isForexRequest = selectedMarketId === 'forex';
     if (!user?._id) {
       toast.error('Please sign in before submitting an account request.');
+      storeAuthRedirect(window.location.pathname + window.location.search);
       navigate('/login');
       return;
     }
 
-    const referralUrl = currentMarket.registrationUrl?.trim()
-      || (selectedMarketId === 'forex'
-        ? pageData.referralLinks.exnessIb
-        : selectedMarketId === 'pmex' ? pageData.referralLinks.pmexPortal : '');
+    if (isForexRequest && (referralUserId || referralRemarks) && forexReferralStatus !== 'loaded') {
+      toast.error(forexReferralStatus === 'error'
+        ? 'This Forex referral link could not be verified. Please ask your Team Member for a new link.'
+        : 'Loading your Team Member’s Forex referral details. Please try again in a moment.');
+      return;
+    }
+    if (isForexRequest && forexReferralDetails?.isTeamMember && (!partnerLink || !partnerCode)) {
+      toast.error('Your Team Member’s Exness partner link or code is missing. Please contact them before continuing.');
+      return;
+    }
+
+    const referralUrl = isForexRequest && forexReferralDetails?.isTeamMember
+      ? partnerLink
+      : currentMarket.registrationUrl?.trim()
+        || (selectedMarketId === 'forex'
+          ? pageData.referralLinks.exnessIb
+          : selectedMarketId === 'pmex' ? pageData.referralLinks.pmexPortal : '');
     if (!referralUrl) {
       toast.error('Registration link is not configured for this market. Please contact our team.');
       return;
@@ -1025,11 +1368,12 @@ const AccountOpening = () => {
           referralRemarks: result.account.referralRemarks || referralRemarks,
           createdAt: result.account.requestedAt
         });
+        clearSavedRequestDraft();
         window.sessionStorage.setItem(PENDING_FOREX_REGISTRATION_KEY, JSON.stringify({
           accountId: result.account.id,
           completionToken: result.completionToken
         }));
-        window.location.assign(referralUrl);
+        window.location.assign(result.registrationUrl || referralUrl);
         return;
       }
 
@@ -1052,6 +1396,7 @@ const AccountOpening = () => {
       });
       setIsRequestModalOpen(false);
       setRequestForm(Object.fromEntries((pageData.requestFields || []).map((field) => [field.key, ''])));
+      clearSavedRequestDraft();
       toast.success('Your request has been saved. The broker registration page is opening.');
       window.location.assign(referralUrl);
     } catch (error) {
@@ -1104,6 +1449,7 @@ const AccountOpening = () => {
       rememberAccountApplication(result.account);
       setPendingForexRequest(null);
       setIsForexFollowupOpen(false);
+      setIsMt5GuideOpen(false);
       setSubmittedMt5Id(result.account.mt5LoginId || mt5Id.trim());
       setMt5Id('');
       setTransferScreenshot(null);
@@ -1162,7 +1508,7 @@ const AccountOpening = () => {
 
           {/* ---------------- 2. MARKET SELECTOR TABS (PSX, FOREX, PMEX) ---------------- */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto">
-            {pageData.markets.map((market) => {
+            {marketOptions.map((market) => {
               const isSelected = currentMarket.id === market.id;
               let Icon = Globe2;
               if (market.id === 'psx') Icon = Building2;
@@ -1171,10 +1517,7 @@ const AccountOpening = () => {
               return (
                 <button
                   key={market.id}
-                  onClick={() => {
-                    setSelectedMarketId(market.id);
-                    setIsTransferAccountView(false);
-                  }}
+                  onClick={() => handleSelectMarket(market.id)}
                   className={`p-5 rounded-2xl border transition-all duration-300 flex items-center justify-between group cursor-pointer ${
                     isSelected
                       ? 'bg-gradient-to-r from-[#a3e635]/20 via-[#0a2008] to-[#040e04] border-[#a3e635] shadow-[0_0_30px_rgba(163,230,53,0.35)] scale-[1.02]'
@@ -1592,7 +1935,7 @@ const AccountOpening = () => {
               ))}
             </div>
 
-            {referralRemarks && (
+            {selectedMarketId !== 'forex' && referralRemarks && (
               <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
                 Referral remarks
                 <input
@@ -1605,6 +1948,12 @@ const AccountOpening = () => {
               </label>
             )}
 
+            {hasSavedRequestDraft && (
+              <div className="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.05] px-3 py-2.5 text-[11px] leading-relaxed text-cyan-100">
+                Your saved draft has been restored. Review the details before continuing.
+              </div>
+            )}
+
             <div className="flex items-start gap-2 rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-3 text-[11px] leading-relaxed text-gray-300">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
               {selectedMarketId === 'forex'
@@ -1612,14 +1961,60 @@ const AccountOpening = () => {
                 : 'Your request is saved to the account database and linked to your signed-in profile. Do not enter identity or bank details in this assistance form.'}
             </div>
 
-            <button
-              type="submit"
-              disabled={isSubmittingRequest}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-70"
-            >
-              {isSubmittingRequest ? 'Saving your request...' : selectedMarketId === 'forex' ? 'Continue to Exness' : 'Submit request and continue'}
-              {!isSubmittingRequest && <ExternalLink className="h-4 w-4" />}
-            </button>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={saveRequestDraft}
+                disabled={isSubmittingRequest}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/[0.06] px-5 py-3 text-sm font-extrabold text-cyan-100 transition hover:border-cyan-200/50 hover:bg-cyan-300/10 disabled:cursor-wait disabled:opacity-70"
+              >
+                Save & Continue Later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const userId = user?._id || user?.id;
+                  try {
+                    window.localStorage.removeItem(
+                      getRequestDraftStorageKey(
+                        userId,
+                        selectedMarketId,
+                        referralUserId,
+                        referralRemarks
+                      )
+                    );
+                    if (userId) {
+                      window.localStorage.removeItem(
+                        getAccountOpeningReferralStorageKey(userId, selectedMarketId)
+                      );
+                      if (selectedMarketId === 'forex') {
+                        window.localStorage.removeItem(getLegacyForexReferralStorageKey(userId));
+                      }
+                    }
+                    setRequestForm(Object.fromEntries(
+                      (pageData.requestFields || []).map((field) => [field.key, ''])
+                    ));
+                    setHasSavedRequestDraft(false);
+                    toast.success('Saved account-opening information was removed.');
+                  } catch (error) {
+                    console.error('Unable to remove the account-opening draft.', error);
+                    toast.error('Saved information could not be removed. Please try again.');
+                  }
+                }}
+                disabled={isSubmittingRequest}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-rose-300/25 bg-rose-300/[0.05] px-5 py-3 text-sm font-extrabold text-rose-100 transition hover:border-rose-200/50 hover:bg-rose-300/10 disabled:cursor-wait disabled:opacity-70"
+              >
+                Remove saved information
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingRequest}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#a3e635] px-5 py-3 text-sm font-extrabold text-black transition hover:bg-[#bef264] disabled:cursor-wait disabled:opacity-70"
+              >
+                {isSubmittingRequest ? 'Saving your request...' : selectedMarketId === 'forex' ? 'Continue to Exness' : 'Submit request and continue'}
+                {!isSubmittingRequest && <ExternalLink className="h-4 w-4" />}
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -1643,20 +2038,51 @@ const AccountOpening = () => {
               </div>
             </div>
 
-            <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
-              MT5 Login ID *
-              <input
-                type="text"
-                required
-                minLength={4}
-                maxLength={24}
-                autoComplete="off"
-                placeholder="Enter your MT5 Login ID"
-                value={mt5Id}
-                onChange={(event) => setMt5Id(event.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-[#081806] px-4 py-3 text-sm text-white outline-none transition focus:border-[#a3e635]/60"
-              />
-            </label>
+            <div className="space-y-2">
+              <label htmlFor="forex-mt5-login-id" className="block space-y-1.5 text-xs font-semibold text-gray-300">
+                MT5 Login ID *
+                <input
+                  id="forex-mt5-login-id"
+                  type="text"
+                  required
+                  minLength={4}
+                  maxLength={24}
+                  autoComplete="off"
+                  placeholder="Enter your MT5 Login ID"
+                  value={mt5Id}
+                  onChange={(event) => setMt5Id(event.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#081806] px-4 py-3 text-sm text-white outline-none transition focus:border-[#a3e635]/60"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={!mt5GuideEmbedUrl}
+                aria-expanded={isMt5GuideOpen}
+                aria-controls="mt5-account-guide"
+                onClick={() => setIsMt5GuideOpen((open) => !open)}
+                className="text-left text-xs font-semibold text-cyan-200 underline decoration-cyan-200/30 underline-offset-4 transition hover:text-cyan-100 disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+              >
+                How to create an MT5 account
+              </button>
+              {!mt5GuideEmbedUrl && (
+                <p className="text-[10px] text-gray-500">The video guide is not available yet.</p>
+              )}
+              {isMt5GuideOpen && mt5GuideEmbedUrl && (
+                <section id="mt5-account-guide" className="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.04] p-3">
+                  <h4 className="mb-2 text-xs font-bold text-cyan-100">MT5 account setup guide</h4>
+                  <div className="aspect-video overflow-hidden rounded-lg border border-white/10 bg-black">
+                    <iframe
+                      src={mt5GuideEmbedUrl}
+                      title="How to create an MT5 account"
+                      className="h-full w-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      loading="lazy"
+                    />
+                  </div>
+                </section>
+              )}
+            </div>
 
             <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
               Exness Account Screenshot *
@@ -1693,6 +2119,7 @@ const AccountOpening = () => {
                 window.sessionStorage.removeItem(PENDING_FOREX_REGISTRATION_KEY);
                 setPendingForexRequest(null);
                 setIsForexFollowupOpen(false);
+                setIsMt5GuideOpen(false);
                 setIsTransferAccountView(false);
                 window.requestAnimationFrame(() => {
                   document.getElementById('account-opening-instructions')?.scrollIntoView({

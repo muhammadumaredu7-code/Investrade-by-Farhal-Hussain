@@ -203,12 +203,33 @@ const ensureNomineeRelationField = (content) => {
   const accountOpeningPage = content.accountOpeningPage;
   const psxRegistration = accountOpeningPage?.psxRegistration;
   const formFields = psxRegistration?.formFields;
-  if (!Array.isArray(formFields) || formFields.some((field) => field.key === 'nomineeRelation')) return content;
+  if (!Array.isArray(formFields)) return content;
+
+  const hasLegacyNomineePhone = formFields.some((field) => field?.key === 'nomineephone');
+  const normalizedFields = formFields.map((field) => (
+    field?.key === 'nomineephone'
+      ? { ...field, id: 'nomineePhone', key: 'nomineePhone' }
+      : field
+  ));
+  if (normalizedFields.some((field) => field.key === 'nomineeRelation')) {
+    return !hasLegacyNomineePhone
+      ? content
+      : {
+          ...content,
+          accountOpeningPage: {
+            ...accountOpeningPage,
+            psxRegistration: {
+              ...psxRegistration,
+              formFields: normalizedFields
+            }
+          }
+        };
+  }
 
   const defaultField = dummyData.accountOpeningPage.psxRegistration.formFields
     .find((field) => field.key === 'nomineeRelation');
   const nomineeNameIndex = formFields.findIndex((field) => field.key === 'nomineeName');
-  const migratedFields = [...formFields];
+  const migratedFields = [...normalizedFields];
   migratedFields.splice(nomineeNameIndex === -1 ? migratedFields.length : nomineeNameIndex, 0, defaultField);
 
   return {

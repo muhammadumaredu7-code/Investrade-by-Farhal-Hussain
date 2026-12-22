@@ -19,7 +19,8 @@ import {
   ShieldCheck,
   ChevronRight,
   Package,
-  MessageCircle
+  MessageCircle,
+  ClipboardList
 } from 'lucide-react';
 
 import dummyData from '../../../assets/dummyData.json';
@@ -53,7 +54,20 @@ const ClientSidebar = () => {
     ? 'Administrator'
     : currentUser?.role === 'vip_client'
       ? 'VIP Client'
-      : 'Client Account';
+      : currentUser?.role === 'team_member'
+        ? 'Team Member'
+        : 'Client Account';
+  const navigationItems = currentUser?.role === 'team_member'
+    ? [
+        ...navigation,
+        {
+          id: 'team-account-requests',
+          label: 'Account Requests',
+          path: '/dashboard/account-requests',
+          icon: 'ClipboardList'
+        }
+      ]
+    : navigation;
   const profileImageFailed = failedProfileImage === currentUser?.image;
 
   const handleLogout = async () => {
@@ -89,6 +103,8 @@ const ClientSidebar = () => {
         return Package;
       case 'MessageCircle':
         return MessageCircle;
+      case 'ClipboardList':
+        return ClipboardList;
       case 'PenTool':
         return PenTool;
       case 'UserEdit':
@@ -110,6 +126,8 @@ const ClientSidebar = () => {
         return 'bg-cyan-400/10 text-cyan-300 group-hover:bg-cyan-400/20';
       case 'MessageCircle':
         return 'bg-emerald-400/10 text-emerald-300 group-hover:bg-emerald-400/20';
+      case 'ClipboardList':
+        return 'bg-cyan-400/10 text-cyan-300 group-hover:bg-cyan-400/20';
       case 'PenTool':
         return 'bg-pink-400/10 text-pink-300 group-hover:bg-pink-400/20';
       case 'UserEdit':
@@ -226,7 +244,7 @@ const ClientSidebar = () => {
 
           {/* ---------------- 3. NAVIGATION LINKS (FROM JSON) ---------------- */}
           <nav aria-label="Dashboard navigation" className="space-y-1.5 pt-1">
-            {navigation.map((item) => {
+            {navigationItems.map((item) => {
               const IconComp = getNavIcon(item.icon);
               const itemPath = item.path === '/dashboard' ? dashboardPath : item.path;
               const isActive = location.pathname === itemPath

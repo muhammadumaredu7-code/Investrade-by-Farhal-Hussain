@@ -15,6 +15,7 @@ const ClientCourses = lazy(() => import('./components/client/Dashboard/ClientCou
 const ClientSignals = lazy(() => import('./components/client/Dashboard/ClientSignals.jsx'));
 const ClientSubscribedProducts = lazy(() => import('./components/client/Dashboard/ClientSubscribedProducts.jsx'));
 const ClientSupport = lazy(() => import('./components/client/Dashboard/ClientSupport.jsx'));
+const TeamMemberAccountRequests = lazy(() => import('./components/client/Dashboard/TeamMemberAccountRequests.jsx'));
 const EditProfile = lazy(() => import('./pages/EditProfile.jsx'));
 const VerifyCode = lazy(() => import('./pages/VerifyCode.jsx'));
 const About = lazy(() => import('./components/client/subComponent/AboutDetails.jsx'));
@@ -56,6 +57,15 @@ const RequireAuth = ({ children }) => {
   const { user, isLoading } = useAuth();
   if (isLoading) return null;
   return user ? children : <Navigate to="/login" replace />;
+};
+
+const RequireTeamMember = ({ children }) => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  return user.role === 'team_member'
+    ? children
+    : <Navigate to={user._id || user.id ? `/dashboard/${encodeURIComponent(user._id || user.id)}` : '/dashboard'} replace />;
 };
 
 const App = () => {
@@ -105,6 +115,7 @@ const App = () => {
         <Route path="/dashboard/signals" element={<RequireAuth><ClientSignals /></RequireAuth>} />
         <Route path="/dashboard/products" element={<RequireAuth><ClientSubscribedProducts /></RequireAuth>} />
         <Route path="/dashboard/support" element={<RequireAuth><ClientSupport /></RequireAuth>} />
+        <Route path="/dashboard/account-requests" element={<RequireTeamMember><TeamMemberAccountRequests /></RequireTeamMember>} />
         <Route path="/edit-profile" element={<RequireAuth><EditProfile /></RequireAuth>} />
         <Route path="/dashboard/edit-profile" element={<Navigate to="/edit-profile" replace />} />
         <Route path="/admin/settings" element={<Navigate to="/edit-profile" replace />} />

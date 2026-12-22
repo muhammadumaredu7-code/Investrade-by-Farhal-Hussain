@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import AccountsOpenContent from "../../model/systemAnalytics/accountsOpenModal.js";
 import { matchesFileSignature } from "../../services/fileValidation.js";
+import { isAllowedVerificationVideoUrl } from "../../services/verificationVideo.js";
 
 const SINGLETON_ID = "account-opening-page";
 const PAGE_FIELDS = new Set([
@@ -8,6 +9,7 @@ const PAGE_FIELDS = new Set([
     "heading",
     "subheading",
     "referralLinks",
+    "verificationVideoUrls",
     "psxRegistration",
     "requestFields",
     "markets",
@@ -21,6 +23,7 @@ const COLLECTIONS = new Map([
     ["psxRegistration.documentUploads", ["psxRegistration", "documentUploads"]]
 ]);
 const ALLOWED_REFERRAL_LINKS = new Set(["exnessIb", "pmexPortal", "psxEAccount"]);
+const ALLOWED_VERIFICATION_VIDEO_URLS = new Set(["cdc", "nccpl", "mt5"]);
 const ALLOWED_PSX_FIELDS = new Set([
     "documentUploadGuidelines",
     "applicantSectionHeading",
@@ -269,6 +272,22 @@ export const validateAccountsOpenPage = (page, { requireAll = true } = {}) => {
         }
     }
 
+    if (page.verificationVideoUrls !== undefined) {
+        if (!isPlainObject(page.verificationVideoUrls)) {
+            return "verificationVideoUrls must be a JSON object.";
+        }
+        const unknownUrls = Object.keys(page.verificationVideoUrls)
+            .filter((key) => !ALLOWED_VERIFICATION_VIDEO_URLS.has(key));
+        if (unknownUrls.length > 0) {
+            return `Unsupported verificationVideoUrls field: ${unknownUrls.join(", ")}.`;
+        }
+        for (const [key, value] of Object.entries(page.verificationVideoUrls)) {
+            if (typeof value !== "string" || value.length > 2048 || !isAllowedVerificationVideoUrl(value)) {
+                return `verificationVideoUrls.${key} must be a valid HTTPS YouTube or Google Drive URL.`;
+            }
+        }
+    }
+
     if (page.markets !== undefined) {
         const error = validateList(page.markets, "markets", ALLOWED_MARKET_FIELDS, ["id", "name", "description"], "markets");
         if (error) return error;
@@ -327,7 +346,11 @@ export const validateAccountsOpenPage = (page, { requireAll = true } = {}) => {
 export const ensureNomineeRelationField = (page) => {
     if (!isPlainObject(page) || !isPlainObject(page.psxRegistration)) return page;
     const formFields = Array.isArray(page.psxRegistration.formFields)
-        ? [...page.psxRegistration.formFields]
+        ? page.psxRegistration.formFields.map((field) => (
+            field?.key === "nomineephone"
+                ? { ...field, id: "nomineePhone", key: "nomineePhone" }
+                : field
+        ))
         : [];
     const existingIndex = formFields.findIndex((field) => field?.key === "nomineeRelation");
     if (existingIndex === -1) {
@@ -457,6 +480,12 @@ export const updateAccountsOpenContent = async (req, res) => {
             ...payload,
             ...(payload.referralLinks && {
                 referralLinks: { ...document.accountOpeningPage.referralLinks, ...payload.referralLinks }
+            }),
+            ...(payload.verificationVideoUrls && {
+                verificationVideoUrls: {
+                    ...document.accountOpeningPage.verificationVideoUrls,
+                    ...payload.verificationVideoUrls
+                }
             }),
             ...(payload.psxRegistration && {
                 psxRegistration: { ...document.accountOpeningPage.psxRegistration, ...payload.psxRegistration }

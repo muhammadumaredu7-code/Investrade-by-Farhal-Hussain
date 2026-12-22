@@ -11,6 +11,7 @@ import {
 
 
 import dummyData from '../../../assets/dummyData.json';
+import { mountTradingViewWidget } from '../../../utils/tradingViewWidget.js';
 
 const tradingViewWidgets = {
   'ticker-tape': {
@@ -121,18 +122,11 @@ const TradingViewWidget = ({ type, height }) => {
     const container = widgetContainerRef.current;
     if (!container) return undefined;
 
-    const widget = document.createElement('div');
-    widget.className = 'tradingview-widget-container__widget';
-    const script = document.createElement('script');
-    script.src = `https://s3.tradingview.com/external-embedding/embed-widget-${type}.js`;
-    script.async = true;
-    script.textContent = JSON.stringify(tradingViewWidgets[type]);
-    script.onerror = () => setHasLoadError(true);
-    container.append(widget, script);
-
-    return () => {
-      container.replaceChildren();
-    };
+    return mountTradingViewWidget(container, {
+      type,
+      config: tradingViewWidgets[type],
+      onError: () => setHasLoadError(true)
+    });
   }, [type]);
 
   return (

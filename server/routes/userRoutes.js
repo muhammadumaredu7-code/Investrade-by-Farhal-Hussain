@@ -6,6 +6,7 @@ import {
     deleteUserById,
     changeCurrentUserPassword,
     getCurrentUser,
+    getForexReferralDetails,
     getUserById,
     listPublicTeamMembers,
     listUsers,
@@ -44,6 +45,7 @@ const profileImage = (req, res, next) => profileImageUpload.single('image')(
 
 router.get('/me', optionalProtect, getCurrentUser);
 router.get('/team-members', listPublicTeamMembers);
+router.get('/referrals/:userId/forex', getForexReferralDetails);
 
 router.use(userAuth);
 

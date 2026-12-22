@@ -94,6 +94,8 @@ const EditProfile = () => {
       psxAccountNumber: '',
       mt5Id: '',
       referralRemarks: '',
+      exnessPartnerLink: '',
+      exnessPartnerCode: '',
       role: '',
       responsibility: ''
     }
@@ -219,6 +221,8 @@ const EditProfile = () => {
           psxAccountNumber: user.psxAccountNumber || '',
           mt5Id: user.mt5Id || '',
           referralRemarks: user.referralRemarks || '',
+          exnessPartnerLink: user.exnessPartnerLink || '',
+          exnessPartnerCode: user.exnessPartnerCode || '',
           avatar: user.image || '',
           role: user.role || '',
           responsibility: user.responsibility || ''
@@ -257,7 +261,11 @@ const EditProfile = () => {
           mt5Id: profile.mt5Id,
           ...( ['admin', 'team_member'].includes(profile.role)
             ? { referralRemarks: profile.referralRemarks }
-            : {})
+            : {}),
+          ...(profile.role === 'team_member' ? {
+            exnessPartnerLink: profile.exnessPartnerLink,
+            exnessPartnerCode: profile.exnessPartnerCode
+          } : {})
         })
       });
       const result = await response.json();
@@ -276,6 +284,8 @@ const EditProfile = () => {
         psxAccountNumber: result.user.psxAccountNumber || '',
         mt5Id: result.user.mt5Id || '',
         referralRemarks: result.user.referralRemarks || '',
+        exnessPartnerLink: result.user.exnessPartnerLink || '',
+        exnessPartnerCode: result.user.exnessPartnerCode || '',
         avatar: result.user.image || '',
         role: result.user.role || '',
         responsibility: result.user.responsibility || ''
@@ -296,6 +306,15 @@ const EditProfile = () => {
     }
     if (user?.referralRemarks !== remarks) {
       triggerErrorToast('Save your referral remarks before copying a referral link.');
+      return;
+    }
+    if (marketId === 'forex' && (
+      !profile.exnessPartnerLink.trim()
+      || !profile.exnessPartnerCode.trim()
+      || user?.exnessPartnerLink !== profile.exnessPartnerLink.trim()
+      || user?.exnessPartnerCode !== profile.exnessPartnerCode.trim()
+    )) {
+      triggerErrorToast('Save your Exness partner link and code before copying the Forex referral link.');
       return;
     }
 
@@ -908,6 +927,35 @@ const EditProfile = () => {
                   className={inputClassName}
                 />
               </label>
+              {profile.role === 'team_member' && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label htmlFor="profile-exness-partner-link" className="block space-y-1.5 text-xs font-bold text-gray-300">
+                    Exness Partner Link
+                    <input
+                      type="url"
+                      id="profile-exness-partner-link"
+                      maxLength={2048}
+                      placeholder="https://one.exnessonelink.com/..."
+                      value={profile.exnessPartnerLink || ''}
+                      onChange={(event) => setProfile((current) => ({ ...current, exnessPartnerLink: event.target.value }))}
+                      className={inputClassName}
+                    />
+                    <span className="block text-[10px] font-normal text-gray-500">Use an HTTPS Exness or Exness OneLink partner URL.</span>
+                  </label>
+                  <label htmlFor="profile-exness-partner-code" className="block space-y-1.5 text-xs font-bold text-gray-300">
+                    Exness Partner Code
+                    <input
+                      type="text"
+                      id="profile-exness-partner-code"
+                      maxLength={80}
+                      placeholder="Enter your Exness partner code"
+                      value={profile.exnessPartnerCode || ''}
+                      onChange={(event) => setProfile((current) => ({ ...current, exnessPartnerCode: event.target.value }))}
+                      className={inputClassName}
+                    />
+                  </label>
+                </div>
+              )}
               <div className="flex flex-col gap-3 sm:flex-row">
                 <button
                   type="button"
@@ -927,6 +975,24 @@ const EditProfile = () => {
                   <Copy className="h-4 w-4" />
                   Copy PMEX referral link
                 </button>
+                {profile.role === 'team_member' && (
+                  <button
+                    type="button"
+                    onClick={() => void copyReferralLink('forex')}
+                    disabled={
+                      !profile.referralRemarks.trim()
+                      || user?.referralRemarks !== profile.referralRemarks.trim()
+                      || !profile.exnessPartnerLink.trim()
+                      || !profile.exnessPartnerCode.trim()
+                      || user?.exnessPartnerLink !== profile.exnessPartnerLink.trim()
+                      || user?.exnessPartnerCode !== profile.exnessPartnerCode.trim()
+                    }
+                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.05] px-4 py-3 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Copy className="h-4 w-4" />
+                    Copy Forex referral link
+                  </button>
+                )}
               </div>
             </section>
           )}

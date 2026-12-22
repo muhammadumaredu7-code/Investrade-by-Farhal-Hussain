@@ -9,16 +9,19 @@ import {
     deleteMyAccount,
     deleteMyForexAccount,
     downloadAllAccountDocuments,
+    downloadMyReferralAccountDocuments,
     getAccountById,
     getForexAccountForCompletion,
     getMyForexAccountById,
     listMyAccounts,
+    listMyReferralAccounts,
     listMyForexAccounts,
     listAccounts,
     updateMyAccount,
+    updateMyReferralAccountReview,
     updateAccount
 } from "../controller/accountController.js";
-import { adminAuth, protect } from "../middleware/Auth.js";
+import { adminAuth, protect, teamMemberAuth } from "../middleware/Auth.js";
 import { SUPPORTED_DOCUMENT_TYPES } from "../services/fileValidation.js";
 
 const documentFields = [
@@ -69,6 +72,9 @@ router.post("/", protect, accountDocuments, createAccount);
 router.post("/forex", protect, createForexAccount);
 router.get("/forex/complete/:accountId", getForexAccountForCompletion);
 router.get("/mine", protect, listMyAccounts);
+router.get("/referrals/mine", protect, teamMemberAuth, listMyReferralAccounts);
+router.get("/referrals/:accountId/documents/download-all", protect, teamMemberAuth, downloadMyReferralAccountDocuments);
+router.patch("/referrals/:accountId/review", protect, teamMemberAuth, updateMyReferralAccountReview);
 router.patch("/mine/:accountId", protect, accountDocuments, updateMyAccount);
 router.delete("/mine/:accountId", protect, deleteMyAccount);
 router.get("/forex/mine", protect, listMyForexAccounts);
