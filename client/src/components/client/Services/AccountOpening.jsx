@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import DeleteApplicationDialog from './DeleteApplicationDialog.jsx';
 import {
   Sparkles,
   CheckCircle2,
@@ -22,6 +24,7 @@ import {
   Check,
   Copy,
   MessageCircle,
+  ChevronDown,
   Upload,
   BadgeCheck,
   Download,
@@ -264,6 +267,30 @@ const AccountOpening = () => {
   useEffect(() => {
     requestFormRef.current = requestForm;
   }, [requestForm]);
+
+  useEffect(() => {
+    if (!editingApplication) return undefined;
+
+    const body = document.body;
+    const root = document.documentElement;
+    const scrollbarWidth = window.innerWidth - root.clientWidth;
+    const previousBodyOverflow = body.style.overflow;
+    const previousRootOverflow = root.style.overflow;
+    const previousPaddingRight = body.style.paddingRight;
+
+    if (scrollbarWidth > 0) {
+      const currentPaddingRight = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${currentPaddingRight + scrollbarWidth}px`;
+    }
+    body.style.overflow = 'hidden';
+    root.style.overflow = 'hidden';
+
+    return () => {
+      body.style.overflow = previousBodyOverflow;
+      root.style.overflow = previousRootOverflow;
+      body.style.paddingRight = previousPaddingRight;
+    };
+  }, [editingApplication]);
 
   useEffect(() => {
     const userId = user?._id || user?.id;
@@ -534,7 +561,8 @@ const AccountOpening = () => {
 
   if (isTrackingApplications) {
     return (
-      <main className="relative min-h-screen overflow-hidden bg-[#020602] px-3 pb-12 pt-24 text-white sm:px-6 sm:pb-16 sm:pt-28 lg:px-8">
+      <>
+      <main className="relative min-h-screen bg-[#020602] px-3 pb-12 pt-24 text-white sm:px-6 sm:pb-16 sm:pt-28 lg:px-8">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-20" />
         <section className="relative mx-auto max-w-6xl space-y-5 sm:space-y-6">
           <header className="flex flex-col gap-4 rounded-3xl border border-[#a3e635]/20 bg-[#040e04]/90 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6 lg:p-8">
@@ -591,7 +619,7 @@ const AccountOpening = () => {
               </button>
             </div>
           ) : currentTrackedApplications.length ? (
-            <div className={`grid grid-cols-1 gap-4 ${currentTrackedApplications.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+            <div className={`grid grid-cols-1 items-start gap-4 ${currentTrackedApplications.length > 1 ? 'lg:grid-cols-2' : ''}`}>
               {currentTrackedApplications.map((application) => {
                 const status = String(application.status || 'PENDING').toUpperCase();
                 const statusClass = applicationStatusClasses[status] || applicationStatusClasses.PENDING;
@@ -608,7 +636,7 @@ const AccountOpening = () => {
                   : [];
                 const responseFields = application.formResponses || {};
                 return (
-                  <details key={application.id} className="group min-w-0 space-y-4 rounded-2xl border border-white/[0.09] bg-[#040e04]/90 p-4 shadow-xl sm:p-6 lg:p-7">
+                  <details key={application.id} className="group h-fit min-w-0 space-y-4 rounded-2xl border border-white/[0.09] bg-[#040e04]/90 p-4 shadow-xl sm:p-6 lg:p-7">
                     <summary className="cursor-pointer list-none space-y-4 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635] marker:hidden">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -810,15 +838,23 @@ const AccountOpening = () => {
           )}
 
           {editingApplication && applicationEditData && (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
+            createPortal(
+            <div
+              className="fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-black/85 backdrop-blur-md"
+              style={{ WebkitOverflowScrolling: 'touch' }}
+            >
+              <div className="flex min-h-full justify-center p-3 sm:p-4">
               <form
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="edit-application-title"
                 onSubmit={handleApplicationEditSubmit}
-                className="my-auto max-h-[calc(100dvh-1rem)] w-full min-w-0 max-w-4xl space-y-5 overflow-y-auto overscroll-contain rounded-3xl border border-[#a3e635]/20 bg-[#071008] p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-7"
+                className="my-auto w-full min-w-0 max-w-5xl space-y-4 rounded-3xl border border-[#a3e635]/20 bg-[#071008] p-3 shadow-2xl sm:space-y-5 sm:p-6"
               >
                 <header className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#a3e635]">Application reference</p>
-                    <h2 className="mt-1 text-xl font-black text-white">Edit your application</h2>
+                    <h2 id="edit-application-title" className="mt-1 text-xl font-black text-white">Edit your application</h2>
                     <p className="mt-1 break-all font-mono text-[10px] text-gray-500">{editingApplication.id}</p>
                   </div>
                   <button
@@ -828,7 +864,7 @@ const AccountOpening = () => {
                       setApplicationEditData(null);
                     }}
                     aria-label="Close application editor"
-                    className="shrink-0 rounded-xl border border-white/10 p-2 text-gray-400 transition hover:text-white"
+                    className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 p-2 text-gray-400 transition hover:text-white"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1016,41 +1052,21 @@ const AccountOpening = () => {
                   </button>
                 </div>
               </form>
-            </div>
+              </div>
+            </div>,
+            document.body
+            )
           )}
 
-          {deletingApplication && (
-            <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
-              <section className="w-full max-w-md space-y-5 rounded-2xl border border-rose-300/20 bg-[#071008] p-5 shadow-2xl sm:p-6">
-                <div>
-                  <h2 className="font-bold text-white">Delete this application?</h2>
-                  <p className="mt-2 break-words text-sm leading-relaxed text-gray-400">
-                    This permanently deletes the {deletingApplication.market || 'account'} application and its uploaded documents. This cannot be undone.
-                  </p>
-                </div>
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setDeletingApplication(null)}
-                    disabled={isDeletingApplication}
-                    className="min-h-11 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 transition hover:bg-white/[0.05]"
-                  >
-                    Keep application
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleApplicationDelete()}
-                    disabled={isDeletingApplication}
-                    className="min-h-11 rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] transition hover:bg-rose-300 disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {isDeletingApplication ? 'Deleting...' : 'Delete permanently'}
-                  </button>
-                </div>
-              </section>
-            </div>
-          )}
         </section>
       </main>
+      <DeleteApplicationDialog
+        application={deletingApplication}
+        isDeleting={isDeletingApplication}
+        onCancel={() => setDeletingApplication(null)}
+        onConfirm={() => void handleApplicationDelete()}
+      />
+      </>
     );
   }
 
@@ -1480,22 +1496,22 @@ const AccountOpening = () => {
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
 
-      <main className="pt-28 pb-20 px-4 sm:px-6 lg:px-8 relative select-none">
+      <main className="pt-14 pb-6 px-3 sm:px-5 sm:pt-16 sm:pb-8 lg:px-8 relative select-none">
         {/* Background Ambient Glows */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] sm:w-[900px] h-[450px] bg-gradient-to-tr from-[#84cc16]/20 via-[#a3e635]/15 to-transparent rounded-full blur-[180px] pointer-events-none animate-pulse"></div>
 
         {/* Cyber Grid Overlay */}
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1d06_1px,transparent_1px),linear-gradient(to_bottom,#0c1d06_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_30%,#000_70%,transparent_100%)] opacity-35 pointer-events-none"></div>
 
-        <div className="max-w-7xl mx-auto relative z-10 space-y-14">
+        <div className="max-w-7xl mx-auto relative z-10 space-y-4 sm:space-y-5">
           {/* ---------------- 1. PAGE HEADER ---------------- */}
-          <div className="text-center max-w-3xl mx-auto space-y-4">
+          <div className="text-center max-w-3xl mx-auto space-y-1 sm:space-y-2">
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_20px_rgba(163,230,53,0.25)]">
               <Sparkles className="w-3.5 h-3.5 text-[#a3e635] animate-spin" style={{ animationDuration: '6s' }} />
               <span>{pageData.badge}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight">
               <span className="bg-gradient-to-r from-[#a3e635] via-[#bef264] to-[#84cc16] bg-clip-text text-transparent drop-shadow-[0_0_35px_rgba(163,230,53,0.5)]">
                 {pageData.heading}
               </span>
@@ -1507,7 +1523,7 @@ const AccountOpening = () => {
           </div>
 
           {/* ---------------- 2. MARKET SELECTOR TABS (PSX, FOREX, PMEX) ---------------- */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto">
+          <div className="grid grid-cols-3 gap-2 max-w-4xl mx-auto sm:gap-3">
             {marketOptions.map((market) => {
               const isSelected = currentMarket.id === market.id;
               let Icon = Globe2;
@@ -1518,32 +1534,32 @@ const AccountOpening = () => {
                 <button
                   key={market.id}
                   onClick={() => handleSelectMarket(market.id)}
-                  className={`p-5 rounded-2xl border transition-all duration-300 flex items-center justify-between group cursor-pointer ${
+                  className={`p-2 sm:p-3 rounded-2xl border transition-all duration-300 flex items-center justify-between group cursor-pointer ${
                     isSelected
                       ? 'bg-gradient-to-r from-[#a3e635]/20 via-[#0a2008] to-[#040e04] border-[#a3e635] shadow-[0_0_30px_rgba(163,230,53,0.35)] scale-[1.02]'
                       : 'bg-[#040e04]/80 border-[#a3e635]/20 hover:border-[#a3e635]/50 hover:bg-[#081806]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 text-left">
+                  <div className="flex min-w-0 items-center gap-1.5 text-left sm:gap-3">
                     <div
-                      className={`p-3 rounded-xl border ${
+                      className={`p-1.5 sm:p-3 rounded-xl border ${
                         isSelected
                           ? 'bg-[#a3e635] text-black border-[#a3e635]'
                           : 'bg-[#a3e635]/10 text-[#a3e635] border-[#a3e635]/20'
                       }`}
                     >
-                      <Icon className="w-6 h-6" />
+                      <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                     </div>
-                    <div>
-                      <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                    <div className="min-w-0">
+                      <h3 className="text-[10px] font-black text-white uppercase tracking-wider sm:text-sm">
                         {market.name.split(' ')[0]}
                       </h3>
-                      <p className="text-[11px] text-gray-400 font-medium">{market.badge}</p>
+                      <p className="hidden text-[11px] text-gray-400 font-medium sm:block">{market.badge}</p>
                     </div>
                   </div>
 
                   <div
-                    className={`w-3 h-3 rounded-full border ${
+                    className={`h-2 w-2 shrink-0 rounded-full border sm:h-3 sm:w-3 ${
                       isSelected
                         ? 'bg-[#a3e635] border-[#a3e635] shadow-[0_0_10px_#a3e635]'
                         : 'border-gray-600'
@@ -1558,14 +1574,14 @@ const AccountOpening = () => {
           <div className="relative group max-w-5xl mx-auto">
             <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/30 via-[#bef264]/20 to-[#84cc16]/30 rounded-3xl blur-2xl opacity-75 group-hover:opacity-100 transition-opacity duration-700 animate-pulse"></div>
 
-            <div className="relative rounded-3xl bg-[#040e04]/95 border border-[#a3e635]/35 p-8 sm:p-12 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl space-y-10">
+            <div className="relative rounded-3xl bg-[#040e04]/95 border border-[#a3e635]/35 p-3 sm:p-4 lg:p-5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-2xl space-y-3 sm:space-y-4">
               {/* Header Info */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-[#a3e635]/20 pb-8">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#a3e635]/20 pb-5">
                 <div className="space-y-2">
                   <span className="px-3 py-1 rounded-full bg-[#a3e635]/10 border border-[#a3e635]/30 text-[#a3e635] text-xs font-black uppercase">
                     {currentMarket.badge}
                   </span>
-                  <h2 className="text-2xl sm:text-4xl font-black text-white">
+                  <h2 className="text-2xl sm:text-3xl font-black text-white">
                     {currentMarket.name}
                   </h2>
                   <p className="text-xs sm:text-sm text-gray-300 max-w-2xl leading-relaxed">
@@ -1578,7 +1594,7 @@ const AccountOpening = () => {
                     type="button"
                     onClick={handleProceedClick}
                     disabled={isAuthLoading || isLoadingCurrentApplications}
-                    className="w-full px-6 py-4 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:scale-[1.02] shrink-0 cursor-pointer disabled:cursor-wait disabled:opacity-70 md:w-auto md:px-8"
+                    className="w-full px-5 py-3 rounded-2xl bg-gradient-to-r from-[#a3e635] via-[#84cc16] to-[#a3e635] hover:from-[#bef264] hover:to-[#a3e635] text-black font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-300 shadow-[0_0_30px_rgba(163,230,53,0.4)] hover:scale-[1.02] shrink-0 cursor-pointer disabled:cursor-wait disabled:opacity-70 md:w-auto md:px-8"
                   >
                     <span>
                       {isAuthLoading || isLoadingCurrentApplications
@@ -1611,25 +1627,25 @@ const AccountOpening = () => {
               </div>
 
               {/* Quick Specs */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-3">
-                  <Wallet className="w-6 h-6 text-[#a3e635] shrink-0" />
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+                <div className="p-2.5 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-2 sm:p-3 sm:gap-3">
+                  <Wallet className="w-5 h-5 text-[#a3e635] shrink-0" />
                   <div>
                     <div className="text-[10px] text-gray-400 font-bold uppercase">Min Initial Deposit</div>
                     <div className="text-sm font-black text-white">{currentMarket.minDeposit}</div>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-3">
-                  <Zap className="w-6 h-6 text-[#a3e635] shrink-0" />
+                <div className="p-2.5 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-2 sm:p-3 sm:gap-3">
+                  <Zap className="w-5 h-5 text-[#a3e635] shrink-0" />
                   <div>
                     <div className="text-[10px] text-gray-400 font-bold uppercase">Execution Speed</div>
                     <div className="text-sm font-black text-white">{currentMarket.executionSpeed}</div>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-3">
-                  <Lock className="w-6 h-6 text-[#a3e635] shrink-0" />
+                <div className="col-span-2 p-2.5 rounded-2xl bg-[#081806] border border-[#a3e635]/20 flex items-center gap-2 sm:col-span-1 sm:p-3 sm:gap-3">
+                  <Lock className="w-5 h-5 text-[#a3e635] shrink-0" />
                   <div>
                     <div className="text-[10px] text-gray-400 font-bold uppercase">Leverage / Margin</div>
                     <div className="text-sm font-black text-white">{currentMarket.maxLeverage}</div>
@@ -1638,28 +1654,33 @@ const AccountOpening = () => {
               </div>
 
               {selectedMarketId === 'forex' ? (
-                <section id="account-opening-instructions" className="space-y-5">
-                  <h3 className="text-xl sm:text-2xl font-black text-white">
-                    {isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open an Account'}
-                  </h3>
-                  {accountVideoEmbedUrl ? (
-                    <div className="aspect-video w-full overflow-hidden rounded-2xl border border-[#a3e635]/20 bg-black">
-                      <iframe
-                        src={accountVideoEmbedUrl}
-                        title={isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open a Forex Account'}
-                        className="h-full w-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        loading="lazy"
-                      />
+                <section id="account-opening-instructions" className="space-y-3">
+                  <details className="group rounded-2xl border border-[#a3e635]/20 bg-[#020802]">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3 text-base font-black text-white outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635]">
+                      <span>{isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open an Account'}</span>
+                      <ChevronDown className="h-5 w-5 shrink-0 text-[#a3e635] transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+                      {accountVideoEmbedUrl ? (
+                        <div className="aspect-video w-full overflow-hidden rounded-xl border border-[#a3e635]/20 bg-black">
+                          <iframe
+                            src={accountVideoEmbedUrl}
+                            title={isTransferAccountView ? 'Transfer Account to Get Benefits' : 'How to Open a Forex Account'}
+                            className="h-full w-full border-0"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                            loading="lazy"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex aspect-video w-full items-center justify-center rounded-xl border border-[#a3e635]/20 bg-[#020802] p-6 text-center text-sm text-gray-400">
+                          {accountVideoUrl
+                            ? 'Enter a valid YouTube or Google Drive video URL in Account Opening Manage.'
+                            : `Add a ${isTransferAccountView ? 'transfer account' : 'account opening'} YouTube or Google Drive video URL in Account Opening Manage.`}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-[#a3e635]/20 bg-[#020802] p-6 text-center text-sm text-gray-400">
-                      {accountVideoUrl
-                        ? 'Enter a valid YouTube or Google Drive video URL in Account Opening Manage.'
-                        : `Add a ${isTransferAccountView ? 'transfer account' : 'account opening'} YouTube or Google Drive video URL in Account Opening Manage.`}
-                    </div>
-                  )}
+                  </details>
                   <button
                     type="button"
                     onClick={() => setIsTransferAccountView((current) => !current)}
@@ -1668,12 +1689,12 @@ const AccountOpening = () => {
                   >
                     {isTransferAccountView ? 'How to open a new account?' : 'Already have an account?'}
                   </button>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {[
                       { label: 'Partner Link', value: partnerLink },
                       { label: 'Partner Code', value: partnerCode }
                     ].map(({ label, value }) => (
-                      <div key={label} className="space-y-2 rounded-2xl border border-[#a3e635]/20 bg-[#020802] p-4">
+                      <div key={label} className="space-y-2 rounded-2xl border border-[#a3e635]/20 bg-[#020802] p-3">
                         <label className="block text-xs font-bold text-gray-300">{label}</label>
                         <div className="flex min-w-0 gap-2">
                           <input
@@ -1700,14 +1721,14 @@ const AccountOpening = () => {
                 </section>
               ) : (
                 /* Requirements & Benefits Split */
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {/* Requirements Checklist */}
-                  <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
+                  <div className="p-3 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-2">
                     <h3 className="text-base font-extrabold text-white flex items-center gap-2">
                       <CheckCircle2 className="w-5 h-5 text-[#a3e635]" />
                       Document Requirements
                     </h3>
-                    <div className="space-y-3">
+                    <div className="space-y-2">
                       {currentMarket.requirements.map((req, idx) => (
                         <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
                           <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
@@ -1718,12 +1739,12 @@ const AccountOpening = () => {
                   </div>
 
                   {/* Account Benefits */}
-                  <div className="p-6 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-4">
+                  <div className="p-3 rounded-2xl bg-[#020802] border border-[#a3e635]/20 space-y-2">
                     <h3 className="text-base font-extrabold text-white flex items-center gap-2">
                       <ShieldCheck className="w-5 h-5 text-[#a3e635]" />
                       Account Features & Benefits
                     </h3>
-                    <div className="space-y-3">
+                    <div className="space-y-2">
                       {currentMarket.benefits.map((ben, idx) => (
                         <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-300">
                           <CheckCircle2 className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
@@ -1736,7 +1757,7 @@ const AccountOpening = () => {
               )}
 
               {selectedMarketId === 'psx' && (
-                <section className="flex flex-col gap-4 rounded-2xl border border-[#a3e635]/25 bg-[#081806] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                <section className="flex flex-col gap-3 rounded-2xl border border-[#a3e635]/25 bg-[#081806] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                   <div className="flex items-start gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#a3e635]/25 bg-[#a3e635]/10 text-[#a3e635]">
                       <MessageCircle className="h-5 w-5" />
