@@ -67,7 +67,7 @@ export const getContactContent = async (_req, res) => {
     try {
         const contact = await getContact();
         if (!contact) {
-            return res.status(404).json({ success: false, message: "Contact content has not been created yet." });
+            return res.status(200).json({ success: true, contactPage: {} });
         }
         return res.status(200).json({ success: true, contactPage: serializeContact(contact) });
     } catch (error) {
