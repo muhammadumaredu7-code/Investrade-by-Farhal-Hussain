@@ -91,6 +91,11 @@ const initializeApp = () => {
 };
 
 const handler = async (req, res) => {
+    if (req.url?.split("?")[0] === "/favicon.ico") {
+        res.statusCode = 204;
+        return res.end();
+    }
+
     await initializeApp();
     return app(req, res);
 };
