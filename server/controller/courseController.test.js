@@ -96,6 +96,12 @@ test("course creation snapshots the authenticated uploader's profile as instruct
         },
         body: {
             title: "Course",
+            modules: JSON.stringify([{
+                title: "Module one",
+                description: "A practical introduction",
+                videoUrl: "https://youtu.be/module-one",
+                type: "youtube"
+            }]),
             instructor: JSON.stringify({
                 name: "Untrusted submitted name",
                 role: "Senior Instructor",
@@ -110,6 +116,7 @@ test("course creation snapshots the authenticated uploader's profile as instruct
     assert.equal(createdCourse.instructor.avatar, "https://example.com/uploader.png");
     assert.equal(createdCourse.instructor.avatarPublicId, "");
     assert.equal(createdCourse.instructor.role, "Senior Instructor");
+    assert.equal(createdCourse.modules[0].description, "A practical introduction");
 });
 
 test("course edits retain the saved instructor profile", async () => {

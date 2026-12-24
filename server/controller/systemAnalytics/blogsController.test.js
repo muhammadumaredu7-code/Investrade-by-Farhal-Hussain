@@ -310,6 +310,13 @@ test("blog schema accepts signed Cloudinary video uploads only when the URL matc
     });
     await assert.doesNotReject(validVideo.validate());
 
+    const externalMediaThumbnail = new Blog({
+        ...validVideo.toObject(),
+        thumbnailPublicId: "",
+        thumbnailUrl: "https://cdn.example.com/previews/market-update.mp4"
+    });
+    await assert.doesNotReject(externalMediaThumbnail.validate());
+
     const mismatchedVideo = new Blog({
         ...validVideo.toObject(),
         mediaUrl: "https://res.cloudinary.com/test-cloud/video/upload/v123/investrade/blogs/another-id.mp4"

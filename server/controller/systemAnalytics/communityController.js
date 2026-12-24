@@ -17,6 +17,8 @@ const POST_FIELDS = new Set([
     "mediaUrl",
     "mediaType",
     "mediaPublicId",
+    "thumbnailUrl",
+    "thumbnailPublicId",
     "likesCount",
     "isLiked",
     "comments"
@@ -205,6 +207,8 @@ const serializePost = (
             result.mediaUrl = "";
             result.mediaType = "";
             result.mediaPublicId = "";
+            result.thumbnailUrl = "";
+            result.thumbnailPublicId = "";
             result.likesCount = 0;
             result.isLiked = false;
             result.comments = [];
@@ -270,6 +274,15 @@ const rejectCommunityBan = (req, res) => {
     return true;
 };
 
+const rejectCommunityPublisher = (req, res) => {
+    if (["admin", "team_member"].includes(req.user?.role)) return false;
+    res.status(403).json({
+        success: false,
+        message: "Only team members and administrators can publish community posts."
+    });
+    return true;
+};
+
 const getCommunityAuthorName = (user) => (
     user.name?.trim()
     || user.username?.trim()
@@ -305,8 +318,66 @@ const isValidUploadedCommunityMedia = ({ mediaType, mediaUrl, mediaPublicId }) =
     }
 };
 
+const isSecurePublicMediaUrl = (value) => {
+    if (typeof value !== "string" || value.length > 600_000) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password;
+    } catch {
+        return false;
+    }
+};
+
+const validateCommunityMediaFields = ({
+    mediaUrl,
+    mediaType,
+    mediaPublicId = "",
+    thumbnailUrl = "",
+    thumbnailPublicId = ""
+}) => {
+    if (
+        typeof mediaUrl !== "string"
+        || (mediaType !== undefined && typeof mediaType !== "string")
+        || typeof mediaPublicId !== "string"
+        || typeof thumbnailUrl !== "string"
+        || typeof thumbnailPublicId !== "string"
+    ) {
+        return "Media and thumbnail fields must be strings.";
+    }
+    if (mediaType !== undefined && !["image", "video", "audio", "embed", "link"].includes(mediaType)) {
+        return "Choose a supported community media type.";
+    }
+    if (!mediaUrl) {
+        return mediaPublicId || thumbnailUrl || thumbnailPublicId
+            ? "A main media URL is required before adding a thumbnail or upload ID."
+            : "";
+    }
+    if (!["image", "video", "audio", "embed", "link"].includes(mediaType)) {
+        return "Choose a supported community media type.";
+    }
+    if (!isSecurePublicMediaUrl(mediaUrl)) return "Post media must use a public HTTPS URL.";
+    if (mediaPublicId && !isValidUploadedCommunityMedia({ mediaType, mediaUrl, mediaPublicId })) {
+        return "Uploaded media must match its signed Cloudinary URL.";
+    }
+    if (thumbnailUrl) {
+        if (mediaType !== "video") return "A thumbnail can only be added to video posts.";
+        if (!isSecurePublicMediaUrl(thumbnailUrl)) return "Post thumbnail must use a public HTTPS URL.";
+        if (thumbnailPublicId && !isValidUploadedCommunityMedia({
+            mediaType: "image",
+            mediaUrl: thumbnailUrl,
+            mediaPublicId: thumbnailPublicId
+        })) {
+            return "Uploaded thumbnails must match their signed Cloudinary URL.";
+        }
+    } else if (thumbnailPublicId) {
+        return "A thumbnail URL is required when a thumbnail upload ID is provided.";
+    }
+    return "";
+};
+
 export const createCommunityMediaUploadSignature = async (req, res) => {
     if (rejectCommunityBan(req, res)) return;
+    if (rejectCommunityPublisher(req, res)) return;
     const { mediaType } = req.body || {};
     if (!["image", "video"].includes(mediaType)) {
         return res.status(400).json({ success: false, message: "Choose an image or video to upload." });
@@ -477,7 +548,17 @@ export const getCommunityPost = async (req, res) => {
 
 export const createPublicCommunityPost = async (req, res) => {
     if (rejectCommunityBan(req, res)) return;
-    const allowedFields = new Set(["category", "content", "image", "mediaUrl", "mediaType", "mediaPublicId"]);
+    if (rejectCommunityPublisher(req, res)) return;
+    const allowedFields = new Set([
+        "category",
+        "content",
+        "image",
+        "mediaUrl",
+        "mediaType",
+        "mediaPublicId",
+        "thumbnailUrl",
+        "thumbnailPublicId"
+    ]);
     const body = req.body;
     if (!isPlainObject(body)) {
         return res.status(400).json({ success: false, message: "Request body must be a JSON object." });
@@ -509,16 +590,30 @@ export const createPublicCommunityPost = async (req, res) => {
             return res.status(400).json({ success: false, message: "Post image must be a secure HTTPS URL." });
         }
     }
-    const mediaUrl = typeof body.mediaUrl === "string" ? body.mediaUrl.trim() : "";
-    if (body.mediaUrl !== undefined && !isValidUploadedCommunityMedia({
-        mediaType: body.mediaType,
-        mediaUrl,
-        mediaPublicId: body.mediaPublicId
-    })) {
-        return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
-    }
-    if (body.mediaUrl === undefined && (body.mediaType !== undefined || body.mediaPublicId !== undefined)) {
-        return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
+    const mediaUrl = body.mediaUrl === undefined
+        ? ""
+        : typeof body.mediaUrl === "string" ? body.mediaUrl.trim() : null;
+    const thumbnailUrl = body.thumbnailUrl === undefined
+        ? ""
+        : typeof body.thumbnailUrl === "string" ? body.thumbnailUrl.trim() : null;
+    const mediaError = body.mediaUrl !== undefined
+        ? mediaUrl === null || thumbnailUrl === null
+            ? "Media and thumbnail fields must be strings."
+            : validateCommunityMediaFields({
+            mediaUrl,
+            mediaType: body.mediaType,
+            mediaPublicId: body.mediaPublicId,
+            thumbnailUrl,
+            thumbnailPublicId: body.thumbnailPublicId
+        })
+        : body.mediaType !== undefined
+            || body.mediaPublicId !== undefined
+            || body.thumbnailUrl !== undefined
+            || body.thumbnailPublicId !== undefined
+            ? "Media and thumbnail URLs must be provided with the post media."
+            : "";
+    if (mediaError) {
+        return res.status(400).json({ success: false, message: mediaError });
     }
 
     try {
@@ -527,7 +622,7 @@ export const createPublicCommunityPost = async (req, res) => {
             author: {
                 userId: String(req.user._id),
                 name: getCommunityAuthorName(req.user),
-                role: "Community Member",
+                role: req.user.role === "admin" ? "Admin" : "Team Member",
                 avatar: req.user.image || "",
                 isVerified: false
             },
@@ -537,7 +632,9 @@ export const createPublicCommunityPost = async (req, res) => {
             ...(mediaUrl ? {
                 mediaUrl,
                 mediaType: body.mediaType,
-                mediaPublicId: body.mediaPublicId
+                mediaPublicId: body.mediaPublicId || "",
+                thumbnailUrl,
+                thumbnailPublicId: body.thumbnailPublicId || ""
             } : {}),
             likesCount: 0,
             likedBy: [],
@@ -661,17 +758,26 @@ export const updateCommunityPost = async (req, res) => {
     if (req.file && !matchesImageSignature(req.file)) {
         return res.status(400).json({ success: false, message: "Uploaded post image is not a valid image file." });
     }
-    if (payload.mediaUrl !== undefined) {
-        const mediaUrl = typeof payload.mediaUrl === "string" ? payload.mediaUrl.trim() : null;
-        if (mediaUrl === null || (mediaUrl && !isValidUploadedCommunityMedia({
-            mediaType: payload.mediaType,
-            mediaUrl,
-            mediaPublicId: payload.mediaPublicId
-        }))) {
-            return res.status(400).json({ success: false, message: "Upload an image or video using the community media uploader." });
+    const hasMediaFields = ["mediaUrl", "mediaType", "mediaPublicId", "thumbnailUrl", "thumbnailPublicId"]
+        .some((field) => payload[field] !== undefined);
+    if (hasMediaFields) {
+        if (payload.mediaUrl === undefined) {
+            return res.status(400).json({ success: false, message: "Provide the media URL when updating post media." });
         }
-    } else if (payload.mediaType !== undefined || payload.mediaPublicId !== undefined) {
-        return res.status(400).json({ success: false, message: "Media type and ID must be provided with a media URL." });
+        const mediaUrl = typeof payload.mediaUrl === "string" ? payload.mediaUrl.trim() : null;
+        const thumbnailUrl = payload.thumbnailUrl === undefined
+            ? ""
+            : typeof payload.thumbnailUrl === "string" ? payload.thumbnailUrl.trim() : null;
+        const mediaError = mediaUrl === null || thumbnailUrl === null
+            ? "Media and thumbnail fields must be strings."
+            : validateCommunityMediaFields({
+                mediaUrl,
+                mediaType: payload.mediaType,
+                mediaPublicId: payload.mediaPublicId,
+                thumbnailUrl,
+                thumbnailPublicId: payload.thumbnailPublicId
+            });
+        if (mediaError) return res.status(400).json({ success: false, message: mediaError });
     }
     if (Object.keys(payload).length === 0 && !req.file) {
         return res.status(400).json({ success: false, message: "Provide at least one post field to update." });
@@ -693,6 +799,8 @@ export const updateCommunityPost = async (req, res) => {
             nextPayload.mediaUrl = mediaUrl;
             nextPayload.mediaType = mediaUrl ? payload.mediaType : "image";
             nextPayload.mediaPublicId = mediaUrl ? payload.mediaPublicId : "";
+            nextPayload.thumbnailUrl = mediaUrl ? payload.thumbnailUrl || "" : "";
+            nextPayload.thumbnailPublicId = mediaUrl ? payload.thumbnailPublicId || "" : "";
         }
         if (req.file) {
             const uploadedImage = await uploadCommunityImage(req.file.buffer);

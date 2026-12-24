@@ -6,6 +6,8 @@ import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { useAuth } from '../../context/authContext.js';
 import { API_BASE_URL } from '../../config/api.js';
+import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
+import { convertPkrToUsd, parseCurrencyAmount } from '../../utils/currency.js';
 import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const createCourseForm = (course = null, user = null) => ({
@@ -15,7 +17,6 @@ const createCourseForm = (course = null, user = null) => ({
   duration: course?.duration || '',
   badge: course?.badge || '',
   pricePKR: course?.pricePKR || '',
-  priceUSD: course?.priceUSD || '',
   instructorName: course?.instructor?.name || getUserDisplayName(user, ''),
   instructorRole: course?.instructor?.role || 'Course Instructor',
   instructorAvatar: course?.instructor?.avatar || user?.image || '',
@@ -80,6 +81,7 @@ const AdminCourses = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCourseId, setEditingCourseId] = useState(null);
   const [courseForm, setCourseForm] = useState(() => createCourseForm(null, user));
+  const { exchangeRate, exchangeRateLoading, exchangeRateError, retryExchangeRate } = useUsdPkrRate();
   const [thumbnailFile, setThumbnailFile] = useState(null);
   const [isSavingCourse, setIsSavingCourse] = useState(false);
   const [deletingCourseId, setDeletingCourseId] = useState(null);
@@ -197,12 +199,19 @@ const AdminCourses = () => {
       .filter((module) => module.title.trim() && module.videoUrl.trim())
       .map((module) => ({
         title: module.title.trim(),
+        description: (module.description || '').trim(),
         videoUrl: module.videoUrl.trim(),
         type: module.type
       }));
+    const priceAmountPKR = parseCurrencyAmount(courseForm.pricePKR);
+    const priceUSD = convertPkrToUsd(courseForm.pricePKR, exchangeRate?.rate);
 
-    if (!courseForm.title.trim() || !courseForm.category || !courseForm.pricePKR.trim() || !courseForm.priceUSD.trim()) {
-      notify('Complete the course title, category, and prices', true);
+    if (!courseForm.title.trim() || !courseForm.category || priceAmountPKR === null || priceAmountPKR <= 0) {
+      notify('Complete the course title, category, and enter a valid PKR price', true);
+      return;
+    }
+    if (!exchangeRate || exchangeRateError || !priceUSD) {
+      notify('The live USD/PKR rate is unavailable. Retry the rate before saving.', true);
       return;
     }
     if (!courseForm.shortDesc.trim()) {
@@ -221,7 +230,7 @@ const AdminCourses = () => {
     payload.append('duration', courseForm.duration.trim());
     payload.append('badge', courseForm.badge.trim());
     payload.append('pricePKR', courseForm.pricePKR.trim());
-    payload.append('priceUSD', courseForm.priceUSD.trim());
+    payload.append('priceUSD', priceUSD);
     payload.append('shortDesc', courseForm.shortDesc.trim());
     payload.append('modules', JSON.stringify(modules));
     payload.append('instructor', JSON.stringify({
@@ -683,8 +692,25 @@ const AdminCourses = () => {
                 <label className={labelClass}>Level<input value={courseForm.level} onChange={(event) => setCourseForm((current) => ({ ...current, level: event.target.value }))} className={inputClass} /></label>
                 <label className={labelClass}>Duration<input value={courseForm.duration} onChange={(event) => setCourseForm((current) => ({ ...current, duration: event.target.value }))} className={inputClass} /></label>
                 <label className={labelClass}>Catalog badge<input value={courseForm.badge} onChange={(event) => setCourseForm((current) => ({ ...current, badge: event.target.value }))} className={inputClass} /></label>
-                <label className={labelClass}>Price PKR<input required value={courseForm.pricePKR} onChange={(event) => setCourseForm((current) => ({ ...current, pricePKR: event.target.value }))} className={inputClass} /></label>
-                <label className={labelClass}>Price USD<input required value={courseForm.priceUSD} onChange={(event) => setCourseForm((current) => ({ ...current, priceUSD: event.target.value }))} className={inputClass} /></label>
+                <label className={labelClass}>Price PKR<input required inputMode="decimal" value={courseForm.pricePKR} onChange={(event) => setCourseForm((current) => ({ ...current, pricePKR: event.target.value }))} placeholder="e.g. 15000" className={inputClass} /></label>
+                <label className={labelClass}>Price USD (converted automatically)<input required readOnly value={convertPkrToUsd(courseForm.pricePKR, exchangeRate?.rate)} className={`${inputClass} cursor-not-allowed text-gray-400`} /></label>
+                <div className="sm:col-span-2">
+                  {exchangeRateError ? (
+                    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300/20 bg-rose-300/[0.05] px-3 py-2 text-[11px] text-rose-200">
+                      <span>{exchangeRateError}</span>
+                      <button type="button" onClick={retryExchangeRate} disabled={exchangeRateLoading} className="font-bold underline underline-offset-2 disabled:opacity-50">
+                        Retry rate
+                      </button>
+                    </div>
+                  ) : exchangeRate ? (
+                    <p role="status" className={`text-[11px] ${exchangeRate.stale ? 'text-amber-200' : 'text-gray-500'}`}>
+                      1 USD = {exchangeRate.rate.toFixed(2)} PKR · Rate updated {new Date(exchangeRate.updatedAt).toLocaleString()}
+                      {exchangeRate.stale ? ' · Showing a cached rate' : ''}
+                    </p>
+                  ) : (
+                    <p role="status" className="text-[11px] text-gray-500">Loading the latest USD/PKR market rate…</p>
+                  )}
+                </div>
                 <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/20 p-3 sm:col-span-2">
                   <span className="text-xs font-medium text-gray-300">Instructor profile</span>
                   <div className="flex items-center gap-3">
@@ -736,13 +762,16 @@ const AdminCourses = () => {
                 <legend className="text-xs font-semibold text-gray-200">Modules</legend>
                 {courseForm.modules.map((module, index) => (
                   <div key={index} className="grid gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_130px_auto] sm:items-end">
-                    <label className={labelClass}>Module title<input required value={module.title} onChange={(event) => setCourseForm((current) => ({ ...current, modules: current.modules.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) }))} className={inputClass} /></label>
+                    <div className="space-y-3">
+                      <label className={labelClass}>Module title<input required value={module.title} onChange={(event) => updateModule(index, 'title', event.target.value)} className={inputClass} /></label>
+                      <label className={labelClass}>Module description<textarea rows={2} maxLength={2000} value={module.description || ''} onChange={(event) => updateModule(index, 'description', event.target.value)} className={`${inputClass} resize-y leading-relaxed`} /></label>
+                    </div>
                     <label className={labelClass}>Video URL<input type="url" required value={module.videoUrl} onChange={(event) => setCourseForm((current) => ({ ...current, modules: current.modules.map((item, itemIndex) => itemIndex === index ? { ...item, videoUrl: event.target.value } : item) }))} className={inputClass} /></label>
                     <label className={labelClass}>Type<select value={module.type} onChange={(event) => updateModule(index, 'type', event.target.value)} className={inputClass}><option value="youtube">YouTube</option><option value="drive">Drive</option></select></label>
                     <button type="button" disabled={courseForm.modules.length === 1} onClick={() => setCourseForm((current) => ({ ...current, modules: current.modules.filter((_, itemIndex) => itemIndex !== index) }))} aria-label="Remove module" className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-300 transition-colors hover:bg-rose-400/10 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
                   </div>
                 ))}
-                <button type="button" onClick={() => setCourseForm((current) => ({ ...current, modules: [...current.modules, { title: '', videoUrl: '', type: 'youtube' }] }))} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-gray-300 transition-colors hover:border-amber-300/30 hover:text-amber-200"><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add module</button>
+                <button type="button" onClick={() => setCourseForm((current) => ({ ...current, modules: [...current.modules, { title: '', description: '', videoUrl: '', type: 'youtube' }] }))} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-gray-300 transition-colors hover:border-amber-300/30 hover:text-amber-200"><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add module</button>
               </fieldset>
 
               <footer className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">

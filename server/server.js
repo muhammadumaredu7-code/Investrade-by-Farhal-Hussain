@@ -25,10 +25,11 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import multicardsRoutes from "./routes/systemAnalytics/multicardsRoutes.js";
 import { seedMulticardsIfEmpty } from "./controller/systemAnalytics/multicardsController.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
+import exchangeRateRoutes from "./routes/exchangeRateRoutes.js";
 import { seedReviewsIfEmpty } from "./controller/reviewController.js";
 
 
-const app = express()
+export const app = express()
 let initializationPromise;
 
 const clientOrigins = new Set(
@@ -67,6 +68,7 @@ app.use('/api/system-analytics/community', communityRoutes);
 app.use('/api/system-analytics/account-opening', accountsOpenRoutes);
 app.use('/api/system-analytics/multicards', multicardsRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/exchange-rates', exchangeRateRoutes);
 
 app.get('/', (req, res) => res.send("API is working"))
 

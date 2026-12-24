@@ -10,6 +10,7 @@ const instructorSchema = new mongoose.Schema({
 
 const moduleSchema = new mongoose.Schema({
     title: { type: String, required: true, trim: true },
+    description: { type: String, trim: true, default: "", maxlength: 2000 },
     videoUrl: { type: String, required: true, trim: true },
     type: { type: String, enum: ["youtube", "drive"], default: "youtube" }
 }, { _id: false });

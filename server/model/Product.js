@@ -4,6 +4,8 @@ const pricingPlanSchema = new mongoose.Schema({
     duration: { type: String, required: true, trim: true },
     pricePKR: { type: String, required: true, trim: true },
     priceUSD: { type: String, required: true, trim: true },
+    basePricePKR: { type: String, trim: true, default: "" },
+    basePriceUSD: { type: String, trim: true, default: "" },
     discount: { type: String, trim: true, default: "" },
     isPopular: { type: Boolean, default: false }
 }, { _id: false });
@@ -57,6 +59,8 @@ const vipGroupPricingPlanSchema = new mongoose.Schema({
     duration: { type: String, required: true, trim: true, maxlength: 60 },
     pricePKR: { type: String, required: true, trim: true, maxlength: 40 },
     priceUSD: { type: String, required: true, trim: true, maxlength: 40 },
+    basePricePKR: { type: String, trim: true, default: "", maxlength: 40 },
+    basePriceUSD: { type: String, trim: true, default: "", maxlength: 40 },
     discount: { type: String, trim: true, default: "", maxlength: 80 },
     isPopular: { type: Boolean, default: false }
 }, { _id: false });

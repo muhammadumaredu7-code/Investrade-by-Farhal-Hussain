@@ -24,15 +24,20 @@ import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../config/api.js';
+import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
+import { calculateVipPlanPrices } from '../../utils/currency.js';
 
-const emptyPricing = () => [{ duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }];
+const emptyPricing = () => [{ duration: '', basePricePKR: '', discount: '', isPopular: false }];
 
 const createMarketForm = (market) => ({
   name: market?.name || '',
   badge: market?.badge || '',
   description: market?.description || '',
   features: market?.features?.join('\n') || '',
-  pricing: market?.pricing?.map((plan) => ({ ...plan })) || emptyPricing()
+  pricing: market?.pricing?.map((plan) => ({
+    ...plan,
+    basePricePKR: plan.basePricePKR || plan.pricePKR || ''
+  })) || emptyPricing()
 });
 
 const createSubscriptionForm = (subscription, markets) => {
@@ -90,6 +95,7 @@ const AdminVipManagement = () => {
   const [isMarketSaving, setIsMarketSaving] = useState(false);
   const [deletingMarketId, setDeletingMarketId] = useState(null);
   const [marketForm, setMarketForm] = useState(createMarketForm());
+  const { exchangeRate, exchangeRateLoading, exchangeRateError, retryExchangeRate } = useUsdPkrRate();
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [editingSubscriptionId, setEditingSubscriptionId] = useState(null);
   const [subscriptionForm, setSubscriptionForm] = useState(() => createSubscriptionForm(null, markets));
@@ -242,15 +248,21 @@ const AdminVipManagement = () => {
 
   const handleSaveMarket = async (event) => {
     event.preventDefault();
+    if (!exchangeRate || exchangeRateError) {
+      notify('The live USD/PKR rate is unavailable. Retry the rate before saving.', true);
+      return;
+    }
     const pricing = marketForm.pricing
-      .filter((plan) => plan.duration.trim() && plan.pricePKR.trim() && plan.priceUSD.trim())
-      .map((plan) => ({
-        duration: plan.duration.trim(),
-        pricePKR: plan.pricePKR.trim(),
-        priceUSD: plan.priceUSD.trim(),
-        discount: plan.discount.trim(),
-        ...(plan.isPopular ? { isPopular: true } : {})
-      }));
+      .filter((plan) => plan.duration.trim() && plan.basePricePKR.trim())
+      .map((plan) => {
+        const prices = calculateVipPlanPrices(plan.basePricePKR, exchangeRate.rate, plan.discount);
+        return prices ? {
+          duration: plan.duration.trim(),
+          ...prices,
+          discount: plan.discount.trim(),
+          ...(plan.isPopular ? { isPopular: true } : {})
+        } : null;
+      });
 
     if (!marketForm.name.trim() || !marketForm.badge.trim() || !marketForm.description.trim()) {
       notify('Complete the market name, badge, and description', true);
@@ -258,6 +270,10 @@ const AdminVipManagement = () => {
     }
     if (!marketForm.features.split('\n').some((feature) => feature.trim()) || pricing.length === 0) {
       notify('Add at least one feature and one complete pricing plan', true);
+      return;
+    }
+    if (pricing.some((plan) => !plan)) {
+      notify('Enter valid positive base prices and a discount below 100%.', true);
       return;
     }
 
@@ -592,7 +608,12 @@ const AdminVipManagement = () => {
                             <h4 className="text-sm font-semibold text-white">{plan.duration}</h4>
                             {plan.isPopular && <span className="shrink-0 rounded-full bg-amber-300/10 px-2 py-1 text-[9px] font-bold uppercase text-amber-200">{plan.discount || 'Popular'}</span>}
                           </div>
-                          <p className="mt-3 text-lg font-bold text-amber-200">{plan.pricePKR}</p>
+                          {plan.basePricePKR && plan.basePricePKR !== plan.pricePKR && (
+                            <p className="mt-3 text-xs text-gray-500">
+                              <s>{plan.basePricePKR} ({plan.basePriceUSD})</s>
+                            </p>
+                          )}
+                          <p className={`${plan.basePricePKR && plan.basePricePKR !== plan.pricePKR ? 'mt-1' : 'mt-3'} text-lg font-bold text-amber-200`}>{plan.pricePKR}</p>
                           <p className="mt-1 text-xs text-gray-400">{plan.priceUSD}</p>
                           {plan.discount && !plan.isPopular && <p className="mt-2 text-xs text-emerald-300">{plan.discount}</p>}
                         </article>
@@ -780,25 +801,41 @@ const AdminVipManagement = () => {
               <fieldset className="space-y-3">
                 <legend className="text-xs font-semibold text-gray-200">Pricing plans</legend>
                 {marketForm.pricing.map((plan, index) => (
-                  <div key={index} className="grid gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto_auto] lg:items-end">
+                  <div key={index} className="grid gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto_auto] lg:items-end">
                     <label className="space-y-1 text-[11px] text-gray-400">Duration<input required value={plan.duration} onChange={(event) => updatePricing(index, 'duration', event.target.value)} className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
-                    <label className="space-y-1 text-[11px] text-gray-400">Price PKR<input required value={plan.pricePKR} onChange={(event) => updatePricing(index, 'pricePKR', event.target.value)} className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
-                    <label className="space-y-1 text-[11px] text-gray-400">Price USD<input required value={plan.priceUSD} onChange={(event) => updatePricing(index, 'priceUSD', event.target.value)} className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
-                    <label className="space-y-1 text-[11px] text-gray-400">Discount<input value={plan.discount} onChange={(event) => updatePricing(index, 'discount', event.target.value)} className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
+                    <label className="space-y-1 text-[11px] text-gray-400">Base price PKR<input required inputMode="decimal" value={plan.basePricePKR} onChange={(event) => updatePricing(index, 'basePricePKR', event.target.value)} placeholder="e.g. 14000" className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
+                    <label className="space-y-1 text-[11px] text-gray-400">Final price PKR<input readOnly value={calculateVipPlanPrices(plan.basePricePKR, exchangeRate?.rate, plan.discount)?.pricePKR || ''} className="mt-1 w-full cursor-not-allowed rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-gray-400 outline-none" /></label>
+                    <label className="space-y-1 text-[11px] text-gray-400">Final price USD<input readOnly value={calculateVipPlanPrices(plan.basePricePKR, exchangeRate?.rate, plan.discount)?.priceUSD || ''} className="mt-1 w-full cursor-not-allowed rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-gray-400 outline-none" /></label>
+                    <label className="space-y-1 text-[11px] text-gray-400">Discount<input value={plan.discount} onChange={(event) => updatePricing(index, 'discount', event.target.value)} placeholder="Save 22%" className="mt-1 w-full rounded-md border border-white/[0.1] bg-black/30 px-2.5 py-2 text-sm text-white outline-none focus:border-amber-300/50" /></label>
                     <label className="flex min-h-10 items-center gap-2 text-xs text-gray-300"><input type="checkbox" checked={Boolean(plan.isPopular)} onChange={(event) => updatePricing(index, 'isPopular', event.target.checked)} className="accent-amber-300" />Popular</label>
                     <button type="button" disabled={marketForm.pricing.length === 1} onClick={() => setMarketForm((current) => ({ ...current, pricing: current.pricing.filter((_, planIndex) => planIndex !== index) }))} aria-label={`Remove ${plan.duration || 'pricing'} plan`} className="flex h-9 w-9 items-center justify-center rounded-md text-rose-300 transition-colors hover:bg-rose-400/10 disabled:cursor-not-allowed disabled:opacity-30">
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
-                <button type="button" onClick={() => setMarketForm((current) => ({ ...current, pricing: [...current.pricing, { duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }] }))} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-gray-300 transition-colors hover:border-amber-300/30 hover:text-amber-200">
+                <button type="button" onClick={() => setMarketForm((current) => ({ ...current, pricing: [...current.pricing, { duration: '', basePricePKR: '', discount: '', isPopular: false }] }))} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/[0.1] px-3 text-xs font-medium text-gray-300 transition-colors hover:border-amber-300/30 hover:text-amber-200">
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add pricing plan
                 </button>
+                <div className="rounded-lg border border-white/[0.08] bg-black/20 px-3 py-2 text-[11px]">
+                  {exchangeRateError ? (
+                    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-rose-200">
+                      <span>{exchangeRateError}</span>
+                      <button type="button" onClick={retryExchangeRate} disabled={exchangeRateLoading} className="font-bold underline underline-offset-2 disabled:opacity-50">Retry rate</button>
+                    </div>
+                  ) : exchangeRate ? (
+                    <p role="status" className={exchangeRate.stale ? 'text-amber-200' : 'text-gray-400'}>
+                      1 USD = {exchangeRate.rate.toFixed(2)} PKR · Updated {new Date(exchangeRate.updatedAt).toLocaleString()}
+                      {exchangeRate.stale ? ' · Showing a cached rate' : ''}
+                    </p>
+                  ) : (
+                    <p role="status" className="text-gray-400">Loading the latest USD/PKR market rate…</p>
+                  )}
+                </div>
               </fieldset>
 
               <footer className="flex flex-col-reverse gap-2 border-t border-white/[0.08] pt-4 sm:flex-row sm:justify-end">
                 <button type="button" onClick={closeMarketModal} className="min-h-10 rounded-lg border border-white/[0.1] px-4 text-sm font-medium text-gray-300 transition-colors hover:bg-white/[0.05]">Cancel</button>
-                <button type="submit" disabled={isMarketSaving} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200 disabled:cursor-wait disabled:opacity-60">
+                <button type="submit" disabled={isMarketSaving || !exchangeRate || Boolean(exchangeRateError)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-bold text-black transition-colors hover:bg-amber-200 disabled:cursor-wait disabled:opacity-60">
                   <Save className="h-4 w-4" aria-hidden="true" /> {isMarketSaving ? 'Saving…' : 'Save package'}
                 </button>
               </footer>

@@ -97,7 +97,7 @@ const blogSchema = new mongoose.Schema({
                 if (this.thumbnailPublicId) return isCloudinaryBlogMedia(value, "image", this.thumbnailPublicId);
                 return safeImageSource(value);
             },
-            message: "Blog thumbnails must use a secure image URL or a matching Cloudinary upload."
+            message: "Blog thumbnails must use an HTTPS media URL or a matching Cloudinary upload."
         }
     },
     shortDesc: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 },

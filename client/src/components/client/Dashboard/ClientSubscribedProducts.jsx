@@ -23,6 +23,7 @@ import Sidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { API_BASE_URL } from '../../../config/api.js';
 import { useAppContext } from '../../../context/AppContext.jsx';
+import ProductMedia from '../../ProductMedia.jsx';
 
 const formatDate = (date) => {
   if (!date) return 'Lifetime';
@@ -361,7 +362,13 @@ const ClientSubscribedProducts = () => {
                   <article key={subscription.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#101722]/95 shadow-xl transition hover:-translate-y-1 hover:border-cyan-300/25">
                     <div className="relative h-40 overflow-hidden sm:h-48">
                       {subscription.mediaUrl ? (
-                        <img src={subscription.mediaUrl} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-105" />
+                        <ProductMedia
+                          url={subscription.mediaUrl}
+                          title={subscription.title}
+                          className="h-full w-full"
+                          mediaClassName="h-full w-full object-cover"
+                          showExternalLink
+                        />
                       ) : (
                         <div className="flex h-full items-center justify-center bg-gradient-to-br from-cyan-500/20 to-violet-500/20">
                           <Bot className="h-12 w-12 text-cyan-200" />

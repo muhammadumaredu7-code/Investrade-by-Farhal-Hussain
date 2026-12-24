@@ -21,6 +21,7 @@ import { useAuth } from '../../../context/authContext.js';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { requestBlogApi } from '../../../utils/blogApi.js';
 import { isBlogVideoEmbedUrl } from '../../../utils/blogMedia.js';
+import BlogThumbnailMedia from '../../BlogThumbnailMedia.jsx';
 
 const BlogDetail = () => {
   const { id } = useParams();
@@ -254,29 +255,27 @@ const BlogDetail = () => {
                   />
                 )
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setPlayingVideoBlogId(blog.id)}
-                  aria-label={`Play ${blog.title}`}
-                  className="relative z-10 block aspect-video w-full overflow-hidden bg-black text-white"
-                >
-                  {blog.thumbnailUrl ? (
-                    <img
-                      src={blog.thumbnailUrl}
-                      alt={`${blog.title} video thumbnail`}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#0b1c0b] to-black text-sm font-bold text-emerald-100">
-                      Video preview
-                    </span>
-                  )}
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors hover:bg-black/35">
+                <div className="relative z-10 aspect-video w-full overflow-hidden bg-black text-white">
+                  <BlogThumbnailMedia
+                    url={blog.thumbnailUrl || blog.mediaUrl}
+                    fallbackUrl={blog.thumbnailUrl ? blog.mediaUrl : ''}
+                    title={`${blog.title} video thumbnail`}
+                    loading="eager"
+                    fetchPriority="high"
+                    className="absolute inset-0"
+                    mediaClassName="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPlayingVideoBlogId(blog.id)}
+                    aria-label={`Play ${blog.title}`}
+                    className="absolute inset-0 flex items-center justify-center bg-black/20 text-white transition-colors hover:bg-black/35"
+                  >
                     <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/60 bg-black/70 text-white shadow-xl">
                       <Play className="ml-1 h-7 w-7 fill-current" />
                     </span>
-                  </span>
-                </button>
+                  </button>
+                </div>
               )
             ) : (
               <img

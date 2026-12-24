@@ -247,6 +247,11 @@ const VipGroups = () => {
                     </div>
 
                     <div className="space-y-0.5">
+                      {pkg.basePricePKR && pkg.basePricePKR !== pkg.pricePKR && (
+                        <p className="text-xs font-semibold text-gray-500">
+                          <s>{pkg.basePricePKR} ({pkg.basePriceUSD})</s>
+                        </p>
+                      )}
                       <div className="text-2xl sm:text-3xl font-black text-[#a3e635]">
                         {pkg.pricePKR}
                       </div>

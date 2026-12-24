@@ -14,7 +14,13 @@ import {
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
-import { getProductVideoEmbedUrl } from '../../../utils/productVideo.js';
+import ProductMedia from '../../ProductMedia.jsx';
+import {
+  getProductMediaType,
+  getProductVideoEmbedUrl,
+  isDirectProductVideoUrl,
+  isSupportedProductVideoUrl
+} from '../../../utils/productVideo.js';
 import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
 const ProductDetail = () => {
@@ -117,9 +123,13 @@ const ProductDetail = () => {
     return new Date(item.expiresAt).getTime() > currentTime;
   });
   const howItWorksVideoUrl = product.howItWorksVideoUrl || '';
+  const howItWorksMediaType = getProductMediaType(howItWorksVideoUrl);
   const howItWorksEmbedUrl = product.howItWorksVideoSource === 'cloudinary'
     ? ''
     : getProductVideoEmbedUrl(howItWorksVideoUrl);
+  const isDirectHowItWorksVideo = product.howItWorksVideoSource === 'cloudinary'
+    || isDirectProductVideoUrl(howItWorksVideoUrl);
+  const isSafeHowItWorksVideoUrl = isSupportedProductVideoUrl(howItWorksVideoUrl);
 
   const handlePaymentSubmit = async (paymentMethod) => {
     setCheckoutError('');
@@ -219,10 +229,12 @@ const ProductDetail = () => {
             <div className="lg:col-span-5 relative group">
               <div className="absolute -inset-2 bg-gradient-to-r from-[#a3e635]/30 to-[#84cc16]/30 rounded-3xl blur-xl opacity-75"></div>
               <div className="relative rounded-3xl overflow-hidden border border-[#a3e635]/40 shadow-2xl h-80">
-                <img
-                  src={product.mediaUrl}
-                  alt={product.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                <ProductMedia
+                  url={product.mediaUrl}
+                  title={product.title}
+                  className="h-full w-full"
+                  mediaClassName="h-full w-full object-cover"
+                  showExternalLink
                 />
               </div>
             </div>
@@ -251,14 +263,14 @@ const ProductDetail = () => {
                   className="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl border border-[#a3e635]/35 bg-[#a3e635]/10 px-4 py-2.5 text-xs font-extrabold text-[#d9f99d] shadow-[0_0_22px_rgba(163,230,53,0.12)] transition hover:border-[#a3e635]/60 hover:bg-[#a3e635]/15 focus:outline-none focus:ring-2 focus:ring-[#a3e635]/50"
                 >
                   <Video className="h-4 w-4" />
-                  {isHowItWorksVideoOpen ? 'Hide Video' : 'View/Watch Now'}
+                  {isHowItWorksVideoOpen ? 'Hide Media' : 'View Media'}
                 </button>
               </div>
               <div id="how-it-works-video" hidden={!isHowItWorksVideoOpen}>
                 {isHowItWorksVideoOpen && (
                   <div className="p-3 sm:p-5 lg:p-7">
                     <div className="mx-auto aspect-video w-full max-w-5xl overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_16px_50px_rgba(0,0,0,0.45)]">
-                      {product.howItWorksVideoSource === 'cloudinary' ? (
+                      {isDirectHowItWorksVideo ? (
                         <video
                           src={howItWorksVideoUrl}
                           controls
@@ -266,6 +278,14 @@ const ProductDetail = () => {
                           preload="metadata"
                           className="h-full w-full object-contain"
                           aria-label={`How AI Bot Works: ${product.title}`}
+                        />
+                      ) : howItWorksMediaType === 'image' || howItWorksMediaType === 'audio' ? (
+                        <ProductMedia
+                          url={howItWorksVideoUrl}
+                          title={`${product.title} walkthrough`}
+                          className="h-full w-full"
+                          mediaClassName="h-full w-full object-contain"
+                          showExternalLink
                         />
                       ) : howItWorksEmbedUrl ? (
                         <iframe
@@ -276,19 +296,23 @@ const ProductDetail = () => {
                           referrerPolicy="strict-origin-when-cross-origin"
                           allowFullScreen
                         />
-                      ) : (
+                      ) : isSafeHowItWorksVideoUrl ? (
                         <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center">
                           <Video className="h-9 w-9 text-[#a3e635]" />
-                          <p className="text-sm text-gray-300">This video can be opened from its original source.</p>
+                          <p className="text-sm text-gray-300">This media can be opened from its original source.</p>
                           <a
                             href={howItWorksVideoUrl}
                             target="_blank"
                             rel="noreferrer"
                             className="rounded-xl bg-[#a3e635] px-4 py-2.5 text-xs font-extrabold text-black transition hover:bg-lime-300"
                           >
-                            Open video
+                            Open media
                           </a>
                         </div>
+                      ) : (
+                        <p role="status" className="px-5 text-center text-sm text-gray-300">
+                          This video link is unavailable. Please contact support.
+                        </p>
                       )}
                     </div>
                   </div>
@@ -367,6 +391,11 @@ const ProductDetail = () => {
                         </span>
                       )}
                       <span className="block text-xs font-semibold text-gray-300">{plan.duration}</span>
+                      {plan.basePricePKR && plan.basePricePKR !== plan.pricePKR && (
+                        <span className="mt-2 block text-[10px] text-gray-500 line-through">
+                          {plan.basePricePKR}{plan.basePriceUSD ? ` (${plan.basePriceUSD})` : ''}
+                        </span>
+                      )}
                       <span className="mt-2 block text-lg font-black text-[#a3e635]">{plan.pricePKR}</span>
                       <span className="mt-0.5 block text-xs font-medium text-gray-400">{plan.priceUSD}</span>
                       {plan.discount && <span className="mt-2 block text-[10px] font-semibold text-emerald-200">{plan.discount}</span>}

@@ -333,6 +333,12 @@ const CourseDetail = () => {
                     </span>
                   </div>
 
+                  {currentModule?.description && (
+                    <p className="rounded-xl border border-white/[0.08] bg-[#040e04] px-4 py-3 text-sm leading-relaxed text-gray-300">
+                      {currentModule.description}
+                    </p>
+                  )}
+
                   {renderVideoEmbed(currentModule?.videoUrl)}
                 </div>
               ) : (
@@ -407,9 +413,12 @@ const CourseDetail = () => {
                           : 'bg-[#081806] border-[#a3e635]/20 text-gray-300 hover:border-[#a3e635]/40'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex min-w-0 items-start gap-2.5">
                         <PlayCircle className={`w-4 h-4 ${activeModuleIndex === idx && hasAccess ? 'text-[#a3e635]' : 'text-gray-500'}`} />
-                        <span className="text-xs font-extrabold line-clamp-1">{mod.title}</span>
+                        <span className="min-w-0">
+                          <span className="block text-xs font-extrabold line-clamp-1">{mod.title}</span>
+                          {mod.description && <span className="mt-1 block text-[10px] leading-relaxed text-gray-400">{mod.description}</span>}
+                        </span>
                       </div>
 
                       {hasAccess ? (

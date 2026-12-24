@@ -26,13 +26,21 @@ import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { isSupportedProductVideoUrl } from '../../utils/productVideo.js';
+import { calculateVipPlanPrices } from '../../utils/currency.js';
+import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
+import ProductMedia from '../../components/ProductMedia.jsx';
 
 const getProductPricingPlans = (product) => (
   Array.isArray(product.pricingPlans) && product.pricingPlans.length
-    ? product.pricingPlans.map((plan, index) => ({ ...plan, id: plan.id || `${product.id}-plan-${index}` }))
+    ? product.pricingPlans.map((plan, index) => ({
+        ...plan,
+        id: plan.id || `${product.id}-plan-${index}`,
+        basePricePKR: plan.basePricePKR || plan.pricePKR || ''
+      }))
     : [{
         id: 'standard',
         duration: 'Standard',
+        basePricePKR: product.pricePKR || '',
         pricePKR: product.pricePKR || '',
         priceUSD: product.priceUSD || '',
         discount: '',
@@ -96,6 +104,7 @@ const AdminProducts = () => {
     productsError,
     refreshProducts
   } = useAppContext();
+  const { exchangeRate, exchangeRateLoading, exchangeRateError, retryExchangeRate } = useUsdPkrRate();
   const data = dummyData.productsPage;
   const [activeTab, setActiveTab] = useState('manage'); // 'manage' or 'purchases'
 
@@ -124,7 +133,7 @@ const AdminProducts = () => {
     category: 'Bots & Signals',
     badge: 'POPULAR',
     shortDesc: '',
-    pricingPlans: [{ id: 'new-plan', duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }],
+    pricingPlans: [{ id: 'new-plan', duration: '', basePricePKR: '', discount: '', isPopular: false }],
     winRate: '88%',
     subscribers: '100+',
     mediaUrl: '',
@@ -206,7 +215,7 @@ const AdminProducts = () => {
         category: 'Bots & Signals',
         badge: 'NEW BOT',
         shortDesc: '',
-        pricingPlans: [{ id: 'new-plan', duration: '1 Month', pricePKR: '', priceUSD: '', discount: '', isPopular: false }],
+        pricingPlans: [{ id: 'new-plan', duration: '1 Month', basePricePKR: '', discount: '', isPopular: false }],
         winRate: '85.0%',
         subscribers: '50+',
         mediaUrl: '',
@@ -222,19 +231,30 @@ const AdminProducts = () => {
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (!exchangeRate?.rate) {
+      triggerToast('The live USD/PKR rate is unavailable. Retry the rate before saving.');
+      return;
+    }
+
     const pricingPlans = productForm.pricingPlans
       .map((plan) => ({
         ...plan,
         duration: plan.duration.trim(),
-        pricePKR: plan.pricePKR.trim(),
-        priceUSD: plan.priceUSD.trim(),
         discount: plan.discount.trim()
-      }));
+      }))
+      .map((plan) => {
+        const prices = calculateVipPlanPrices(plan.basePricePKR, exchangeRate.rate, plan.discount);
+        return prices ? { ...plan, ...prices } : { ...plan, pricePKR: '', priceUSD: '' };
+      });
 
     if (!productForm.title.trim() || (!productImageFile && !productForm.mediaUrl.trim()) || pricingPlans.length === 0 || pricingPlans.some((plan) => (
-      !plan.duration || !plan.pricePKR || !plan.priceUSD
+      !plan.duration || !String(plan.basePricePKR || '').trim() || !plan.pricePKR || !plan.priceUSD
     ))) {
-      triggerToast('Add a product image, product name, and complete every pricing plan.');
+      triggerToast('Add product media, product name, and valid prices for every pricing plan.');
+      return;
+    }
+    if (!productImageFile && !isSupportedProductVideoUrl(productForm.mediaUrl.trim())) {
+      triggerToast('Enter a valid public HTTPS product media URL or upload an image.');
       return;
     }
     const keepsExistingCloudinaryVideo = editingProduct?.howItWorksVideoSource === 'cloudinary'
@@ -245,7 +265,7 @@ const AdminProducts = () => {
       && !keepsExistingCloudinaryVideo
       && !isSupportedProductVideoUrl(productForm.howItWorksVideoUrl.trim())
     ) {
-      triggerToast('Use a secure YouTube, Instagram, Facebook, or Google Drive video link.');
+      triggerToast('Enter a valid HTTPS video link. Temporary blob links cannot be shared; use a public media URL instead.');
       return;
     }
 
@@ -337,7 +357,7 @@ const AdminProducts = () => {
       ...current,
       pricingPlans: [
         ...current.pricingPlans,
-        { id: `plan-${Date.now()}-${current.pricingPlans.length}`, duration: '', pricePKR: '', priceUSD: '', discount: '', isPopular: false }
+        { id: `plan-${Date.now()}-${current.pricingPlans.length}`, duration: '', basePricePKR: '', discount: '', isPopular: false }
       ]
     }));
   };
@@ -608,10 +628,11 @@ const AdminProducts = () => {
                 <div>
                   {/* Media Banner */}
                   <div className="h-48 w-full overflow-hidden relative">
-                    <img
-                      src={prod.mediaUrl}
-                      alt={prod.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    <ProductMedia
+                      url={prod.mediaUrl}
+                      title={prod.title}
+                      controls={false}
+                      className="h-full w-full"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#080702] via-transparent to-transparent opacity-90"></div>
 
@@ -1026,25 +1047,27 @@ const AdminProducts = () => {
               <div className="space-y-3 rounded-2xl border border-amber-400/20 bg-[#0d0b03] p-4">
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-extrabold text-white">
-                    <ImagePlus className="h-4 w-4 text-amber-300" /> Product image
+                    <ImagePlus className="h-4 w-4 text-amber-300" /> Product media
                   </h3>
                   <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
-                    Upload an image up to 5 MB or paste a direct image URL.
+                    Upload an image up to 5 MB or use a public HTTPS image, video, audio, or provider URL.
                   </p>
                 </div>
 
                 <div className="relative h-40 overflow-hidden rounded-xl border border-white/10 bg-black/30">
                   {productForm.mediaUrl && !imagePreviewError ? (
-                    <img
-                      src={productForm.mediaUrl}
-                      alt="Product preview"
-                      className="h-full w-full object-cover"
-                      onError={() => setImagePreviewError(true)}
+                    <ProductMedia
+                      url={productForm.mediaUrl}
+                      title="Product preview"
+                      className="h-full w-full"
+                      mediaClassName="h-full w-full object-cover"
+                      onMediaError={() => setImagePreviewError(true)}
+                      showExternalLink
                     />
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-2 text-gray-500">
                       <ImagePlus className="h-8 w-8" />
-                      <span className="text-xs">Image preview</span>
+                      <span className="text-xs">Media preview</span>
                     </div>
                   )}
                   <label className="absolute bottom-3 right-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/15 bg-black/75 px-3 py-2 text-xs font-bold text-white backdrop-blur transition hover:border-amber-300/40 hover:text-amber-200">
@@ -1060,10 +1083,10 @@ const AdminProducts = () => {
                 </div>
 
                 <label className="block space-y-1 text-[10px] font-semibold text-gray-400">
-                  Image URL
+                  Media URL
                   <input
                     type="url"
-                    placeholder="https://example.com/product-image.jpg"
+                    placeholder="https://example.com/product-media.mp4"
                     value={productForm.mediaUrl}
                     onChange={(event) => {
                       setProductImageFile(null);
@@ -1097,10 +1120,10 @@ const AdminProducts = () => {
                 {isVideoSectionOpen && (
                   <div className="space-y-3 border-t border-amber-300/20 p-4">
                     <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-amber-100">YouTube, Instagram, Facebook, or Google Drive link</label>
+                      <label className="text-[11px] font-bold text-amber-100">Media URL</label>
                       <input
                         type="url"
-                        placeholder="https://youtu.be/... or https://drive.google.com/file/d/..."
+                        placeholder="Paste a public HTTPS image, audio, video, or provider link"
                         value={productForm.howItWorksVideoUrl}
                         onChange={(event) => {
                           setProductVideoFile(null);
@@ -1109,7 +1132,7 @@ const AdminProducts = () => {
                         className="w-full rounded-xl border border-amber-300/25 bg-black/35 px-3 py-2.5 text-xs text-white outline-none transition placeholder:text-gray-600 focus:border-amber-200/70"
                       />
                       <p className="text-[10px] leading-relaxed text-gray-400">
-                        Google Drive videos must allow viewers to open the link. Add a link or upload a file, not both.
+                        Use a public HTTPS image, audio, video, or provider link. Temporary blob links are not shareable. Google Drive links must be accessible to viewers. Add a link or upload a video, not both.
                       </p>
                     </div>
 
@@ -1159,7 +1182,7 @@ const AdminProducts = () => {
                       <CalendarDays className="h-4 w-4 text-amber-300" /> Duration pricing
                     </h3>
                     <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
-                      Set a separate PKR and USD price for every subscription duration.
+                      Enter the original PKR price. USD and discounted prices update automatically using the live rate.
                     </p>
                   </div>
                   <button
@@ -1186,25 +1209,32 @@ const AdminProducts = () => {
                         />
                       </label>
                       <label className="space-y-1 text-[10px] font-semibold text-gray-400">
-                        PKR price *
+                        Base price PKR *
                         <input
                           type="text"
                           required
                           placeholder="e.g. 12,000 PKR"
-                          value={plan.pricePKR}
-                          onChange={(event) => updatePricingPlan(plan.id, 'pricePKR', event.target.value)}
+                          value={plan.basePricePKR || ''}
+                          onChange={(event) => updatePricingPlan(plan.id, 'basePricePKR', event.target.value)}
                           className="w-full rounded-lg border border-amber-400/20 bg-[#121003] px-3 py-2 text-xs font-mono text-white outline-none focus:border-amber-300/60"
                         />
                       </label>
                       <label className="space-y-1 text-[10px] font-semibold text-gray-400">
-                        USD price *
+                        Final price PKR
                         <input
                           type="text"
-                          required
-                          placeholder="e.g. $45"
-                          value={plan.priceUSD}
-                          onChange={(event) => updatePricingPlan(plan.id, 'priceUSD', event.target.value)}
-                          className="w-full rounded-lg border border-amber-400/20 bg-[#121003] px-3 py-2 text-xs font-mono text-white outline-none focus:border-amber-300/60"
+                          readOnly
+                          value={calculateVipPlanPrices(plan.basePricePKR, exchangeRate?.rate, plan.discount)?.pricePKR || ''}
+                          className="w-full cursor-not-allowed rounded-lg border border-amber-400/20 bg-[#121003] px-3 py-2 text-xs font-mono text-gray-400 outline-none"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[10px] font-semibold text-gray-400">
+                        Final price USD
+                        <input
+                          type="text"
+                          readOnly
+                          value={calculateVipPlanPrices(plan.basePricePKR, exchangeRate?.rate, plan.discount)?.priceUSD || ''}
+                          className="w-full cursor-not-allowed rounded-lg border border-amber-400/20 bg-[#121003] px-3 py-2 text-xs font-mono text-gray-400 outline-none"
                         />
                       </label>
                       <label className="space-y-1 text-[10px] font-semibold text-gray-400">
@@ -1240,6 +1270,25 @@ const AdminProducts = () => {
                       </div>
                     </div>
                   ))}
+                </div>
+                <div className="rounded-lg border border-white/[0.08] bg-black/20 px-3 py-2 text-[10px]">
+                  {exchangeRateError ? (
+                    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-rose-200">
+                      <span>{exchangeRateError}</span>
+                      <button type="button" onClick={retryExchangeRate} disabled={exchangeRateLoading} className="font-bold underline underline-offset-2 disabled:opacity-50">
+                        Retry rate
+                      </button>
+                    </div>
+                  ) : exchangeRate ? (
+                    <p role="status" className={exchangeRate.stale ? 'text-amber-200' : 'text-gray-400'}>
+                      1 USD = {exchangeRate.rate.toFixed(2)} PKR · Updated {new Date(exchangeRate.updatedAt).toLocaleString()}
+                      {exchangeRate.stale ? ' · Using the last available rate' : ''}
+                    </p>
+                  ) : (
+                    <p role="status" className="text-gray-400">
+                      {exchangeRateLoading ? 'Loading the live USD/PKR rate...' : 'The USD/PKR rate is unavailable.'}
+                    </p>
+                  )}
                 </div>
               </div>
 

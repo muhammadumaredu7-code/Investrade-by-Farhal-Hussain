@@ -1,19 +1,3 @@
-const supportedVideoHosts = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'youtu.be',
-  'youtube-nocookie.com',
-  'www.youtube-nocookie.com',
-  'instagram.com',
-  'www.instagram.com',
-  'facebook.com',
-  'www.facebook.com',
-  'm.facebook.com',
-  'fb.watch',
-  'drive.google.com'
-]);
-
 const parseVideoUrl = (value) => {
   try {
     const url = new URL(value);
@@ -21,7 +5,8 @@ const parseVideoUrl = (value) => {
       url.protocol !== 'https:'
       || url.username
       || url.password
-      || !supportedVideoHosts.has(url.hostname.toLowerCase())
+      || !url.hostname
+      || value.length > 2048
     ) {
       return null;
     }
@@ -32,6 +17,23 @@ const parseVideoUrl = (value) => {
 };
 
 export const isSupportedProductVideoUrl = (value) => Boolean(parseVideoUrl(value));
+
+export const isDirectProductVideoUrl = (value) => {
+  const url = parseVideoUrl(value);
+  return Boolean(url && /\.(?:mp4|m4v|webm|ogv|mov|m3u8)$/i.test(url.pathname));
+};
+
+export const getProductMediaType = (value) => {
+  if (typeof value === 'string' && /^data:image\/[^;]+;base64,/i.test(value)) return 'image';
+  const url = parseVideoUrl(value);
+  if (!url) return 'link';
+
+  if (/\.(?:png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(url.pathname)) return 'image';
+  if (/\.(?:mp3|m4a|wav|aac|flac|ogg|oga)$/i.test(url.pathname)) return 'audio';
+  if (isDirectProductVideoUrl(value)) return 'video';
+  if (getProductVideoEmbedUrl(value)) return 'embed';
+  return 'link';
+};
 
 export const getProductVideoEmbedUrl = (value) => {
   const url = parseVideoUrl(value);
@@ -60,6 +62,17 @@ export const getProductVideoEmbedUrl = (value) => {
     const fileId = url.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)/)?.[1] || url.searchParams.get('id');
     return fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview` : '';
   }
+
+  if (host === 'vimeo.com' || host === 'www.vimeo.com') {
+    const videoId = url.pathname.match(/^\/(\d+)\/?$/)?.[1];
+    return videoId ? `https://player.vimeo.com/video/${videoId}` : '';
+  }
+
+  if (host === 'player.vimeo.com' && /^\/video\/\d+\/?$/.test(url.pathname)) {
+    return url.href;
+  }
+
+  if (isDirectProductVideoUrl(value)) return '';
 
   return '';
 };

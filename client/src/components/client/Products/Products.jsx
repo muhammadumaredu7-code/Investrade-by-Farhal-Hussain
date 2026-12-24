@@ -9,6 +9,7 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
+import ProductMedia from '../../ProductMedia.jsx';
 
 const Products = () => {
   const data = dummyData.productsPage;
@@ -104,8 +105,17 @@ const Products = () => {
 
           {/* ---------------- 3. PRODUCTS GRID ---------------- */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {filteredProducts.map((product) => (
-              <Link
+            {filteredProducts.map((product) => {
+              const firstPlan = product.pricingPlans?.[0];
+              const basePricePKR = firstPlan?.basePricePKR;
+              const basePriceUSD = firstPlan?.basePriceUSD;
+              const hasDiscountedPrice = Boolean(
+                basePricePKR
+                && firstPlan?.pricePKR
+                && basePricePKR !== firstPlan.pricePKR
+              );
+
+              return <Link
                 key={product.id}
                 to={`/product/${product.id}`}
                 className="rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/25 overflow-hidden hover:border-[#a3e635]/60 transition-all duration-500 group hover:-translate-y-2 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-2xl flex flex-col justify-between"
@@ -113,10 +123,11 @@ const Products = () => {
                 <div>
                   {/* Media Thumbnail & Badges */}
                   <div className="h-60 w-full overflow-hidden relative">
-                    <img
-                      src={product.mediaUrl}
-                      alt={product.title}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                    <ProductMedia
+                      url={product.mediaUrl}
+                      title={product.title}
+                      controls={false}
+                      className="h-full w-full"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-transparent to-transparent opacity-90"></div>
 
@@ -158,9 +169,22 @@ const Products = () => {
                   <div>
                     <div className="text-[10px] text-gray-400 font-bold uppercase">Pricing Model</div>
                     <div className="text-sm font-extrabold text-[#a3e635]">
-                      {product.pricingPlans?.[0]?.pricePKR || product.pricePKR}
-                      {product.pricingPlans?.[0]?.duration ? ` / ${product.pricingPlans[0].duration}` : ''}
+                      {firstPlan?.pricePKR || product.pricePKR}
+                      {firstPlan?.duration ? ` / ${firstPlan.duration}` : ''}
                     </div>
+                    {firstPlan?.priceUSD && (
+                      <div className="mt-0.5 text-[10px] text-gray-400">{firstPlan.priceUSD}</div>
+                    )}
+                    {firstPlan?.discount && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px]">
+                        {hasDiscountedPrice && (
+                          <span className="text-gray-500 line-through">
+                            {basePricePKR}{basePriceUSD ? ` (${basePriceUSD})` : ''}
+                          </span>
+                        )}
+                        <span className="font-bold text-emerald-300">{firstPlan.discount}</span>
+                      </div>
+                    )}
                     {product.pricingPlans?.length > 1 && (
                       <div className="mt-1 text-[10px] text-gray-400">
                         {product.pricingPlans.length} duration options
@@ -173,8 +197,8 @@ const Products = () => {
                     <ArrowRight className="w-4 h-4 text-[#a3e635] group-hover:translate-x-1.5 transition-transform" />
                   </div>
                 </div>
-              </Link>
-            ))}
+              </Link>;
+            })}
           </div>
 
           {!productsLoading && !productsError && filteredProducts.length === 0 && (

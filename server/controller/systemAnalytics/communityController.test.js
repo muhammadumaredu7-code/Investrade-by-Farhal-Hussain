@@ -95,6 +95,38 @@ test("community post model supports text-only posts with persisted member likes"
     assert.deepEqual(post.likedBy, []);
 });
 
+test("community post model accepts all supported media types and an optional video thumbnail", async () => {
+    const post = new CommunityPost({
+        id: "post-media",
+        author: { name: "Team Member" },
+        category: "General Market",
+        content: "A video with a custom preview",
+        mediaUrl: "https://media.example.com/market-update",
+        mediaType: "video",
+        thumbnailUrl: "https://media.example.com/market-update-poster.jpg"
+    });
+
+    await post.validate();
+    assert.equal(post.thumbnailUrl, "https://media.example.com/market-update-poster.jpg");
+
+    const invalidThumbnail = new CommunityPost({
+        ...post.toObject(),
+        mediaType: "image"
+    });
+    await assert.rejects(invalidThumbnail.validate(), (error) => Boolean(error.errors.thumbnailUrl));
+
+    const audioPost = new CommunityPost({
+        id: "post-audio",
+        author: { name: "Team Member" },
+        category: "General Market",
+        content: "An audio market update",
+        mediaUrl: "https://media.example.com/market-update.mp3",
+        mediaType: "audio"
+    });
+    await audioPost.validate();
+    assert.equal(audioPost.mediaType, "audio");
+});
+
 test("community page endpoint returns default copy before an admin saves page settings", async () => {
     replaceContentMethod("findById", () => ({ lean: async () => null }));
     replaceMethod("find", () => ({
@@ -121,6 +153,9 @@ test("community feed refreshes the signed-in profile and hides liker identifiers
         lean: async () => [{
             id: "post-1",
             author: { userId: "member-2", name: "Old Name", role: "Community Member", avatar: "" },
+            mediaUrl: "https://media.example.com/market-update.mp4",
+            mediaType: "video",
+            thumbnailUrl: "https://media.example.com/market-update-poster.jpg",
             likesCount: 2,
             likedBy: ["member-1", "member-2"],
             comments: [{ id: "comment-1", userId: "member-2", text: "Good setup" }]
@@ -133,6 +168,7 @@ test("community feed refreshes the signed-in profile and hides liker identifiers
         query: { page: "1", limit: "20" },
         user: {
             _id: "member-2",
+            role: "client",
             name: "Updated Member",
             username: "updated-handle",
             image: "https://example.com/updated-avatar.png"
@@ -142,6 +178,8 @@ test("community feed refreshes the signed-in profile and hides liker identifiers
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.initialPosts[0].isLiked, true);
     assert.equal(response.body.initialPosts[0].likesCount, 2);
+    assert.equal(response.body.initialPosts[0].mediaType, "video");
+    assert.equal(response.body.initialPosts[0].thumbnailUrl, "https://media.example.com/market-update-poster.jpg");
     assert.equal("likedBy" in response.body.initialPosts[0], false);
     assert.equal(response.body.initialPosts[0].author.name, "Updated Member");
     assert.equal(response.body.initialPosts[0].author.avatar, "https://example.com/updated-avatar.png");
@@ -194,7 +232,8 @@ test("authenticated community posts use the account profile and allow no image",
             _id: "member-1",
             name: "Verified Account",
             username: "market-member",
-            image: "https://example.com/avatar.png"
+            image: "https://example.com/avatar.png",
+            role: "team_member"
         },
         body: {
             category: "Technical Analysis",
@@ -206,6 +245,7 @@ test("authenticated community posts use the account profile and allow no image",
     assert.equal(response.statusCode, 201);
     assert.equal(createdPost.author.userId, "member-1");
     assert.equal(createdPost.author.name, "Verified Account");
+    assert.equal(createdPost.author.role, "Team Member");
     assert.equal(createdPost.author.avatar, "https://example.com/avatar.png");
     assert.equal(createdPost.content, "Watching the key support level.");
     assert.equal(createdPost.image, "");
@@ -221,7 +261,7 @@ test("community post creation rejects client-supplied identity and non-HTTPS ima
 
     const identityResponse = createResponse();
     await createPublicCommunityPost({
-        user: { _id: "member-1", name: "Account Name" },
+        user: { _id: "member-1", name: "Account Name", role: "team_member" },
         body: {
             category: "General Market",
             content: "A market update",
@@ -232,7 +272,7 @@ test("community post creation rejects client-supplied identity and non-HTTPS ima
 
     const imageResponse = createResponse();
     await createPublicCommunityPost({
-        user: { _id: "member-1", name: "Account Name" },
+        user: { _id: "member-1", name: "Account Name", role: "team_member" },
         body: {
             category: "General Market",
             content: "A market update",
@@ -244,7 +284,7 @@ test("community post creation rejects client-supplied identity and non-HTTPS ima
 
     const mediaResponse = createResponse();
     await createPublicCommunityPost({
-        user: { _id: "member-1", name: "Account Name" },
+        user: { _id: "member-1", name: "Account Name", role: "team_member" },
         body: {
             category: "General Market",
             content: "A market update",
@@ -254,6 +294,29 @@ test("community post creation rejects client-supplied identity and non-HTTPS ima
         }
     }, mediaResponse);
     assert.equal(mediaResponse.statusCode, 400);
+    assert.equal(createCalled, false);
+});
+
+test("community clients cannot publish posts or request media uploads", async () => {
+    let createCalled = false;
+    replaceMethod("create", async () => {
+        createCalled = true;
+    });
+    const client = { _id: "client-1", role: "client" };
+
+    const postResponse = createResponse();
+    await createPublicCommunityPost({
+        user: client,
+        body: {
+            category: "General Market",
+            content: "A client post"
+        }
+    }, postResponse);
+    assert.equal(postResponse.statusCode, 403);
+
+    const uploadResponse = createResponse();
+    await createCommunityMediaUploadSignature({ user: client, body: { mediaType: "video" } }, uploadResponse);
+    assert.equal(uploadResponse.statusCode, 403);
     assert.equal(createCalled, false);
 });
 
@@ -270,7 +333,10 @@ test("community media upload signatures are scoped to the community folder", asy
     };
 
     const response = createResponse();
-    await createCommunityMediaUploadSignature({ body: { mediaType: "video" } }, response);
+    await createCommunityMediaUploadSignature({
+        user: { _id: "member-1", role: "team_member" },
+        body: { mediaType: "video" }
+    }, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.upload.cloudName, "demo-cloud");
@@ -293,7 +359,7 @@ test("community posts persist signed Cloudinary media URLs and types", async () 
     const publicId = "investrade/community/123e4567-e89b-42d3-a456-426614174000";
     const response = createResponse();
     await createPublicCommunityPost({
-        user: { _id: "member-1", name: "Account Name" },
+        user: { _id: "member-1", name: "Account Name", role: "team_member" },
         body: {
             category: "General Market",
             content: "A market update with video",
@@ -308,6 +374,40 @@ test("community posts persist signed Cloudinary media URLs and types", async () 
     assert.equal(createdPost.mediaUrl, response.body.post.mediaUrl);
     assert.equal(createdPost.mediaPublicId, publicId);
     assert.equal(response.body.post.mediaType, "video");
+});
+
+test("community posts accept public HTTPS audio, provider links, and video thumbnails", async () => {
+    const createdPosts = [];
+    replaceMethod("create", async (payload) => {
+        createdPosts.push(payload);
+        return payload;
+    });
+    const examples = [
+        { mediaType: "audio", mediaUrl: "https://media.example.com/update.mp3" },
+        { mediaType: "embed", mediaUrl: "https://youtu.be/AbC_123" },
+        { mediaType: "link", mediaUrl: "https://media.example.com/market-resource" },
+        {
+            mediaType: "video",
+            mediaUrl: "https://media.example.com/market-update",
+            thumbnailUrl: "https://media.example.com/market-update-poster.jpg"
+        }
+    ];
+
+    for (const [index, media] of examples.entries()) {
+        const response = createResponse();
+        await createPublicCommunityPost({
+            user: { _id: "member-1", name: "Team Member", role: "team_member" },
+            body: {
+                category: "General Market",
+                content: `Media example ${index + 1}`,
+                ...media
+            }
+        }, response);
+        assert.equal(response.statusCode, 201);
+    }
+
+    assert.deepEqual(createdPosts.map((post) => post.mediaType), ["audio", "embed", "link", "video"]);
+    assert.equal(createdPosts[3].thumbnailUrl, "https://media.example.com/market-update-poster.jpg");
 });
 
 test("admin community post edits save and remove validated Cloudinary media", async () => {
@@ -364,6 +464,57 @@ test("admin community post edits save and remove validated Cloudinary media", as
     assert.equal(removeResponse.statusCode, 200);
     assert.equal(post.mediaUrl, "");
     assert.equal(post.mediaPublicId, "");
+});
+
+test("admin community post updates persist and clear external video thumbnails", async () => {
+    const post = {
+        id: "post-1",
+        author: { toObject: () => ({ name: "Team Member" }) },
+        category: "General Market",
+        content: "Original text",
+        image: "",
+        mediaUrl: "",
+        mediaType: "image",
+        mediaPublicId: "",
+        thumbnailUrl: "",
+        thumbnailPublicId: "",
+        comments: [],
+        likedBy: [],
+        likesCount: 0,
+        set(payload) { Object.assign(this, payload); },
+        async save() { return this; },
+        toObject() {
+            return { ...this, author: this.author };
+        }
+    };
+    replaceMethod("findOne", async () => post);
+
+    const mediaUrl = "https://media.example.com/market-update";
+    const thumbnailUrl = "https://media.example.com/market-update-poster.jpg";
+    const updateResponse = createResponse();
+    await updateCommunityPost({
+        params: { postId: "post-1" },
+        body: {
+            mediaUrl,
+            mediaType: "video",
+            mediaPublicId: "",
+            thumbnailUrl,
+            thumbnailPublicId: ""
+        }
+    }, updateResponse);
+
+    assert.equal(updateResponse.statusCode, 200);
+    assert.equal(post.mediaUrl, mediaUrl);
+    assert.equal(post.thumbnailUrl, thumbnailUrl);
+    assert.equal(post.thumbnailPublicId, "");
+
+    const removeResponse = createResponse();
+    await updateCommunityPost({
+        params: { postId: "post-1" },
+        body: { mediaUrl: "" }
+    }, removeResponse);
+    assert.equal(removeResponse.statusCode, 200);
+    assert.equal(post.thumbnailUrl, "");
 });
 
 test("admin can hide and restore a community post and individual comments", async () => {

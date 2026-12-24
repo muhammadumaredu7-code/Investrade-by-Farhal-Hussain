@@ -28,6 +28,8 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { contentIconMap, getContentIcon } from '../../components/client/ContentIcons.jsx';
+import BlogThumbnailMedia from '../../components/BlogThumbnailMedia.jsx';
+import CommunityPostMedia from '../../components/CommunityPostMedia.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
 import {
@@ -47,6 +49,7 @@ import {
   getCommunityMediaValidationError,
   uploadCommunityMedia
 } from '../../utils/communityMedia.js';
+import { getProductMediaType } from '../../utils/productVideo.js';
 
 const iconOptions = contentIconMap;
 
@@ -178,11 +181,19 @@ const ImageFieldEditor = ({ value, onChange }) => {
   );
 };
 
-const CommunityMediaFieldEditor = ({ value, mediaType, onChange, onUploadingChange }) => {
+const CommunityMediaFieldEditor = ({
+  value,
+  mediaType,
+  mediaPublicId,
+  thumbnailUrl,
+  thumbnailPublicId,
+  onChange,
+  onUploadingChange
+}) => {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
-  const handleUpload = async (event) => {
+  const handleMediaUpload = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -196,7 +207,12 @@ const CommunityMediaFieldEditor = ({ value, mediaType, onChange, onUploadingChan
     onUploadingChange(true);
     setUploadProgress(0);
     try {
-      onChange(await uploadCommunityMedia(file, setUploadProgress));
+      const media = await uploadCommunityMedia(file, setUploadProgress);
+      onChange({
+        ...media,
+        thumbnailUrl: media.mediaType === 'video' ? thumbnailUrl : '',
+        thumbnailPublicId: media.mediaType === 'video' ? thumbnailPublicId : ''
+      });
       toast.success('Community media uploaded to Cloudinary.');
     } catch (error) {
       console.error('Unable to upload community media.', error);
@@ -207,35 +223,172 @@ const CommunityMediaFieldEditor = ({ value, mediaType, onChange, onUploadingChan
     }
   };
 
+  const handleThumbnailUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const validationError = getCommunityMediaValidationError(file);
+    if (validationError || !file.type.startsWith('image/')) {
+      toast.error(validationError || 'Choose an image file for the video thumbnail.');
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange(true);
+    setUploadProgress(0);
+    try {
+      const thumbnail = await uploadCommunityMedia(file, setUploadProgress);
+      onChange({
+        mediaUrl: value,
+        mediaType,
+        mediaPublicId,
+        thumbnailUrl: thumbnail.mediaUrl,
+        thumbnailPublicId: thumbnail.mediaPublicId
+      });
+      toast.success('Video thumbnail uploaded to Cloudinary.');
+    } catch (error) {
+      console.error('Unable to upload community video thumbnail.', error);
+      toast.error(error.message || 'Community video thumbnail could not be uploaded.');
+    } finally {
+      setUploading(false);
+      onUploadingChange(false);
+    }
+  };
+
+  const updateMediaUrl = (mediaUrl) => {
+    const nextType = mediaUrl ? getProductMediaType(mediaUrl) : 'image';
+    onChange({
+      mediaUrl,
+      mediaType: nextType,
+      mediaPublicId: '',
+      thumbnailUrl: nextType === 'video' ? thumbnailUrl : '',
+      thumbnailPublicId: nextType === 'video' ? thumbnailPublicId : ''
+    });
+  };
+
+  const updateMediaType = (nextType) => {
+    onChange({
+      mediaUrl: value,
+      mediaType: nextType,
+      mediaPublicId,
+      thumbnailUrl: nextType === 'video' ? thumbnailUrl : '',
+      thumbnailPublicId: nextType === 'video' ? thumbnailPublicId : ''
+    });
+  };
+
+  const updateThumbnailUrl = (nextThumbnailUrl) => onChange({
+    mediaUrl: value,
+    mediaType,
+    mediaPublicId,
+    thumbnailUrl: nextThumbnailUrl,
+    thumbnailPublicId: ''
+  });
+
   return (
     <div className="space-y-3">
+      <input
+        type="url"
+        value={value}
+        disabled={uploading}
+        onChange={(event) => updateMediaUrl(event.target.value)}
+        placeholder="Paste a public HTTPS image, video, audio, provider, or Drive URL"
+        aria-label="Community post media URL"
+        className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300/40"
+      />
+      <select
+        value={mediaType}
+        disabled={uploading}
+        onChange={(event) => updateMediaType(event.target.value)}
+        aria-label="Community post media type"
+        className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300/40"
+      >
+        <option value="image">Image</option>
+        <option value="video">Video</option>
+        <option value="audio">Audio</option>
+        <option value="embed">Video provider / embed</option>
+        <option value="link">Other media link</option>
+      </select>
       {value && (
         <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
-          {mediaType === 'video' ? (
-            <video src={value} controls playsInline preload="metadata" className="max-h-64 w-full bg-black object-contain" />
-          ) : (
-            <img src={value} alt="Community post media preview" className="max-h-64 w-full object-contain" />
-          )}
+          <CommunityPostMedia
+            url={value}
+            title="Community post"
+            mediaType={mediaType}
+            thumbnailUrl={thumbnailUrl}
+            controls
+            showExternalLink
+            className="max-h-64 w-full"
+            mediaClassName="max-h-64 w-full object-contain"
+          />
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] px-3 py-2">
-            <span className="min-w-0 truncate text-[10px] text-gray-500">{mediaType === 'video' ? 'Video' : 'Image'} attached</span>
-            <button type="button" disabled={uploading} onClick={() => onChange({ mediaUrl: '', mediaType: 'image', mediaPublicId: '' })} className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50">
+            <span className="min-w-0 truncate text-[10px] text-gray-500">{mediaType} media attached</span>
+            <button type="button" disabled={uploading} onClick={() => onChange({ mediaUrl: '', mediaType: 'image', mediaPublicId: '', thumbnailUrl: '', thumbnailPublicId: '' })} className="shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50">
               Remove media
             </button>
           </div>
         </div>
       )}
+      {value && mediaType === 'video' && (
+        <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/20 p-3">
+          <input
+            type="url"
+            value={thumbnailUrl}
+            disabled={uploading}
+            onChange={(event) => updateThumbnailUrl(event.target.value)}
+            placeholder="Optional video thumbnail HTTPS URL"
+            aria-label="Optional video thumbnail URL"
+            className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-300/40"
+          />
+          {thumbnailUrl && (
+            <BlogThumbnailMedia
+              url={thumbnailUrl}
+              title="Community video thumbnail"
+              controls
+              showExternalLink
+              className="max-h-48 overflow-hidden rounded-lg bg-black"
+              mediaClassName="max-h-48 w-full object-contain"
+            />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15">
+              <Image className="h-4 w-4" />
+              {uploading ? `Uploading ${uploadProgress}%...` : 'Upload optional thumbnail'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={uploading}
+                onChange={handleThumbnailUpload}
+                className="sr-only"
+              />
+            </label>
+            {thumbnailUrl && (
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => updateThumbnailUrl('')}
+                className="rounded-lg border border-rose-300/15 px-2.5 py-2 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50"
+              >
+                Remove thumbnail
+              </button>
+            )}
+          </div>
+          <p className="text-[10px] leading-relaxed text-gray-500">
+            Optional: paste an image URL or upload JPG, PNG, WebP, or GIF. Without a custom thumbnail, the video/provider preview is used.
+          </p>
+        </div>
+      )}
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-300/15 bg-cyan-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-300/15">
         <Upload className="h-4 w-4" />
-        {uploading ? `Uploading media ${uploadProgress}%...` : value ? 'Replace image or video' : 'Upload image or video'}
+        {uploading ? `Uploading media ${uploadProgress}%...` : value ? 'Replace media file' : 'Upload image or video'}
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
           disabled={uploading}
-          onChange={handleUpload}
+          onChange={handleMediaUpload}
           className="sr-only"
         />
       </label>
-      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP, GIF up to 10 MB · MP4, WebM, MOV up to 50 MB. Files are stored in Cloudinary.</p>
+      <p className="text-[10px] leading-relaxed text-gray-500">Public HTTPS media URLs support images, video, audio, providers, and external links. Uploaded files: JPG, PNG, WebP, GIF up to 10 MB; MP4, WebM, MOV up to 50 MB.</p>
     </div>
   );
 };
@@ -365,11 +518,21 @@ const BlogThumbnailFieldEditor = ({ value, thumbnailPublicId, onChange, onUpload
         value={value}
         disabled={uploading}
         onChange={(event) => onChange({ thumbnailUrl: event.target.value, thumbnailPublicId: '' })}
-        placeholder="Optional secure thumbnail image URL"
+        placeholder="HTTPS image, video, audio, provider, or Drive URL"
         className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
       />
+      <p className="text-[10px] leading-relaxed text-gray-500">
+        For Google Drive links, set access to Anyone with the link.
+      </p>
       {value && (
-        <img src={value} alt="Video thumbnail preview" className="max-h-64 w-full rounded-xl border border-white/[0.08] bg-black object-contain" />
+        <BlogThumbnailMedia
+          url={value}
+          title="Video thumbnail"
+          controls
+          showExternalLink
+          className="max-h-64 w-full overflow-hidden rounded-xl border border-white/[0.08] bg-black"
+          mediaClassName="max-h-64 w-full object-contain"
+        />
       )}
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
         <Upload className="h-4 w-4" />
@@ -382,7 +545,9 @@ const BlogThumbnailFieldEditor = ({ value, thumbnailPublicId, onChange, onUpload
           className="sr-only"
         />
       </label>
-      <p className="text-[10px] leading-relaxed text-gray-500">Optional JPG, PNG, WebP or GIF up to 10 MB. Without one, a video placeholder is shown.</p>
+      <p className="text-[10px] leading-relaxed text-gray-500">
+        Use any public HTTPS image, video, audio, or supported provider link. Drive files must be shared with Anyone with the link. You can also upload a JPG, PNG, WebP, or GIF image.
+      </p>
       {thumbnailPublicId && <p className="text-[10px] text-emerald-200">Thumbnail uploaded to Cloudinary.</p>}
     </div>
   );
@@ -1030,14 +1195,18 @@ const AdminAnalytics = () => {
           ...structuredClone(savedRecord),
           mediaUrl: savedRecord.mediaUrl || savedRecord.image || '',
           mediaType: savedRecord.mediaType || 'image',
-          mediaPublicId: savedRecord.mediaPublicId || ''
+          mediaPublicId: savedRecord.mediaPublicId || '',
+          thumbnailUrl: savedRecord.thumbnailUrl || '',
+          thumbnailPublicId: savedRecord.thumbnailPublicId || ''
         }
         : {
           category: 'Technical Analysis',
           content: '',
           mediaUrl: '',
           mediaType: 'image',
-          mediaPublicId: ''
+          mediaPublicId: '',
+          thumbnailUrl: '',
+          thumbnailPublicId: ''
         };
       setRecordDraft(original);
       setEditingRecordIndex(index);
@@ -1123,19 +1292,15 @@ const AdminAnalytics = () => {
       }
 
       const existingRecord = editingRecordIndex === null ? null : records[editingRecordIndex];
-      const previousMediaUrl = existingRecord?.mediaUrl || existingRecord?.image || '';
       const mediaUrl = typeof nextRecord.mediaUrl === 'string' ? nextRecord.mediaUrl.trim() : '';
-      const mediaChanged = mediaUrl !== previousMediaUrl;
       const postPayload = {
         category: nextRecord.category,
         content: nextRecord.content.trim(),
-        ...(mediaChanged ? {
-          mediaUrl,
-          ...(mediaUrl ? {
-            mediaType: nextRecord.mediaType,
-            mediaPublicId: nextRecord.mediaPublicId
-          } : {})
-        } : {})
+        mediaUrl,
+        mediaType: nextRecord.mediaType || 'image',
+        mediaPublicId: nextRecord.mediaPublicId || '',
+        thumbnailUrl: nextRecord.mediaType === 'video' ? nextRecord.thumbnailUrl || '' : '',
+        thumbnailPublicId: nextRecord.mediaType === 'video' ? nextRecord.thumbnailPublicId || '' : ''
       };
 
       setCommunityPostSaving(true);
@@ -2169,20 +2334,24 @@ const AdminAnalytics = () => {
                             )}
                           </div>
                           {(record.image || record.mediaUrl || record.author?.avatar || record.imageUrl) && (
-                            record.mediaType === 'video' && activeSource.key === 'communityPage' ? (
-                              <video
-                                src={record.mediaUrl}
+                            activeSource.key === 'communityPage' && (record.mediaUrl || record.image) ? (
+                              <CommunityPostMedia
+                                url={record.mediaUrl || record.image}
+                                title={`${record.author?.name || 'Community'} post`}
+                                mediaType={record.mediaType || 'image'}
+                                thumbnailUrl={record.thumbnailUrl || ''}
                                 controls
-                                playsInline
-                                preload="metadata"
-                                className="mt-3 max-h-56 w-full rounded-xl border border-white/[0.06] bg-black object-contain"
+                                showExternalLink
+                                className="mt-3 max-h-56 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-black"
+                                mediaClassName="max-h-56 w-full object-contain"
                               />
                             ) : record.mediaType === 'video' && activeSource.key === 'blogs' ? (
                               record.thumbnailUrl ? (
-                                <img
-                                  src={record.thumbnailUrl}
-                                  alt={`${record.title || 'Blog'} video thumbnail`}
-                                  className="mt-3 h-32 w-full rounded-xl border border-white/[0.06] object-cover"
+                                <BlogThumbnailMedia
+                                  url={record.thumbnailUrl}
+                                  title={`${record.title || 'Blog'} video thumbnail`}
+                                  className="mt-3 h-32 w-full overflow-hidden rounded-xl border border-white/[0.06]"
+                                  mediaClassName="h-full w-full object-cover"
                                 />
                               ) : (
                                 <div className="mt-3 flex aspect-video w-full items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-black/50 text-xs font-semibold text-emerald-100">
@@ -2545,9 +2714,11 @@ const AdminAnalytics = () => {
               </button>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {draftFields.map(({ path, value }) => (
+              {draftFields.map(({ path, value }) => {
+                const FieldWrapper = path === 'mediaUrl' && activeSource.key === 'communityPage' ? 'div' : 'label';
+                return (
                 <div key={path} className={`space-y-2 ${(path === 'review' && activeSource.key === 'reviewsData') || (typeof value === 'string' && value.length > 90) ? 'sm:col-span-2' : ''}`}>
-                <label className="block space-y-1.5 text-xs font-semibold text-gray-300">
+                        <FieldWrapper className="block space-y-1.5 text-xs font-semibold text-gray-300">
                   {activeSource.key === 'contactPage' && currentCollection === 'contactInfo' && path === 'contactUrl'
                     ? 'Gmail / WhatsApp URL'
                     : isServiceCollection && path === 'href'
@@ -2653,11 +2824,16 @@ const AdminAnalytics = () => {
                   <CommunityMediaFieldEditor
                       value={String(value)}
                       mediaType={recordDraft.mediaType}
+                      mediaPublicId={recordDraft.mediaPublicId || ''}
+                      thumbnailUrl={recordDraft.thumbnailUrl || ''}
+                      thumbnailPublicId={recordDraft.thumbnailPublicId || ''}
                       onUploadingChange={setCommunityMediaUploading}
                       onChange={(media) => {
                         updateRecordField('mediaUrl', media.mediaUrl);
                         updateRecordField('mediaType', media.mediaType);
                         updateRecordField('mediaPublicId', media.mediaPublicId);
+                        updateRecordField('thumbnailUrl', media.thumbnailUrl);
+                        updateRecordField('thumbnailPublicId', media.thumbnailPublicId);
                       }}
                   />
                 ) : path === 'href' && isServiceCollection ? (
@@ -2738,7 +2914,7 @@ const AdminAnalytics = () => {
                   ) : (
                     <textarea rows={String(value).length > 90 ? 5 : 2} value={value} onChange={(event) => updateRecordField(path, event.target.value)} className="w-full resize-y rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40" />
                   )}
-                </label>
+                </FieldWrapper>
                   {path === 'mediaType' && activeSource.key === 'blogs' && recordDraft.mediaType === 'video' && (
                     <div className="space-y-1.5 text-xs font-semibold text-gray-300">
                       <p>Optional video thumbnail</p>
@@ -2754,7 +2930,8 @@ const AdminAnalytics = () => {
                     </div>
                   )}
                 </div>
-              ))}
+        );
+      })}
             </div>
             {activeSource.key === 'footerData' && currentCollection === 'legalLinks' && (
               <section className="space-y-3 rounded-2xl border border-indigo-300/15 bg-indigo-300/[0.04] p-4">

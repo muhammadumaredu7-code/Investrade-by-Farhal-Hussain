@@ -58,35 +58,28 @@ const uploadProductImage = async (req, payload) => {
         return uploadBuffer(imageFile.buffer);
     }
 
-    const image = payload.image || payload.imageData;
-    if (typeof image === "string" && /^data:image\/[^;]+;base64,/i.test(image)) {
+    const image = [payload.image, payload.imageData].find(
+        (value) => typeof value === "string" && /^data:image\/[^;]+;base64,/i.test(value)
+    );
+    if (image) {
         return uploadDataUri(image);
     }
-    if (typeof payload.mediaUrl === "string" && /^https?:\/\//i.test(payload.mediaUrl)) {
-        return cloudinary.uploader.upload(payload.mediaUrl, {
-            folder: "investrade/products",
-            resource_type: "image"
-        });
-    }
-
     return null;
 };
 
-const getProductVideoUrlError = (value) => {
+const getPublicMediaUrlError = (value, description = "media") => {
     if (!value) return "";
     try {
         const url = new URL(value);
-        const allowedHosts = new Set([
-            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com",
-            "instagram.com", "www.instagram.com",
-            "facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch",
-            "drive.google.com"
-        ]);
-        return url.protocol === "https:" && allowedHosts.has(url.hostname.toLowerCase())
+        return value.length <= 2048
+            && url.protocol === "https:"
+            && Boolean(url.hostname)
+            && !url.username
+            && !url.password
             ? ""
-            : "Use a secure YouTube, Instagram, Facebook, or Google Drive video link.";
+            : `Enter a valid public HTTPS ${description} URL. Temporary blob links cannot be shared.`;
     } catch {
-        return "Enter a valid secure video link.";
+        return `Enter a valid public HTTPS ${description} URL. Temporary blob links cannot be shared.`;
     }
 };
 
@@ -118,6 +111,8 @@ const getVipGroupPayload = (body = {}) => {
                 duration: typeof plan.duration === "string" ? plan.duration.trim() : plan.duration,
                 pricePKR: typeof plan.pricePKR === "string" ? plan.pricePKR.trim() : plan.pricePKR,
                 priceUSD: typeof plan.priceUSD === "string" ? plan.priceUSD.trim() : plan.priceUSD,
+                basePricePKR: typeof plan.basePricePKR === "string" ? plan.basePricePKR.trim() : plan.basePricePKR,
+                basePriceUSD: typeof plan.basePriceUSD === "string" ? plan.basePriceUSD.trim() : plan.basePriceUSD,
                 discount: typeof plan.discount === "string" ? plan.discount.trim() : plan.discount,
                 isPopular: Boolean(plan.isPopular)
             } : plan))
@@ -1155,9 +1150,22 @@ export const createProduct = async (req, res) => {
     let uploadedVideo;
     try {
         const payload = getPayload(req.body);
+        const mediaUrl = typeof payload.mediaUrl === "string" ? payload.mediaUrl.trim() : "";
         const videoUrl = typeof payload.howItWorksVideoUrl === "string" ? payload.howItWorksVideoUrl.trim() : "";
+        const imageFile = req.files?.image?.[0] || req.file;
+        const imageData = [payload.image, payload.imageData].some(
+            (value) => typeof value === "string" && /^data:image\/[^;]+;base64,/i.test(value)
+        );
         const videoFile = req.files?.howItWorksVideo?.[0];
-        const videoUrlError = videoFile ? "" : getProductVideoUrlError(videoUrl);
+        const mediaUrlError = imageFile || imageData
+            ? ""
+            : getPublicMediaUrlError(mediaUrl, "product media");
+        const videoUrlError = videoFile ? "" : getPublicMediaUrlError(videoUrl, "video");
+        if (mediaUrlError) {
+            const error = new Error(mediaUrlError);
+            error.statusCode = 400;
+            throw error;
+        }
         if (videoUrlError) {
             const error = new Error(videoUrlError);
             error.statusCode = 400;
@@ -1175,13 +1183,15 @@ export const createProduct = async (req, res) => {
         if (uploadedImage) {
             payload.mediaUrl = uploadedImage.secure_url;
             payload.imagePublicId = uploadedImage.public_id;
+        } else {
+            payload.mediaUrl = mediaUrl;
         }
         payload.howItWorksVideoUrl = uploadedVideo?.secure_url || videoUrl;
         payload.howItWorksVideoSource = uploadedVideo ? "cloudinary" : "external";
         payload.howItWorksVideoPublicId = uploadedVideo?.public_id || "";
 
         if (!payload.mediaUrl && !uploadedImage) {
-            const error = new Error("Product image is required");
+            const error = new Error("Product media is required");
             error.statusCode = 400;
             throw error;
         }
@@ -1224,14 +1234,24 @@ export const updateProduct = async (req, res) => {
         const previousVideoPublicId = product.howItWorksVideoPublicId;
         const imageFile = req.files?.image?.[0] || req.file;
         const videoFile = req.files?.howItWorksVideo?.[0];
-        const hasReplacementImage = Boolean(
-            imageFile
-            || (typeof payload.image === "string" && /^data:image\/[^;]+;base64,/i.test(payload.image))
-            || (typeof payload.imageData === "string" && /^data:image\/[^;]+;base64,/i.test(payload.imageData))
-            || (typeof payload.mediaUrl === "string" && /^https?:\/\//i.test(payload.mediaUrl) && payload.mediaUrl !== product.mediaUrl)
+        const imageData = [payload.image, payload.imageData].some(
+            (value) => typeof value === "string" && /^data:image\/[^;]+;base64,/i.test(value)
         );
-        if (!hasReplacementImage) delete payload.mediaUrl;
-        uploadedImage = hasReplacementImage ? await uploadProductImage(req, payload) : null;
+        const hasReplacementMedia = Boolean(
+            imageFile
+            || imageData
+            || (typeof payload.mediaUrl === "string" && payload.mediaUrl !== product.mediaUrl)
+        );
+        if (!hasReplacementMedia) delete payload.mediaUrl;
+        if (hasReplacementMedia && !imageFile && !imageData) {
+            const mediaUrlError = getPublicMediaUrlError(payload.mediaUrl.trim(), "product media");
+            if (mediaUrlError) {
+                const error = new Error(mediaUrlError);
+                error.statusCode = 400;
+                throw error;
+            }
+        }
+        uploadedImage = hasReplacementMedia ? await uploadProductImage(req, payload) : null;
         if (videoFile) uploadedVideo = await uploadProductVideo(videoFile.buffer);
         delete payload.image;
         delete payload.imageData;
@@ -1242,6 +1262,9 @@ export const updateProduct = async (req, res) => {
         if (uploadedImage) {
             payload.mediaUrl = uploadedImage.secure_url;
             payload.imagePublicId = uploadedImage.public_id;
+        } else if (hasReplacementMedia) {
+            payload.mediaUrl = payload.mediaUrl.trim();
+            payload.imagePublicId = "";
         }
         if (uploadedVideo) {
             payload.howItWorksVideoUrl = uploadedVideo.secure_url;
@@ -1252,7 +1275,7 @@ export const updateProduct = async (req, res) => {
                 ? payload.howItWorksVideoUrl.trim()
                 : "";
             if (videoUrl !== product.howItWorksVideoUrl) {
-                const videoUrlError = getProductVideoUrlError(videoUrl);
+                const videoUrlError = getPublicMediaUrlError(videoUrl, "video");
                 if (videoUrlError) {
                     const error = new Error(videoUrlError);
                     error.statusCode = 400;
@@ -1280,7 +1303,7 @@ export const updateProduct = async (req, res) => {
         }
 
         await product.save();
-        if (uploadedImage?.public_id && previousImagePublicId) {
+        if (previousImagePublicId && hasReplacementMedia) {
             try {
                 await cloudinary.uploader.destroy(previousImagePublicId);
             } catch (cleanupError) {

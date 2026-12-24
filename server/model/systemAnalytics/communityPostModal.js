@@ -73,8 +73,16 @@ const communityPostSchema = new mongoose.Schema({
         maxlength: MAX_IMAGE_LENGTH,
         validate: { validator: safeImageSource, message: "Post media must use a secure HTTPS URL." }
     },
-    mediaType: { type: String, enum: ["image", "video"], default: "image" },
+    mediaType: { type: String, enum: ["image", "video", "audio", "embed", "link"], default: "image" },
     mediaPublicId: { type: String, trim: true, default: "", maxlength: 255 },
+    thumbnailUrl: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_IMAGE_LENGTH,
+        validate: { validator: safeImageSource, message: "Post thumbnail must use a secure HTTPS URL." }
+    },
+    thumbnailPublicId: { type: String, trim: true, default: "", maxlength: 255 },
     likesCount: { type: Number, min: 0, max: 1_000_000_000, default: 0 },
     likedBy: { type: [String], default: [] },
     isLiked: { type: Boolean, default: false },
@@ -90,6 +98,15 @@ const communityPostSchema = new mongoose.Schema({
     timestamps: true,
     optimisticConcurrency: true,
     strict: "throw"
+});
+
+communityPostSchema.pre("validate", function validateVideoThumbnail() {
+    if (this.thumbnailUrl && this.mediaType !== "video") {
+        this.invalidate("thumbnailUrl", "A post thumbnail can only be attached to video media.");
+    }
+    if (this.thumbnailPublicId && !this.thumbnailUrl) {
+        this.invalidate("thumbnailPublicId", "A thumbnail URL is required when a thumbnail upload ID is provided.");
+    }
 });
 
 communityPostSchema.index({ id: 1 }, { unique: true });

@@ -11,6 +11,7 @@ import {
   Play
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext.jsx';
+import BlogThumbnailMedia from '../BlogThumbnailMedia.jsx';
 
 const MainBlog = () => {
   const { siteContent, blogsLoading, blogsError, refreshBlogs } = useAppContext();
@@ -134,7 +135,7 @@ const MainBlog = () => {
           onMouseLeave={() => setIsPaused(false)}
         >
           <div className={isBlogsPage ? 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3' : 'flex w-max items-center gap-6'}>
-            {visibleBlogs.map((item) => (
+            {visibleBlogs.map((item, index) => (
               <Link
                 key={item.id || item.slug}
                 to={`/blog/${item.slug || item.id}`}
@@ -144,20 +145,15 @@ const MainBlog = () => {
                   {/* Image & Category Tag */}
                   <div className="h-48 w-full overflow-hidden relative">
                     {item.mediaType === 'video' ? (
-                      item.thumbnailUrl ? (
-                        <img
-                          src={item.thumbnailUrl}
-                          alt={`${item.title} video thumbnail`}
-                          loading="lazy"
-                          className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-black/70 text-[#a3e635]">
-                          <span className="flex items-center gap-2 rounded-full border border-[#a3e635]/40 bg-black/60 px-4 py-2 text-xs font-bold">
-                            <Play className="h-4 w-4 fill-current" /> Video
-                          </span>
-                        </div>
-                      )
+                      <BlogThumbnailMedia
+                        url={item.thumbnailUrl || item.mediaUrl}
+                        fallbackUrl={item.thumbnailUrl ? item.mediaUrl : ''}
+                        title={`${item.title} video thumbnail`}
+                        loading={index < 3 ? 'eager' : 'lazy'}
+                        fetchPriority={index === 0 ? 'high' : 'auto'}
+                        className="h-full w-full"
+                        mediaClassName="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
+                      />
                     ) : (
                       <img
                         src={item.mediaUrl}
