@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 const MAX_LEGAL_FILE_SIZE = 20 * 1024 * 1024;
+const MAX_FOOTER_LOGO_LENGTH = 550_000;
 const allowedHref = (value) => /^(?:#|\/(?!\/)|https?:\/\/|mailto:|tel:)/i.test(value);
 
 const linkSchema = new mongoose.Schema({
@@ -37,6 +38,14 @@ const legalLinkSchema = new mongoose.Schema({
 const footerSchema = new mongoose.Schema({
     _id: { type: String, default: "site-footer" },
     brandName: { type: String, trim: true, default: "Investrade", maxlength: 120 },
+    logoUrl: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: MAX_FOOTER_LOGO_LENGTH,
+        match: /^(?:$|https?:\/\/|data:image\/(?:jpeg|png|webp|gif);base64,)/i
+    },
+    logoAlt: { type: String, trim: true, default: "Investrade Logo", maxlength: 120 },
     aboutTitle: { type: String, trim: true, default: "About Us", maxlength: 120 },
     aboutLinkText: { type: String, trim: true, default: "Read More", maxlength: 120 },
     aboutLinkHref: { type: String, trim: true, default: "/about", maxlength: 2048, validate: allowedHref },

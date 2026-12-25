@@ -26,7 +26,7 @@ const Footer = () => {
   const { siteContent } = useAppContext();
   const footerData = siteContent.footerData;
   const headerData = siteContent.headerData || {};
-  const logoSource = headerData.logoUrl || logo;
+  const logoSource = footerData?.logoUrl || headerData.logoUrl || logo;
   const [failedLogoSource, setFailedLogoSource] = useState('');
   const logoError = failedLogoSource === logoSource;
   const legalLinks = footerData?.legalLinks || EMPTY_LEGAL_LINKS;
@@ -117,7 +117,7 @@ const Footer = () => {
               {!logoError ? (
                 <img
                   src={logoSource}
-                  alt={headerData.logoAlt || footerData.brandName || 'Investrade'}
+                  alt={footerData.logoAlt || headerData.logoAlt || footerData.brandName || 'Investrade'}
                   className="relative z-10 h-10 w-auto object-contain transition-transform duration-300 group-hover:scale-105 sm:h-11"
                   onError={() => setFailedLogoSource(logoSource)}
                 />

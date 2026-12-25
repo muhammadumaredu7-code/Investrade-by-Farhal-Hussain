@@ -7,6 +7,8 @@ const LEGAL_FILES_FOLDER = "investrade/footer/legal-documents";
 const MAX_LEGAL_FILE_SIZE = 20 * 1024 * 1024;
 const FOOTER_FIELDS = [
     "brandName",
+    "logoUrl",
+    "logoAlt",
     "aboutTitle",
     "aboutLinkText",
     "aboutLinkHref",

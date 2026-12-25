@@ -2221,6 +2221,8 @@
 
   "footerData": {
     "brandName": "Investrade",
+    "logoUrl": "",
+    "logoAlt": "Investrade Logo",
     "aboutTitle": "About Us",
     "aboutLinkText": "Read More",
     "aboutLinkHref": "/about",
