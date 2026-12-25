@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import ImagePreview from './ImagePreview.jsx';
 import ProductMedia from './ProductMedia.jsx';
 import { getProductVideoEmbedUrl } from '../utils/productVideo.js';
 import {
@@ -17,7 +18,8 @@ const BlogThumbnailMedia = ({
   loading = 'lazy',
   fetchPriority = 'auto',
   controls = false,
-  showExternalLink = false
+  showExternalLink = false,
+  enableImagePreview = true
 }) => {
   const [thumbnailState, setThumbnailState] = useState({ key: '', index: 0, failed: false });
   const mediaType = getBlogThumbnailType(url);
@@ -62,15 +64,27 @@ const BlogThumbnailMedia = ({
             )}
           </div>
         ) : (
-          <img
-            src={thumbnailUrls[currentThumbnailState.index]}
-            alt={title}
-            loading={loading}
-            fetchPriority={fetchPriority}
-            referrerPolicy="no-referrer"
-            onError={handleThumbnailError}
-            className={mediaClassName}
-          />
+          enableImagePreview ? (
+            <ImagePreview
+              src={thumbnailUrls[currentThumbnailState.index]}
+              alt={title}
+              loading={loading}
+              fetchPriority={fetchPriority}
+              referrerPolicy="no-referrer"
+              onError={handleThumbnailError}
+              className={mediaClassName}
+            />
+          ) : (
+            <img
+              src={thumbnailUrls[currentThumbnailState.index]}
+              alt={title}
+              loading={loading}
+              fetchPriority={fetchPriority}
+              referrerPolicy="no-referrer"
+              onError={handleThumbnailError}
+              className={mediaClassName}
+            />
+          )
         )
       ) : mediaType === 'video' ? (
         <video

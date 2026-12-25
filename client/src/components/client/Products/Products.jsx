@@ -127,6 +127,7 @@ const Products = () => {
                       url={product.mediaUrl}
                       title={product.title}
                       controls={false}
+                      enableImagePreview={false}
                       className="h-full w-full"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#040e04] via-transparent to-transparent opacity-90"></div>

@@ -151,6 +151,7 @@ const MainBlog = () => {
                         title={`${item.title} video thumbnail`}
                         loading={index < 3 ? 'eager' : 'lazy'}
                         fetchPriority={index === 0 ? 'high' : 'auto'}
+                        enableImagePreview={false}
                         className="h-full w-full"
                         mediaClassName="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
                       />

@@ -31,6 +31,16 @@ export const getProductMediaType = (value) => {
   if (/\.(?:png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(url.pathname)) return 'image';
   if (/\.(?:mp3|m4a|wav|aac|flac|ogg|oga)$/i.test(url.pathname)) return 'audio';
   if (isDirectProductVideoUrl(value)) return 'video';
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'drive.google.com'
+    && (/^\/file\/d\/[A-Za-z0-9_-]+/.test(url.pathname)
+      || /^[A-Za-z0-9_-]+$/.test(url.searchParams.get('id') || ''))
+  ) return 'image';
+  if (
+    /^lh[0-9]\.googleusercontent\.com$/.test(host)
+    && /^\/d\/[A-Za-z0-9_-]+(?:=[^/]*)?$/.test(url.pathname)
+  ) return 'image';
   if (getProductVideoEmbedUrl(value)) return 'embed';
   return 'link';
 };

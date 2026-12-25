@@ -3,7 +3,7 @@ import { Play } from 'lucide-react';
 
 import ProductMedia from './ProductMedia.jsx';
 import { getBlogThumbnailType, getBlogThumbnailUrls } from '../utils/blogThumbnail.js';
-import { getProductVideoEmbedUrl } from '../utils/productVideo.js';
+import { getProductMediaType, getProductVideoEmbedUrl } from '../utils/productVideo.js';
 
 const CommunityPostMedia = ({
   url,
@@ -19,7 +19,12 @@ const CommunityPostMedia = ({
 }) => {
   const [playingMediaKey, setPlayingMediaKey] = useState('');
   const [thumbnailState, setThumbnailState] = useState({ key: '', index: 0, failed: false });
-  const isVideo = mediaType === 'video' || mediaType === 'embed' || Boolean(getProductVideoEmbedUrl(url));
+  const isImageMedia = mediaType === 'image' && getProductMediaType(url) === 'image';
+  const isVideo = !isImageMedia && (
+    mediaType === 'video'
+    || mediaType === 'embed'
+    || Boolean(getProductVideoEmbedUrl(url))
+  );
   const mediaKey = `${url}\u0000${thumbnailUrl}`;
   const isPlaying = playingMediaKey === mediaKey;
   const mediaThumbnailUrls = isVideo && getBlogThumbnailType(url) === 'image'

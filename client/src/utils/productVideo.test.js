@@ -67,6 +67,10 @@ test('classifies supported direct media and provider links for rendering', () =>
   assert.equal(getProductMediaType('https://cdn.example.com/demo.mp4?token=abc'), 'video');
   assert.equal(getProductMediaType('https://cdn.example.com/demo.mp3'), 'audio');
   assert.equal(getProductMediaType('https://youtu.be/abc123'), 'embed');
+  assert.equal(getProductMediaType('https://drive.google.com/file/d/abc123/view'), 'image');
+  assert.equal(getProductMediaType('https://drive.google.com/open?id=abc123'), 'image');
+  assert.equal(getProductMediaType('https://lh3.googleusercontent.com/d/abc123=w1600'), 'image');
+  assert.equal(getProductMediaType('https://drive.google.com/drive/my-drive'), 'link');
   assert.equal(getProductMediaType('https://media.example.com/watch?id=123'), 'link');
   assert.equal(getProductMediaType('blob:https://chatgpt.com/123'), 'link');
 });

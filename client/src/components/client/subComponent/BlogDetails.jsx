@@ -22,6 +22,7 @@ import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { requestBlogApi } from '../../../utils/blogApi.js';
 import { isBlogVideoEmbedUrl } from '../../../utils/blogMedia.js';
 import BlogThumbnailMedia from '../../BlogThumbnailMedia.jsx';
+import ImagePreview from '../../ImagePreview.jsx';
 
 const BlogDetail = () => {
   const { id } = useParams();
@@ -278,7 +279,7 @@ const BlogDetail = () => {
                 </div>
               )
             ) : (
-              <img
+              <ImagePreview
                 src={blog.mediaUrl}
                 alt={blog.title}
                 className="w-full h-[380px] sm:h-[480px] object-cover relative z-10 group-hover:scale-105 transition-transform duration-700"

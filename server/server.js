@@ -93,7 +93,13 @@ const initializeApp = () => {
 };
 
 const handler = async (req, res) => {
-    if (req.url?.split("?")[0] === "/favicon.ico") {
+    const requestPath = req.url?.split("?")[0];
+
+    if (req.method === "GET" && requestPath === "/") {
+        return app(req, res);
+    }
+
+    if (requestPath === "/favicon.ico") {
         res.statusCode = 204;
         return res.end();
     }
