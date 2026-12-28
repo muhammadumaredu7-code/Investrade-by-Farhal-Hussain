@@ -93,6 +93,64 @@ test("VIP payment receipt includes the confirmed plan and safely escapes custome
     assert.match(receipt.html, /Payment confirmed/);
 });
 
+test("paid VIP, product, and course notifications do not claim that payment was not processed", () => {
+    const subscription = {
+        id: "vip-paid-123",
+        customerName: "Paid Customer",
+        customerEmail: "customer@example.com",
+        marketName: "Pakistan Stock Exchange",
+        plan: "One Month",
+        price: "6,000 PKR",
+        paymentMethod: "bank_transfer",
+        paymentStatus: "Paid",
+        isDemo: false,
+        paymentConfirmedAt: "2026-11-25T10:30:00.000Z"
+    };
+    const purchase = {
+        id: "product-paid-123",
+        customerName: "Paid Customer",
+        customerEmail: "customer@example.com",
+        productTitle: "Signal Bot",
+        plan: "One Month",
+        pricePKR: "5,000 PKR",
+        paymentMethod: "bank_transfer",
+        paymentStatus: "Paid",
+        isDemo: false,
+        status: "APPROVED",
+        activatedAt: "2026-11-25T10:30:00.000Z"
+    };
+    const enrollment = {
+        id: "academy-paid-123",
+        customerName: "Paid Customer",
+        customerEmail: "customer@example.com",
+        courseTitle: "Forex & Risk Management",
+        pricePKR: "5,000 PKR",
+        paymentMethod: "bank_transfer",
+        paymentStatus: "Paid",
+        isDemo: false,
+        status: "ACTIVE",
+        receiptGeneratedAt: "2026-11-25T10:30:00.000Z"
+    };
+    const messages = [
+        buildVipReceiptEmail({ name: subscription.customerName, subscription }),
+        buildVipAdminNotificationEmail({ subscription }),
+        buildProductPurchaseReceiptEmail({ name: purchase.customerName, purchase }),
+        buildProductPurchaseAdminNotificationEmail({ purchase }),
+        buildCourseEnrollmentReceiptEmail({ name: enrollment.customerName, enrollment }),
+        buildCourseEnrollmentAdminNotificationEmail({ enrollment })
+    ];
+
+    for (const message of messages) {
+        assert.doesNotMatch(`${message.text}\n${message.html}`, /NO PAYMENT PROCESSED|not charged|no real payment was processed|no money was charged|payment was not processed/i);
+        assert.match(`${message.text}\n${message.html}`, /Payment (has been )?confirmed|Amount paid/i);
+    }
+
+    const productPdf = buildProductPurchaseReceiptPdf(purchase).toString("ascii");
+    const coursePdf = buildCourseEnrollmentReceiptPdf(enrollment).toString("ascii");
+    assert.doesNotMatch(productPdf, /NO PAYMENT PROCESSED|not charged|no real payment was processed/i);
+    assert.doesNotMatch(coursePdf, /NO PAYMENT PROCESSED|not charged|no real payment was processed/i);
+});
+
 test("demo activation emails clearly state that no real payment was processed", () => {
     const subscription = {
         id: "vip-456",
@@ -170,6 +228,7 @@ test("product demo receipt PDF contains the saved order details and a valid PDF 
         plan: "One Month",
         pricePKR: "5,000 PKR",
         paymentMethod: "qr",
+        paymentStatus: "Demo",
         status: "APPROVED",
         activatedAt: "2026-11-25T10:30:00.000Z"
     });

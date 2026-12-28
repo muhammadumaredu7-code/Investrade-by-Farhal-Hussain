@@ -5,7 +5,6 @@ import {
   BookOpen,
   Building2,
   Check,
-  Download,
   FileText,
   Image,
   Mail,
@@ -30,6 +29,7 @@ import dummyData from '../../assets/dummyData.json';
 import { contentIconMap, getContentIcon } from '../../components/client/ContentIcons.jsx';
 import BlogThumbnailMedia from '../../components/BlogThumbnailMedia.jsx';
 import CommunityPostMedia from '../../components/CommunityPostMedia.jsx';
+import MediaImagePreview from '../../components/MediaImagePreview.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
 import {
@@ -164,7 +164,11 @@ const ImageFieldEditor = ({ value, onChange }) => {
       />
       {value && (
         <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-black/20 p-2.5">
-          <img src={value} alt="Content preview" className="h-16 w-20 rounded-lg object-cover" />
+          <MediaImagePreview
+            src={value}
+            alt="Content preview"
+            imageClassName="h-16 w-20 rounded-lg object-cover"
+          />
           <span className="min-w-0 break-all text-[10px] text-gray-500">{value.startsWith('data:') ? 'Optimized uploaded image' : value}</span>
           <button type="button" onClick={() => onChange('')} className="ml-auto shrink-0 rounded-lg border border-rose-300/15 px-2.5 py-1.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-300/10">
             Remove
@@ -176,7 +180,7 @@ const ImageFieldEditor = ({ value, onChange }) => {
         {uploading ? 'Optimizing image...' : 'Upload image'}
         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={uploading} onChange={handleUpload} className="sr-only" />
       </label>
-      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP, or GIF up to 8 MB. Uploaded images are resized/compressed for browser storage.</p>
+      <p className="text-[10px] leading-relaxed text-gray-500">JPG, PNG, WebP, or GIF up to 8 MB. Direct image links and public Google Drive image links are supported. Uploaded images are resized/compressed for browser storage.</p>
     </div>
   );
 };
@@ -737,8 +741,6 @@ const formatContentValue = (value) => {
   return '';
 };
 
-const formatFileSize = (size) => `${(size / (1024 * 1024)).toFixed(2)} MB`;
-
 const makeSlug = (title) => title
   .toLowerCase()
   .trim()
@@ -769,11 +771,6 @@ const AdminAnalytics = () => {
     saveMulticardsPage,
     multicardsContentLoading,
     multicardsContentError,
-    accountManagementPdf,
-    accountManagementPdfLoaded,
-    accountManagementPdfError,
-    saveAccountManagementPdf,
-    deleteAccountManagementPdf,
     footerContentLoading,
     footerContentError,
     refreshFooterData,
@@ -793,8 +790,6 @@ const AdminAnalytics = () => {
   const [recordDraft, setRecordDraft] = useState(null);
   const [editingRecordIndex, setEditingRecordIndex] = useState(null);
   const [deleteRecordIndex, setDeleteRecordIndex] = useState(null);
-  const [agreementPdfBusy, setAgreementPdfBusy] = useState(false);
-  const [deleteAgreementPdfOpen, setDeleteAgreementPdfOpen] = useState(false);
   const [legalLinkFileBusy, setLegalLinkFileBusy] = useState(false);
   const [pendingLegalFile, setPendingLegalFile] = useState(null);
   const [footerContentSaving, setFooterContentSaving] = useState(false);
@@ -1078,37 +1073,6 @@ const AdminAnalytics = () => {
       toast.error(error.message || 'The bank account list image could not be saved.');
     } finally {
       setBankAccountImageSaving(false);
-    }
-  };
-
-  const handleAgreementPdfUpload = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-
-    setAgreementPdfBusy(true);
-    try {
-      await saveAccountManagementPdf(file);
-      toast.success(accountManagementPdf ? 'Agreement PDF replaced.' : 'Agreement PDF uploaded.');
-    } catch (error) {
-      console.error('Unable to save account management agreement PDF.', error);
-      toast.error(error.message || 'Agreement PDF could not be saved.');
-    } finally {
-      setAgreementPdfBusy(false);
-    }
-  };
-
-  const handleAgreementPdfDelete = async () => {
-    setAgreementPdfBusy(true);
-    try {
-      await deleteAccountManagementPdf();
-      setDeleteAgreementPdfOpen(false);
-      toast.success('Agreement PDF deleted.');
-    } catch (error) {
-      console.error('Unable to delete account management agreement PDF.', error);
-      toast.error(error.message || 'Agreement PDF could not be deleted.');
-    } finally {
-      setAgreementPdfBusy(false);
     }
   };
 
@@ -2032,10 +1996,10 @@ const AdminAnalytics = () => {
                 </div>
                 {bankAccountListImage ? (
                   <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/20 p-3 sm:flex-row sm:items-center">
-                    <img
+                    <MediaImagePreview
                       src={bankAccountListImage}
                       alt="Current bank account list"
-                      className="max-h-40 w-full rounded-lg object-contain sm:w-56"
+                      imageClassName="max-h-40 w-full rounded-lg object-contain sm:w-56"
                     />
                     <p className="text-[11px] text-emerald-200">Image is set and available to PSX applicants.</p>
                   </div>
@@ -2045,86 +2009,6 @@ const AdminAnalytics = () => {
                   </p>
                 )}
               </section>
-            )}
-
-            {activeSource.key === 'accountManagementPage' && (
-              <div className="space-y-4 rounded-2xl border border-lime-300/15 bg-lime-300/[0.04] p-4 sm:p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-lime-300/20 bg-lime-300/10 text-lime-200">
-                      <FileText className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Client agreement PDF</h3>
-                      <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
-                        Upload the PDF clients should download. Only valid PDF files up to 20 MB are accepted.
-                      </p>
-                    </div>
-                  </div>
-                  <label className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
-                    agreementPdfBusy || !accountManagementPdfLoaded || accountManagementPdfError
-                      ? 'cursor-not-allowed bg-lime-300/40 text-[#07100b]/70'
-                      : 'bg-lime-300 text-[#07100b] hover:bg-lime-200'
-                  }`}>
-                    <Upload className="h-4 w-4" />
-                    {agreementPdfBusy ? 'Saving PDF...' : accountManagementPdf ? 'Replace PDF' : 'Upload PDF'}
-                    <input
-                      type="file"
-                      accept="application/pdf,.pdf"
-                      disabled={agreementPdfBusy || !accountManagementPdfLoaded || Boolean(accountManagementPdfError)}
-                      onChange={handleAgreementPdfUpload}
-                      className="sr-only"
-                    />
-                  </label>
-                </div>
-
-                {accountManagementPdfError && (
-                  <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-300/[0.06] p-3 text-xs text-rose-200">
-                    Agreement PDF storage is unavailable: {accountManagementPdfError}
-                  </p>
-                )}
-
-                {!accountManagementPdfLoaded ? (
-                  <p className="text-xs text-gray-400">Checking saved agreement PDF...</p>
-                ) : accountManagementPdf ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/20 p-3 sm:flex-row sm:items-center">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-lime-100">{accountManagementPdf.name}</p>
-                      <p className="mt-1 text-[10px] text-gray-500">
-                        {formatFileSize(accountManagementPdf.size)} · Updated {new Date(accountManagementPdf.updatedAt).toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = URL.createObjectURL(accountManagementPdf.file);
-                          const link = document.createElement('a');
-                          link.href = url;
-                          link.download = accountManagementPdf.name;
-                          link.click();
-                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                        }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-300/15 px-3 py-2 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-300/10"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Download
-                      </button>
-                      <button
-                        type="button"
-                        disabled={agreementPdfBusy}
-                        onClick={() => setDeleteAgreementPdfOpen(true)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300/15 px-3 py-2 text-[11px] font-semibold text-rose-200 hover:bg-rose-300/10 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-white/10 px-4 py-4 text-center text-xs text-gray-500">
-                    No client agreement PDF uploaded. Clients cannot download the agreement until a PDF is added.
-                  </p>
-                )}
-              </div>
             )}
 
             <div className="space-y-4">
@@ -2633,7 +2517,7 @@ const AdminAnalytics = () => {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-200">Account Opening</span>
                 <h2 className="mt-1 text-xl font-black text-white">Manage bank account list image</h2>
                 <p className="mt-1 text-xs leading-relaxed text-gray-400">
-                  Upload or paste an image URL. This image appears to PSX clients when they click “Bank Account Number.”
+                  Upload an image or paste a direct image URL or public Google Drive sharing link. Click the preview to enlarge it.
                 </p>
               </div>
               <button
@@ -3131,25 +3015,6 @@ const AdminAnalytics = () => {
         </div>
       )}
 
-      {deleteAgreementPdfOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md space-y-5 rounded-2xl border border-rose-300/15 bg-[#0b120e] p-5 shadow-2xl sm:p-6">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-300/15 bg-rose-300/[0.08] text-rose-200"><Trash2 className="h-5 w-5" /></span>
-              <div>
-                <h2 className="font-bold text-white">Delete client agreement PDF?</h2>
-                <p className="mt-1 text-xs leading-relaxed text-gray-400">Clients will no longer be able to download the agreement until another PDF is uploaded.</p>
-              </div>
-            </div>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" disabled={agreementPdfBusy} onClick={() => setDeleteAgreementPdfOpen(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-gray-300 hover:bg-white/[0.05] disabled:opacity-50">Cancel</button>
-              <button type="button" disabled={agreementPdfBusy} onClick={handleAgreementPdfDelete} className="rounded-xl bg-rose-400 px-4 py-2.5 text-xs font-extrabold text-[#190708] hover:bg-rose-300 disabled:opacity-50">
-                {agreementPdfBusy ? 'Deleting...' : 'Delete PDF'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

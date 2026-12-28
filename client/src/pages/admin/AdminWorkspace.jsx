@@ -4,6 +4,7 @@ import {
   Bot,
   ClipboardList,
   Crown,
+  CreditCard,
   GraduationCap,
   LayoutDashboard,
   MessageCircle,
@@ -26,6 +27,7 @@ import AdminAccountRequests from './AdminAccountRequests.jsx';
 import AdminAccountManagementRequests from './AdminAccountManagementRequests.jsx';
 import AdminAnalytics from './AdminAnalytics.jsx';
 import AdminSupport from './AdminSupport.jsx';
+import AdminBankTransfers from './AdminBankTransfers.jsx';
 import { getUserDisplayName } from '../../utils/userDisplay.js';
 
 const sectionVisuals = {
@@ -37,6 +39,7 @@ const sectionVisuals = {
   Bot: { Icon: Bot, color: 'text-teal-300', surface: 'border-teal-300/20 bg-teal-400/10 group-hover:bg-teal-400/20' },
   Package: { Icon: Package, color: 'text-violet-300', surface: 'border-violet-300/20 bg-violet-400/10 group-hover:bg-violet-400/20' },
   ClipboardList: { Icon: ClipboardList, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
+  CreditCard: { Icon: CreditCard, color: 'text-lime-300', surface: 'border-lime-300/20 bg-lime-400/10 group-hover:bg-lime-400/20' },
   BarChart3: { Icon: BarChart3, color: 'text-emerald-300', surface: 'border-emerald-300/20 bg-emerald-400/10 group-hover:bg-emerald-400/20' },
   MessageCircle: { Icon: MessageCircle, color: 'text-cyan-300', surface: 'border-cyan-300/20 bg-cyan-400/10 group-hover:bg-cyan-400/20' },
   Settings: { Icon: Settings, color: 'text-slate-300', surface: 'border-slate-300/20 bg-slate-400/10 group-hover:bg-slate-400/20' }
@@ -62,6 +65,7 @@ const AdminWorkspace = () => {
   if (activeItem.path === '/admin/managed-accounts') return <AdminAccountManagementRequests />;
   if (activeItem.path === '/admin/analytics') return <AdminAnalytics />;
   if (activeItem.path === '/admin/support') return <AdminSupport />;
+  if (activeItem.path === '/admin/payments-and-bank') return <AdminBankTransfers />;
 
   const isDashboard = activeItem.path === '/admin/dashboard';
   const ActiveIcon = getSectionVisual(activeItem.icon).Icon;

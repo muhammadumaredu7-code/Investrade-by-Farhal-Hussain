@@ -40,6 +40,7 @@ const LegalNotice = lazy(() => import('./components/client/LegalNotice.jsx'));
 const Contact = lazy(() => import('./components/client/Contact.jsx'));
 const Multicards = lazy(() => import('./components/client/subComponent/Multicards.jsx'));
 const PaymentComplete = lazy(() => import('./pages/PaymentComplete.jsx'));
+const PaymentBankTransfer = lazy(() => import('./pages/PaymentBankTransfer.jsx'));
 
 const RouteFallback = () => (
   <div className="min-h-[40vh] bg-[#020602]" role="status" aria-label="Loading page" />
@@ -107,6 +108,7 @@ const App = () => {
           <Route path="/terms" element={<LegalNotice documentType="terms" />} />
           <Route path="/risk-disclosure" element={<LegalNotice documentType="risk-disclosure" />} />
           <Route path="/payment-complete" element={<PaymentComplete />} />
+          <Route path="/payment-bank-transfer" element={<PaymentBankTransfer />} />
         </Route>
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/dashboard/:userId" element={<RequireAuth><Dashboard /></RequireAuth>} />

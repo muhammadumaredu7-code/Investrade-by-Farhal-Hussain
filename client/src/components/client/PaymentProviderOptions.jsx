@@ -1,4 +1,4 @@
-import { CreditCard, Coins, LoaderCircle, LockKeyhole } from 'lucide-react';
+import { Building2, Coins, LoaderCircle, LockKeyhole } from 'lucide-react';
 
 const formatAmount = (value) => {
   const match = String(value || '').match(/[\d,.]+/);
@@ -44,19 +44,19 @@ const PaymentProviderOptions = ({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
-          onClick={() => onSelect('normal')}
+          onClick={() => onSelect('bank_transfer')}
           disabled={isProcessing}
           className="group flex min-h-36 flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left transition hover:border-[#a3e635]/60 hover:bg-[#a3e635]/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a3e635] disabled:cursor-wait disabled:opacity-60"
         >
           <span className="flex w-full items-start justify-between gap-3">
             <span className="flex items-center gap-3">
               <span className="rounded-xl border border-[#a3e635]/25 bg-[#a3e635]/10 p-2.5 text-[#a3e635]">
-                <CreditCard className="h-5 w-5" aria-hidden="true" />
+                <Building2 className="h-5 w-5" aria-hidden="true" />
               </span>
               <span>
-                <span className="block text-sm font-bold text-white">Safepay checkout</span>
+                <span className="block text-sm font-bold text-white">Bank transfer</span>
                 <span className="mt-1 block text-[11px] leading-relaxed text-gray-400">
-                  Card, Easypaisa, JazzCash or bank QR
+                  Temporary manual payment · admin verified
                 </span>
               </span>
             </span>
@@ -69,7 +69,7 @@ const PaymentProviderOptions = ({
           </span>
           <span className="mt-4 flex min-h-9 items-center justify-center gap-2 rounded-xl bg-white/[0.06] px-3 py-2 text-xs font-bold text-gray-200 transition group-hover:bg-white/10">
             {isProcessing ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            {isProcessing ? 'Opening secure checkout…' : 'Continue with Safepay'}
+            {isProcessing ? 'Preparing payment…' : 'Continue with bank transfer'}
           </span>
         </button>
 
@@ -104,11 +104,11 @@ const PaymentProviderOptions = ({
       </div>
 
       <p className="text-center text-[11px] leading-relaxed text-gray-500">
-        Available payment options are shown securely on Safepay checkout.
+        Temporary bank transfer is available while the payment gateway integration is being finalized.
       </p>
 
       <p className="text-center text-[11px] leading-relaxed text-gray-500">
-        You’ll be redirected to the selected provider. Access is activated after payment confirmation.
+        Access is activated only after an administrator verifies your transfer.
       </p>
     </section>
   );

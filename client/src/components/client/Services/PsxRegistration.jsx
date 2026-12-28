@@ -15,6 +15,7 @@ import {
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/authContext.js';
 import { API_BASE_URL } from '../../../config/api.js';
+import MediaImagePreview from '../../MediaImagePreview.jsx';
 import { storeAuthRedirect } from '../../../utils/authRedirect.js';
 import {
   buildAccountOpeningReferralUrl,
@@ -617,10 +618,11 @@ const PsxRegistration = () => {
             </header>
             <div className="max-h-[calc(90vh-76px)] overflow-auto p-3 sm:p-5">
               {registrationConfig.bankAccountListImage ? (
-                <img
+                <MediaImagePreview
                   src={registrationConfig.bankAccountListImage}
                   alt="Admin-provided bank account list"
-                  className="mx-auto max-h-[72vh] w-auto max-w-full rounded-lg object-contain"
+                  imageClassName="mx-auto max-h-[72vh] w-auto max-w-full rounded-lg object-contain"
+                  loading="eager"
                 />
               ) : (
                 <p className="rounded-xl border border-amber-300/15 bg-amber-300/[0.05] p-4 text-sm text-amber-100">

@@ -7,7 +7,6 @@ import {
     getAccountManagementCredentials,
     getAccountManagementRequest,
     getAccountManagementSignedForm,
-    getStandardAccountManagementAgreement,
     listAccountManagementRequests,
     submitAccountManagementCredentials,
     trackAccountManagementRequest,
@@ -38,7 +37,6 @@ router.post("/track", trackAccountManagementRequest);
 router.patch("/track", uploadSignedForm, updateTrackedAccountManagementRequest);
 router.delete("/track", deleteTrackedAccountManagementRequest);
 router.post("/track/credentials", submitAccountManagementCredentials);
-router.get("/agreement-form", getStandardAccountManagementAgreement);
 router.post("/:marketId", uploadSignedForm, createAccountManagement);
 router.post("/", uploadSignedForm, createAccountManagement);
 

@@ -22,6 +22,7 @@ import {
   ChevronRight,
   Package,
   ClipboardList,
+  CreditCard,
   Bell,
   CheckCheck
 } from 'lucide-react';
@@ -171,6 +172,8 @@ const AdminSidebar = () => {
         return Package;
       case 'ClipboardList':
         return ClipboardList;
+      case 'CreditCard':
+        return CreditCard;
       case 'BarChart3':
         return BarChart3;
       case 'ShieldAlert':
@@ -198,6 +201,8 @@ const AdminSidebar = () => {
         return 'border-violet-300/20 bg-violet-400/10 text-violet-300';
       case 'ClipboardList':
         return 'border-cyan-300/20 bg-cyan-400/10 text-cyan-300';
+      case 'CreditCard':
+        return 'border-lime-300/20 bg-lime-400/10 text-lime-300';
       case 'BarChart3':
         return 'border-emerald-300/20 bg-emerald-400/10 text-emerald-300';
       case 'ShieldAlert':

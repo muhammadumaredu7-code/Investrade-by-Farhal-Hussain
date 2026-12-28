@@ -28,12 +28,6 @@ const accountSelection = "+signedForm.publicId +signedForm.resourceType +credent
 const formNumberPattern = /^AM-(FOREX|PSX)-\d{8}-[A-F0-9]{16}$/;
 const trackingCodePattern = /^[A-F0-9]{48}$/;
 const maxSignedFormBytes = 10 * 1024 * 1024;
-const maxStandardAgreementBytes = 20 * 1024 * 1024;
-const standardAgreement = {
-    publicId: "investrade/account-management/forex/bbyjaizcac1tdxs1n1mc",
-    resourceType: "image",
-    format: "pdf"
-};
 const secureCredentialSetupMessage = "Secure credential storage is not configured. Please contact the administrator; do not send your password by email.";
 
 const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -739,61 +733,6 @@ export const updateAccountManagementRequest = async (req, res) => {
         return res.status(isBadRequest(error) ? 400 : 500).json({
             success: false,
             message: error.message
-        });
-    }
-};
-
-export const getStandardAccountManagementAgreement = async (_req, res) => {
-    try {
-        const downloadUrl = cloudinary.utils.private_download_url(
-            standardAgreement.publicId,
-            standardAgreement.format,
-            {
-                resource_type: standardAgreement.resourceType,
-                type: "authenticated",
-                expires_at: Math.floor(Date.now() / 1000) + 60 * 60
-            }
-        );
-        const fileResponse = await fetch(downloadUrl);
-        if (!fileResponse.ok || !fileResponse.body) {
-            console.error("Cloudinary rejected the standard account management agreement download:", fileResponse.status);
-            return res.status(502).json({
-                success: false,
-                message: "The standard agreement could not be retrieved. Please retry or contact support."
-            });
-        }
-
-        const contentLength = Number(fileResponse.headers.get("content-length"));
-        if (Number.isFinite(contentLength) && contentLength > maxStandardAgreementBytes) {
-            return res.status(502).json({ success: false, message: "The standard agreement exceeds the allowed file size." });
-        }
-
-        const fileBytes = Buffer.from(await fileResponse.arrayBuffer());
-        const contentType = fileResponse.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-        if (fileBytes.length > maxStandardAgreementBytes
-            || contentType !== "application/pdf"
-            || !fileBytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
-            console.error("Cloudinary returned an invalid standard account management agreement.", {
-                contentType,
-                byteLength: fileBytes.length
-            });
-            return res.status(502).json({
-                success: false,
-                message: "The standard agreement file is invalid or unavailable. Please contact support."
-            });
-        }
-
-        res.setHeader("Content-Type", "application/pdf");
-        res.setHeader("Content-Disposition", 'inline; filename="forex-account-management-agreement.pdf"');
-        res.setHeader("Content-Length", fileBytes.length);
-        res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Cache-Control", "private, max-age=3600");
-        return res.status(200).send(fileBytes);
-    } catch (error) {
-        console.error("Unable to retrieve the standard account management agreement:", error);
-        return res.status(502).json({
-            success: false,
-            message: "The standard agreement could not be retrieved. Please retry or contact support."
         });
     }
 };

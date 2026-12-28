@@ -4,6 +4,10 @@ import Payment from "../model/Payment.js";
 import Product, { VipGroup } from "../model/Product.js";
 import User from "../model/User.js";
 import {
+    getBankTransferSettings,
+    isBankTransferConfigured
+} from "../services/bankTransferSettings.js";
+import {
     createBinanceCheckout,
     createSafepayCheckout,
     isPaidStatus,
@@ -38,7 +42,7 @@ const parseAmount = (value) => {
     return Number.isFinite(amount) && amount > 0 ? amount : null;
 };
 
-const getItemDetails = async ({ itemType, itemId, plan }) => {
+export const getItemDetails = async ({ itemType, itemId, plan }) => {
     if (itemType === "course") {
         const course = await Course.findById(String(itemId || "").trim());
         if (!course) return null;
@@ -120,7 +124,7 @@ const createProviderCheckout = async ({
     });
 };
 
-const fulfillPayment = async (payment) => {
+export const fulfillPayment = async (payment) => {
     if (payment.fulfillmentId) return payment.fulfillmentId;
     const user = await User.findById(payment.userId);
     if (!user) throw new Error("The payment user account could not be found.");
@@ -159,7 +163,7 @@ const fulfillPayment = async (payment) => {
     return result.fulfillmentId;
 };
 
-const markPaymentPaid = async ({ merchantTradeNo, providerPayload = {} }) => {
+export const markPaymentPaid = async ({ merchantTradeNo, providerPayload = {} }) => {
     const payment = await Payment.findOne({ merchantTradeNo });
     if (!payment) return null;
     if (payment.status !== "paid") {
@@ -188,8 +192,8 @@ export const createPaymentCheckout = async (req, res) => {
         if (!["course", "product", "vip"].includes(itemType)) {
             return res.status(400).json({ success: false, message: "Select a valid item to purchase." });
         }
-        if (!["normal", "crypto"].includes(paymentMethod)) {
-            return res.status(400).json({ success: false, message: "Select Normal payment or Pay with crypto." });
+        if (!["normal", "crypto", "bank_transfer"].includes(paymentMethod)) {
+            return res.status(400).json({ success: false, message: "Select a valid payment method." });
         }
         if (!itemId) {
             return res.status(400).json({ success: false, message: "The item ID is missing." });
@@ -202,13 +206,23 @@ export const createPaymentCheckout = async (req, res) => {
         if (!itemDetails) {
             return res.status(404).json({ success: false, message: "This item or plan is no longer available." });
         }
-        const provider = paymentMethod === "crypto" ? "binance" : "safepay";
+        const provider = paymentMethod === "crypto" ? "binance" : "bank_transfer";
         const amount = provider === "binance" ? itemDetails.usdtAmount : itemDetails.pkrAmount;
         if (!amount) {
             return res.status(400).json({
                 success: false,
                 message: `A valid ${provider === "binance" ? "USDT" : "PKR"} price is not configured for this item.`
             });
+        }
+
+        if (provider === "bank_transfer") {
+            const settings = await getBankTransferSettings();
+            if (!isBankTransferConfigured(settings)) {
+                return res.status(503).json({
+                    success: false,
+                    message: "Bank transfer is not available until an administrator configures valid bank details."
+                });
+            }
         }
 
         const payment = await Payment.create({
@@ -222,6 +236,14 @@ export const createPaymentCheckout = async (req, res) => {
             currency: provider === "binance" ? "USDT" : "PKR",
             status: "pending"
         });
+        if (provider === "bank_transfer") {
+            return res.status(201).json({
+                success: true,
+                paymentMethod: "bank_transfer",
+                merchantTradeNo: payment.merchantTradeNo,
+                redirectUrl: `${getClientUrl()}/payment-bank-transfer?merchantTradeNo=${encodeURIComponent(payment.merchantTradeNo)}`
+            });
+        }
         try {
             const checkout = await createProviderCheckout({ payment, itemDetails, req });
             payment.providerOrderId = checkout.providerOrderId;
@@ -254,7 +276,7 @@ export const getPaymentStatus = async (req, res) => {
         if (!payment) {
             return res.status(404).json({ success: false, message: "Payment not found." });
         }
-        if (payment.status !== "paid") {
+        if (payment.provider !== "bank_transfer" && payment.status !== "paid") {
             const providerStatus = payment.provider === "binance"
                 ? await queryBinancePayment(payment.merchantTradeNo)
                 : await querySafepayPayment(payment.providerOrderId);
@@ -264,6 +286,9 @@ export const getPaymentStatus = async (req, res) => {
                     providerPayload: { status: providerStatus }
                 });
             }
+        }
+        if (payment.provider === "bank_transfer" && payment.status === "paid" && !payment.fulfillmentId) {
+            await fulfillPayment(payment);
         }
         const updated = await Payment.findById(payment._id);
         return res.status(200).json({

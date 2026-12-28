@@ -34,6 +34,14 @@ const PaymentComplete = () => {
           setStatus('paid');
           return;
         }
+        if (result.status === 'pending_review') {
+          setStatus('pending_review');
+          return;
+        }
+        if (result.status === 'rejected') {
+          setStatus('rejected');
+          return;
+        }
         attempts += 1;
         if (attempts >= 20) {
           setStatus('pending');
@@ -74,6 +82,20 @@ const PaymentComplete = () => {
             message: 'The provider has not confirmed this payment yet. Please wait a moment and refresh this page.',
             color: 'text-amber-300'
           }
+        : status === 'pending_review'
+          ? {
+              Icon: Clock3,
+              title: 'Payment screenshot under review',
+              message: 'Your bank transfer proof has been received. Access will be activated after an administrator approves it.',
+              color: 'text-amber-300'
+            }
+          : status === 'rejected'
+            ? {
+                Icon: XCircle,
+                title: 'Payment screenshot not approved',
+                message: 'Your transfer proof was not approved. Please contact support for help.',
+                color: 'text-rose-300'
+              }
         : status === 'error'
           ? {
               Icon: XCircle,

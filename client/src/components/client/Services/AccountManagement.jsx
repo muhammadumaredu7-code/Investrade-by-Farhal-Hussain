@@ -3,7 +3,6 @@ import {
   Sparkles,
   ShieldCheck,
   CheckCircle2,
-  Download,
   Upload,
   Globe2,
   Building2,
@@ -11,7 +10,6 @@ import {
   Square,
   ArrowRight,
   Copy,
-  Printer,
   FileCheck,
   X,
   PhoneCall,
@@ -51,10 +49,7 @@ const clientEditableStatuses = new Set([
 
 const AccountManagement = () => {
   const {
-    siteContent,
-    accountManagementPdf,
-    accountManagementPdfLoaded,
-    accountManagementPdfError
+    siteContent
   } = useAppContext();
   const data = siteContent.accountManagementPage;
   const copy = data?.pageCopy || {};
@@ -656,17 +651,6 @@ const AccountManagement = () => {
     }
   };
 
-  const handleDownloadForm = () => {
-    if (!accountManagementPdf?.file) return;
-
-    const url = URL.createObjectURL(accountManagementPdf.file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = accountManagementPdf.name;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const handleDownloadGeneratedAgreement = () => {
     if (!generatedAgreement) return;
     const url = URL.createObjectURL(generatedAgreement.blob);
@@ -1089,39 +1073,6 @@ const AccountManagement = () => {
                   </p>
                 </div>
               )}
-
-              {/* Action Box: Download Standard Agreement Template */}
-              <div className="p-6 rounded-2xl bg-[#081806] border border-[#a3e635]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
-                <div className="space-y-1">
-                  <div className="text-sm font-black text-white flex items-center gap-2">
-                    <Printer className="w-4 h-4 text-[#a3e635]" />
-                    <span>{copy.downloadSectionHeading}</span>
-                  </div>
-                  <p className="text-xs text-gray-400">
-                    {copy.downloadInstructions}
-                    {accountManagementPdfLoaded && accountManagementPdf && (
-                      <span className="mt-1 block text-[10px] text-[#a3e635]">{accountManagementPdf.name}</span>
-                    )}
-                    {accountManagementPdfLoaded && !accountManagementPdf && (
-                      <span className="mt-1 block text-[10px] text-amber-200">{copy.agreementPdfUnavailable}</span>
-                    )}
-                    {!accountManagementPdfLoaded && <span className="mt-1 block text-[10px]">Loading agreement PDF...</span>}
-                    {accountManagementPdfError && (
-                      <span role="alert" className="mt-1 block text-[10px] text-rose-300">{accountManagementPdfError}</span>
-                    )}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadForm}
-                  disabled={!accountManagementPdfLoaded || !accountManagementPdf?.file || Boolean(accountManagementPdfError)}
-                  className="px-6 py-3 rounded-xl bg-[#a3e635] text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:bg-[#84cc16] transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{copy.downloadButton}</span>
-                </button>
-              </div>
 
               {/* Upload Form */}
               <form ref={clientFormRef} onSubmit={handleFormSubmit} className="space-y-6">

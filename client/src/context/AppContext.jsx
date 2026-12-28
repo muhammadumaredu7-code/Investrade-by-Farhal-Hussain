@@ -12,10 +12,6 @@ const AppContext = createContext(null);
 const ACCOUNT_REQUESTS_STORAGE_KEY = 'investrade-account-requests';
 const DELETED_DEMO_REQUESTS_STORAGE_KEY = 'investrade-deleted-demo-account-requests';
 const SITE_CONTENT_STORAGE_KEY = 'investrade-site-content';
-const AGREEMENT_PDF_DATABASE = 'investrade-account-management';
-const AGREEMENT_PDF_STORE = 'documents';
-const AGREEMENT_PDF_ID = 'agreement-form';
-const MAX_AGREEMENT_PDF_SIZE = 20 * 1024 * 1024;
 
 const normalizeProductRecord = (product) => ({
   ...product,
@@ -91,100 +87,6 @@ const normalizeVipSubscription = (subscription) => {
   return Number.isFinite(startsAt.getTime())
     ? { ...subscription, expiryDate: startsAt.toISOString() }
     : subscription;
-};
-
-const openAgreementPdfDatabase = () => new Promise((resolve, reject) => {
-  if (!window.indexedDB) {
-    reject(new Error('This browser does not support persistent agreement file storage.'));
-    return;
-  }
-
-  const request = window.indexedDB.open(AGREEMENT_PDF_DATABASE, 1);
-  request.onupgradeneeded = () => {
-    if (!request.result.objectStoreNames.contains(AGREEMENT_PDF_STORE)) {
-      request.result.createObjectStore(AGREEMENT_PDF_STORE, { keyPath: 'id' });
-    }
-  };
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error || new Error('Agreement file storage could not be opened.'));
-});
-
-const readAgreementPdf = async () => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readonly');
-    const request = transaction.objectStore(AGREEMENT_PDF_STORE).get(AGREEMENT_PDF_ID);
-    let document = null;
-    request.onsuccess = () => {
-      document = request.result || null;
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      resolve(document);
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The agreement PDF could not be loaded.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Loading the agreement PDF was interrupted.'));
-    };
-  });
-};
-
-const writeAgreementPdf = async (document) => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readwrite');
-    transaction.objectStore(AGREEMENT_PDF_STORE).put(document);
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The agreement PDF could not be saved.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Saving the agreement PDF was interrupted.'));
-    };
-  });
-};
-
-const removeAgreementPdf = async () => {
-  const database = await openAgreementPdfDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(AGREEMENT_PDF_STORE, 'readwrite');
-    transaction.objectStore(AGREEMENT_PDF_STORE).delete(AGREEMENT_PDF_ID);
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error || new Error('The agreement PDF could not be deleted.'));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error || new Error('Deleting the agreement PDF was interrupted.'));
-    };
-  });
-};
-
-const validateAgreementPdf = async (file) => {
-  if (!file || !file.name.toLowerCase().endsWith('.pdf') || (file.type && file.type !== 'application/pdf')) {
-    throw new Error('Choose a valid PDF file only.');
-  }
-  if (file.size > MAX_AGREEMENT_PDF_SIZE) {
-    throw new Error('Choose a PDF smaller than 20 MB.');
-  }
-
-  const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-  if (signature.length !== 5 || String.fromCharCode(...signature) !== '%PDF-') {
-    throw new Error('The selected file is not a valid PDF document.');
-  }
 };
 
 const mergeSiteContent = (defaults, stored) => {
@@ -387,10 +289,6 @@ export const AppContextProvider = ({ children }) => {
   const [accountOpeningContentLoading, setAccountOpeningContentLoading] = useState(true);
   const [multicardsContentLoading, setMulticardsContentLoading] = useState(true);
   const [multicardsContentError, setMulticardsContentError] = useState('');
-  const [accountManagementPdf, setAccountManagementPdf] = useState(null);
-  const [accountManagementPdfLoaded, setAccountManagementPdfLoaded] = useState(false);
-  const [accountManagementPdfError, setAccountManagementPdfError] = useState('');
-
   const applySavedFooter = useCallback((footer) => {
     if (!footer || typeof footer !== 'object') {
       throw new Error('The saved Footer response is invalid.');
@@ -1148,45 +1046,6 @@ export const AppContextProvider = ({ children }) => {
     }
   }, [authLoading, currentUserId]);
 
-  useEffect(() => {
-    let isMounted = true;
-    const loadAgreementPdf = async () => {
-      try {
-        const document = await readAgreementPdf();
-        if (document) {
-          if (isMounted) setAccountManagementPdf(document);
-          return;
-        }
-
-        const response = await fetch(`${API_BASE_URL}/api/account-management/agreement-form`);
-        if (!response.ok) {
-          const result = await response.json();
-          throw new Error(result.message || 'The standard agreement PDF could not be loaded.');
-        }
-        const file = await response.blob();
-        if (isMounted) {
-          setAccountManagementPdf({
-            id: AGREEMENT_PDF_ID,
-            name: 'forex-account-management-agreement.pdf',
-            file,
-            size: file.size,
-            updatedAt: new Date().toISOString()
-          });
-        }
-      } catch (error) {
-        console.error('Unable to load account management agreement PDF.', error);
-        if (isMounted) setAccountManagementPdfError(error.message);
-      } finally {
-        if (isMounted) setAccountManagementPdfLoaded(true);
-      }
-    };
-
-    void loadAgreementPdf();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
   const saveAccountRequests = (nextRequests) => {
     window.sessionStorage.setItem(ACCOUNT_REQUESTS_STORAGE_KEY, JSON.stringify(nextRequests));
     setAccountRequests(nextRequests);
@@ -1359,28 +1218,8 @@ export const AppContextProvider = ({ children }) => {
     return mergedPage;
   };
 
-  const saveAccountManagementPdf = async (file) => {
-    await validateAgreementPdf(file);
-    const document = {
-      id: AGREEMENT_PDF_ID,
-      name: file.name,
-      file: file.slice(0, file.size, 'application/pdf'),
-      size: file.size,
-      updatedAt: new Date().toISOString()
-    };
-    await writeAgreementPdf(document);
-    setAccountManagementPdf(document);
-    setAccountManagementPdfError('');
-  };
-
-  const deleteAccountManagementPdf = async () => {
-    await removeAgreementPdf();
-    setAccountManagementPdf(null);
-    setAccountManagementPdfError('');
-  };
-
   return (
-    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, aboutContentLoading, aboutContentError, refreshAboutContent, saveAboutContent, addAboutCollectionItem, updateAboutCollectionItem, deleteAboutCollectionItem, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveMulticardsPage, multicardsContentLoading, multicardsContentError, saveCommunityPage, accountManagementPdf, accountManagementPdfLoaded, accountManagementPdfError, saveAccountManagementPdf, deleteAccountManagementPdf }}>
+    <AppContext.Provider value={{ vipMarkets, setVipMarkets, vipMarketsLoading, vipMarketsError, refreshVipMarkets, vipSubscriptions, setVipSubscriptions: updateVipSubscriptions, vipSubscriptionsLoading, vipSubscriptionsError, signals, setSignals, signalsLoading, signalsError, refreshSignals, academyCourses, setAcademyCourses, academyCoursesLoading, academyCoursesError, refreshAcademyCourses, courseEnrollments, courseEnrollmentsLoading, courseEnrollmentsError, refreshCourseEnrollments, products, setProducts, productsLoading, productsError, refreshProducts, accountRequests, addAccountRequest, updateAccountRequestStatus, deleteAccountRequest, siteContent, updateSiteContent, aboutContentLoading, aboutContentError, refreshAboutContent, saveAboutContent, addAboutCollectionItem, updateAboutCollectionItem, deleteAboutCollectionItem, footerContentLoading, footerContentError, refreshFooterData, saveFooterData, addFooterCollectionItem, updateFooterCollectionItem, deleteFooterCollectionItem, addFooterLegalDocument, updateFooterLegalDocument, deleteFooterLegalDocument, blogsLoading, blogsError, refreshBlogs, updateBlogs, contactContentLoading, contactContentError, refreshContactPage, saveContactPage, accountOpeningContentLoading, saveAccountOpeningPage, saveMulticardsPage, multicardsContentLoading, multicardsContentError, saveCommunityPage }}>
       {children}
     </AppContext.Provider>
   );

@@ -12,7 +12,6 @@ import {
     deleteTrackedAccountManagementRequest,
     getAccountManagementRequest,
     getAccountManagementSignedForm,
-    getStandardAccountManagementAgreement,
     submitAccountManagementCredentials,
     trackAccountManagementRequest,
     updateTrackedAccountManagementRequest,
@@ -116,54 +115,6 @@ test("admin agreement endpoint proxies valid PDF bytes with safe inline/download
     assert.equal(downloadOptions.type, "authenticated");
     assert.equal(downloadOptions.attachment, true);
     assert.ok(downloadOptions.expires_at > Math.floor(Date.now() / 1000));
-});
-
-test("standard agreement endpoint proxies a valid authenticated Cloudinary PDF", async () => {
-    const pdfBytes = Buffer.from("%PDF-1.7\nstandard agreement\n%%EOF");
-    let downloadOptions;
-    replaceMethod(cloudinary.utils, "private_download_url", (publicId, format, options) => {
-        assert.equal(publicId, "investrade/account-management/forex/bbyjaizcac1tdxs1n1mc");
-        assert.equal(format, "pdf");
-        downloadOptions = options;
-        return "https://cloudinary.example/standard-agreement";
-    });
-    globalThis.fetch = async (url) => {
-        assert.equal(url, "https://cloudinary.example/standard-agreement");
-        return {
-            ok: true,
-            body: {},
-            headers: { get: (name) => name === "content-type" ? "application/pdf" : String(pdfBytes.length) },
-            arrayBuffer: async () => pdfBytes
-        };
-    };
-
-    const response = createResponse();
-    await getStandardAccountManagementAgreement({}, response);
-
-    assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.body, pdfBytes);
-    assert.equal(response.headers["content-type"], "application/pdf");
-    assert.match(response.headers["content-disposition"], /^inline;/);
-    assert.equal(response.headers["x-content-type-options"], "nosniff");
-    assert.equal(downloadOptions.type, "authenticated");
-    assert.ok(downloadOptions.expires_at > Math.floor(Date.now() / 1000));
-});
-
-test("standard agreement endpoint rejects invalid Cloudinary PDF content", async () => {
-    replaceMethod(cloudinary.utils, "private_download_url", () => "https://cloudinary.example/invalid-agreement");
-    globalThis.fetch = async () => ({
-        ok: true,
-        body: {},
-        headers: { get: (name) => name === "content-type" ? "application/pdf" : "4" },
-        arrayBuffer: async () => Buffer.from("oops")
-    });
-
-    const response = createResponse();
-    await getStandardAccountManagementAgreement({}, response);
-
-    assert.equal(response.statusCode, 502);
-    assert.equal(response.body.success, false);
-    assert.match(response.body.message, /invalid or unavailable/i);
 });
 
 test("client agreement upload stores its signed Cloudinary URL in the database", async () => {
