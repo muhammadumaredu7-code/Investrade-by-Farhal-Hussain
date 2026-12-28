@@ -10,6 +10,15 @@ import { GoogleOAuthProvider } from '@react-oauth/google'
 const root = createRoot(document.getElementById('root'))
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  const reloadKey = 'investrade-vite-preload-reload'
+  const lastReloadAt = Number(sessionStorage.getItem(reloadKey) || 0)
+  if (Date.now() - lastReloadAt < 30_000) return
+  sessionStorage.setItem(reloadKey, String(Date.now()))
+  window.location.reload()
+})
+
 const application = (
   <AuthProvider>
     <AppContextProvider>

@@ -6,6 +6,18 @@
           {
             "key": "Cross-Origin-Opener-Policy",
             "value": "unsafe-none"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-store, max-age=0, must-revalidate"
+          },
+          {
+            "key": "CDN-Cache-Control",
+            "value": "no-store"
+          },
+          {
+            "key": "Vercel-CDN-Cache-Control",
+            "value": "no-store"
           }
         ]
       }
