@@ -5,11 +5,8 @@ import App from './App.jsx'
 import { BrowserRouter } from 'react-router-dom'
 import { AppContextProvider } from './context/AppContext.jsx'
 import AuthProvider from './context/AuthContext.jsx'
-import { GoogleOAuthProvider } from '@react-oauth/google'
 
 const root = createRoot(document.getElementById('root'))
-const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
-
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   const reloadKey = 'investrade-vite-preload-reload'
@@ -30,7 +27,5 @@ const application = (
 )
 
 root.render(
-  googleClientId
-    ? <GoogleOAuthProvider clientId={googleClientId}>{application}</GoogleOAuthProvider>
-    : application,
+  application,
 )

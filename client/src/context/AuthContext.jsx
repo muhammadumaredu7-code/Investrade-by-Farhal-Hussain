@@ -59,13 +59,25 @@ const AuthProvider = ({ children }) => {
   }, [refreshUser]);
 
   const requestAuth = useCallback(async (path, credentials) => {
-    const response = await fetch(`${API_BASE_URL}/api/auth/${path}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(credentials)
-    });
-    return readResponse(response);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/${path}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credentials),
+        signal: controller.signal
+      });
+      return await readResponse(response);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error("The server is taking too long to respond. Please try again.");
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
   }, []);
 
   const authenticate = useCallback(async (path, credentials) => {

@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@mathieuc/tradingview": "^4.1.1",
-    "@react-oauth/google": "^0.13.5",
     "@tailwindcss/vite": "^4.3.3",
     "axios": "^1.21.1",
     "jspdf": "^4.2.1",

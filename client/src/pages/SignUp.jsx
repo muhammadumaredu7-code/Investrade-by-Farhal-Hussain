@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -21,6 +21,7 @@ const SignUp = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const googleSubmitRef = useRef(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -32,6 +33,8 @@ const SignUp = () => {
       return;
     }
     if (!credential) return;
+    if (googleSubmitRef.current) return;
+    googleSubmitRef.current = true;
     setIsSubmitting(true);
     setErrorMsg('');
     try {
@@ -40,6 +43,7 @@ const SignUp = () => {
     } catch (error) {
       setErrorMsg(error.message || 'Google sign-up could not be completed.');
     } finally {
+      googleSubmitRef.current = false;
       setIsSubmitting(false);
     }
   };
