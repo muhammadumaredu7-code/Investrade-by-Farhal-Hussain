@@ -26,6 +26,8 @@ import multicardsRoutes from "./routes/systemAnalytics/multicardsRoutes.js";
 import { seedMulticardsIfEmpty } from "./controller/systemAnalytics/multicardsController.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
 import exchangeRateRoutes from "./routes/exchangeRateRoutes.js";
+import economicCalendarRoutes from "./routes/economicCalendarRoutes.js";
+import marketNewsRoutes from "./routes/marketNewsRoutes.js";
 import { seedReviewsIfEmpty } from "./controller/reviewController.js";
 
 
@@ -69,6 +71,8 @@ app.use('/api/system-analytics/account-opening', accountsOpenRoutes);
 app.use('/api/system-analytics/multicards', multicardsRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/exchange-rates', exchangeRateRoutes);
+app.use('/api/economic-calendar', economicCalendarRoutes);
+app.use('/api/market-news', marketNewsRoutes);
 
 app.get('/', (req, res) => res.send("API is working"))
 

@@ -46,7 +46,7 @@ const ForgotPassword = () => {
       setStep('verify');
       setCode('');
       setResendSeconds(60);
-      setStatusMessage('If an eligible account exists, a reset code has been sent to its registered email.');
+      setStatusMessage('Check your inbox and spam folder. For your security, never share this code.');
     } catch (error) {
       setErrorMessage(error.message || 'The reset request could not be completed. Please try again.');
     } finally {
@@ -63,7 +63,7 @@ const ForgotPassword = () => {
       await requestPasswordReset(email.trim());
       setCode('');
       setResendSeconds(60);
-      setStatusMessage('If an eligible account exists, a fresh reset code has been sent.');
+      setStatusMessage('A fresh reset code was sent. Check your inbox and spam folder. Never share this code.');
     } catch (error) {
       setErrorMessage(error.message || 'A new reset code could not be requested.');
     } finally {

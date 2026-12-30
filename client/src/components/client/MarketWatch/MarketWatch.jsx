@@ -12,6 +12,7 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { mountTradingViewWidget } from '../../../utils/tradingViewWidget.js';
+import { API_BASE_URL } from '../../../config/api.js';
 
 const tradingViewWidgets = {
   'ticker-tape': {
@@ -111,10 +112,27 @@ const tradingViewWidgets = {
     width: '100%',
     height: '550',
     locale: 'en'
+  },
+  'forex-timeline': {
+    feedMode: 'market',
+    market: 'forex',
+    isTransparent: true,
+    displayMode: 'regular',
+    colorTheme: 'dark',
+    width: '100%',
+    height: '550',
+    locale: 'en'
+  },
+  'symbol-info': {
+    symbol: 'FX:EURUSD',
+    width: '100%',
+    locale: 'en',
+    colorTheme: 'dark',
+    isTransparent: true
   }
 };
 
-const TradingViewWidget = ({ type, height }) => {
+const TradingViewWidget = ({ type, height, symbol }) => {
   const widgetContainerRef = useRef(null);
   const [hasLoadError, setHasLoadError] = useState(false);
 
@@ -122,12 +140,17 @@ const TradingViewWidget = ({ type, height }) => {
     const container = widgetContainerRef.current;
     if (!container) return undefined;
 
+    const config = symbol
+      ? { ...tradingViewWidgets[type], symbol }
+      : tradingViewWidgets[type];
+
+    setHasLoadError(false);
     return mountTradingViewWidget(container, {
       type,
-      config: tradingViewWidgets[type],
+      config,
       onError: () => setHasLoadError(true)
     });
-  }, [type]);
+  }, [type, symbol]);
 
   return (
     <>
@@ -156,6 +179,16 @@ const TradingViewWidget = ({ type, height }) => {
 const MarketWatch = () => {
   const data = dummyData.marketWatchPage;
   const [activeTab, setActiveTab] = useState('technicals'); // 'technicals', 'fundamentals', 'news'
+  const [forexPair, setForexPair] = useState('FX:EURUSD');
+  const [highImpactEvents, setHighImpactEvents] = useState([]);
+  const [economicNewsLoading, setEconomicNewsLoading] = useState(true);
+  const [economicNewsError, setEconomicNewsError] = useState('');
+  const [newsNow, setNewsNow] = useState(() => Date.now());
+  const [economicNewsReloadKey, setEconomicNewsReloadKey] = useState(0);
+  const [marketNews, setMarketNews] = useState([]);
+  const [marketNewsLoading, setMarketNewsLoading] = useState(true);
+  const [marketNewsError, setMarketNewsError] = useState('');
+  const [marketNewsReloadKey, setMarketNewsReloadKey] = useState(0);
   
   // News Category Dropdown State ('all', 'pakistani', 'international')
   const [newsCategory, setNewsCategory] = useState('all');
@@ -164,12 +197,124 @@ const MarketWatch = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    let controller;
+
+    const loadHighImpactEvents = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      setEconomicNewsLoading(true);
+      setEconomicNewsError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/economic-calendar/high-impact`, {
+          signal: controller.signal,
+          cache: 'no-store'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.events)) {
+          throw new Error(result.message || 'Live high-impact economic news could not be loaded.');
+        }
+        if (active) setHighImpactEvents(result.events);
+      } catch (error) {
+        if (active && error.name !== 'AbortError') {
+          setEconomicNewsError(error.message || 'Live high-impact economic news could not be loaded.');
+        }
+      } finally {
+        if (active) setEconomicNewsLoading(false);
+      }
+    };
+
+    loadHighImpactEvents();
+    const refreshId = window.setInterval(loadHighImpactEvents, 5 * 60 * 1000);
+    const clockId = window.setInterval(() => setNewsNow(Date.now()), 1000);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(refreshId);
+      window.clearInterval(clockId);
+    };
+  }, [economicNewsReloadKey]);
+
+  useEffect(() => {
+    let active = true;
+    const loadMarketNews = async () => {
+      setMarketNewsLoading(true);
+      setMarketNewsError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/market-news`, { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.news)) {
+          throw new Error(result.message || 'Live market news could not be loaded.');
+        }
+        if (active) setMarketNews(result.news);
+      } catch (error) {
+        if (active) setMarketNewsError(error.message || 'Live market news could not be loaded.');
+      } finally {
+        if (active) setMarketNewsLoading(false);
+      }
+    };
+    loadMarketNews();
+    const refreshId = window.setInterval(loadMarketNews, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(refreshId);
+    };
+  }, [marketNewsReloadKey]);
+
   if (!data) return null;
 
   // Filtered News Logic
   const filteredNews = newsCategory === 'all'
-    ? data.newsData
-    : data.newsData.filter((n) => n.category === newsCategory);
+    ? marketNews
+    : marketNews.filter((news) => news.category === newsCategory);
+
+  const nextHighImpactEvent = highImpactEvents.find((event) =>
+    new Date(event.date).getTime() >= newsNow
+  ) || null;
+  const nextEventTimestamp = nextHighImpactEvent
+    ? new Date(nextHighImpactEvent.date).getTime()
+    : NaN;
+  const countdownMilliseconds = Number.isFinite(nextEventTimestamp)
+    ? Math.max(0, nextEventTimestamp - newsNow)
+    : 0;
+  const countdown = {
+    days: Math.floor(countdownMilliseconds / 86_400_000),
+    hours: Math.floor((countdownMilliseconds / 3_600_000) % 24),
+    minutes: Math.floor((countdownMilliseconds / 60_000) % 60),
+    seconds: Math.floor((countdownMilliseconds / 1_000) % 60)
+  };
+  const formatEventTime = (date) => {
+    if (!date) return 'Time unavailable';
+    const parsed = new Date(date);
+    if (Number.isNaN(parsed.getTime())) return 'Time unavailable';
+    return new Intl.DateTimeFormat('en-PK', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Karachi',
+      timeZoneName: 'short'
+    }).format(parsed);
+  };
+  const formatNewsTime = (date) => {
+    if (!date) return 'Recently published';
+    const parsed = new Date(date);
+    if (Number.isNaN(parsed.getTime())) return 'Recently published';
+    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 60_000));
+    if (elapsedMinutes < 1) return 'Just now';
+    if (elapsedMinutes < 60) return `${elapsedMinutes} min ago`;
+    const elapsedHours = Math.floor(elapsedMinutes / 60);
+    if (elapsedHours < 24) return `${elapsedHours}h ago`;
+    return new Intl.DateTimeFormat('en-PK', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Karachi'
+    }).format(parsed);
+  };
 
   return (
     <div className="bg-[#020602] text-white font-sans min-h-screen overflow-hidden selection:bg-[#a3e635] selection:text-black">
@@ -272,6 +417,88 @@ const MarketWatch = () => {
           {/* ---------------- 4. TAB 2: FUNDAMENTALS (FOREX FACTORY STYLE CALENDAR) ---------------- */}
           {activeTab === 'fundamentals' && (
             <div className="p-6 sm:p-8 rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/30 shadow-2xl backdrop-blur-xl space-y-6 animate-in fade-in duration-300">
+              <section
+                aria-label="Next high-impact economic news"
+                className="relative overflow-hidden rounded-3xl border border-amber-300/25 bg-gradient-to-r from-[#18151e] via-[#12101b] to-[#0a1719] p-5 shadow-[0_18px_55px_rgba(0,0,0,0.45)] sm:p-6"
+              >
+                <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 bg-gradient-to-l from-amber-300/[0.08] to-transparent" />
+                {economicNewsLoading ? (
+                  <div role="status" className="py-5 text-center text-sm text-gray-300">
+                    Loading the latest high-impact economic news…
+                  </div>
+                ) : economicNewsError ? (
+                  <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-300/20 bg-rose-400/[0.05] p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                    <span>{economicNewsError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setEconomicNewsReloadKey((current) => current + 1)}
+                      className="shrink-0 rounded-xl border border-rose-200/20 px-3 py-2 text-xs font-bold"
+                    >
+                      Retry when calendar refreshes
+                    </button>
+                  </div>
+                ) : nextHighImpactEvent ? (
+                  <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_auto_minmax(260px,0.75fr)] lg:items-center">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg border border-amber-300/30 bg-amber-300 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#181006]">
+                          NEXT NEWS
+                        </span>
+                        <span className="rounded-lg border border-rose-300/30 bg-rose-400/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-200">
+                          High Impact
+                        </span>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
+                          {nextHighImpactEvent.country || 'Global'}
+                        </span>
+                      </div>
+                      <h3 className="mt-3 truncate text-xl font-black text-white sm:text-3xl">
+                        {nextHighImpactEvent.title}
+                      </h3>
+                      <p className="mt-2 flex items-center gap-2 text-xs font-bold text-gray-400">
+                        <Clock className="h-3.5 w-3.5 text-amber-300" />
+                        {formatEventTime(nextHighImpactEvent.date)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-2 sm:gap-3">
+                      {[
+                        ['DAYS', countdown.days],
+                        ['HRS', countdown.hours],
+                        ['MIN', countdown.minutes],
+                        ['SEC', countdown.seconds]
+                      ].map(([label, value]) => (
+                        <div key={label} className="min-w-[52px] text-center sm:min-w-[64px]">
+                          <div className="text-3xl font-black tabular-nums text-amber-50 sm:text-5xl">
+                            {String(value).padStart(2, '0')}
+                          </div>
+                          <div className="mt-1 text-[8px] font-black uppercase tracking-[0.18em] text-amber-300/70 sm:text-[10px]">
+                            {label}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+                      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3">
+                        <div className="text-[9px] font-black uppercase tracking-wider text-gray-500">Forecast</div>
+                        <div className="mt-1 text-sm font-black text-white">
+                          {nextHighImpactEvent.forecast || 'No consensus'}
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3">
+                        <div className="text-[9px] font-black uppercase tracking-wider text-gray-500">Previous</div>
+                        <div className="mt-1 text-sm font-black text-white">
+                          {nextHighImpactEvent.previous || 'Not published'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p role="status" className="text-center text-sm text-gray-300">
+                    No upcoming high-impact news was found.
+                  </p>
+                )}
+              </section>
               
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#a3e635]/20 pb-4">
                 <div>
@@ -291,6 +518,39 @@ const MarketWatch = () => {
 
               <div className="overflow-hidden rounded-2xl border border-[#a3e635]/15">
                 <TradingViewWidget type="events" height="650px" />
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-cyan-300/15 bg-cyan-400/[0.035] p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h4 className="text-sm font-black text-white">Forex Pair Fundamentals</h4>
+                    <p className="mt-1 text-xs text-gray-400">Live quote and market metadata for major FX pairs.</p>
+                  </div>
+                  <div className="flex max-w-full gap-2 overflow-x-auto pb-1">
+                    {[
+                      ['FX:EURUSD', 'EUR / USD'],
+                      ['FX:GBPUSD', 'GBP / USD'],
+                      ['FX:USDJPY', 'USD / JPY'],
+                      ['OANDA:XAUUSD', 'GOLD / USD']
+                    ].map(([symbol, label]) => (
+                      <button
+                        key={symbol}
+                        type="button"
+                        onClick={() => setForexPair(symbol)}
+                        className={`shrink-0 rounded-xl border px-3 py-2 text-[10px] font-black transition ${
+                          forexPair === symbol
+                            ? 'border-cyan-300/50 bg-cyan-300 text-[#061116]'
+                            : 'border-white/10 bg-white/[0.04] text-gray-300 hover:border-cyan-300/30 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="min-h-[260px] overflow-hidden rounded-xl border border-white/[0.06] bg-[#071016]">
+                  <TradingViewWidget key={forexPair} type="symbol-info" symbol={forexPair} height="260px" />
+                </div>
               </div>
 
             </div>
@@ -324,73 +584,72 @@ const MarketWatch = () => {
                 </div>
               </div>
 
-              {newsCategory === 'all' && (
-                <div className="rounded-2xl border border-[#a3e635]/20 overflow-hidden">
-                <div className="px-5 py-4 bg-[#081806] border-b border-[#a3e635]/10">
-                  <h4 className="text-sm font-black text-white">Global Live Headlines</h4>
-                  <p className="text-[11px] text-gray-400 mt-1">Live headlines from TradingView. Choose a news category above to filter the image stories below.</p>
+              {marketNewsLoading ? (
+                <div role="status" className="rounded-2xl border border-white/10 bg-white/[0.025] p-10 text-center text-sm text-gray-300">
+                  Loading live market news…
                 </div>
-                <TradingViewWidget type="timeline" height="550px" />
-                </div>
-              )}
-
-              {/* News Feed Grid */}
-              {filteredNews.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {filteredNews.map((news) => (
-                  <div
-                    key={news.id}
-                    className="rounded-2xl bg-[#081806] border border-[#a3e635]/20 hover:border-[#a3e635]/50 transition-all overflow-hidden flex flex-col justify-between group"
+              ) : marketNewsError ? (
+                <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-300/20 bg-rose-400/[0.05] p-5 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                  <span>{marketNewsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setMarketNewsReloadKey((current) => current + 1)}
+                    className="shrink-0 rounded-xl border border-rose-200/20 px-3 py-2 text-xs font-bold hover:bg-rose-300/10"
                   >
-                    <img
-                      src={news.image}
-                      alt=""
-                      loading="lazy"
-                      className="w-full h-48 object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                    <div className="p-6 space-y-3 flex flex-col justify-between flex-1">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-[10px] font-bold">
-                        <span className="text-[#a3e635] uppercase">{news.source}</span>
-                        <span className="text-gray-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-[#a3e635]" /> {news.time}
-                        </span>
+                    Retry
+                  </button>
+                </div>
+              ) : filteredNews.length > 0 ? (
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {filteredNews.map((news) => (
+                    <article
+                      key={news.id}
+                      className="group flex min-h-[190px] flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-gradient-to-br from-[#09130f] via-[#081016] to-[#0d0b14] p-5 transition-all duration-300 hover:-translate-y-1 hover:border-[#a3e635]/35"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="max-w-[70%] truncate text-[10px] font-black uppercase tracking-wider text-[#a3e635]">
+                            {news.source}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-gray-400">
+                            <Clock className="h-3 w-3 text-[#a3e635]" />
+                            {formatNewsTime(news.publishedAt)}
+                          </span>
+                        </div>
+                        <h4 className="mt-4 text-base font-black leading-snug text-white transition-colors group-hover:text-[#bef264] sm:text-lg">
+                          {news.title}
+                        </h4>
+                        {news.summary && news.summary !== 'Open the source for the complete market report.' && (
+                          <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-gray-400">
+                            {news.summary}
+                          </p>
+                        )}
                       </div>
 
-                      <h4 className="text-base font-black text-white group-hover:text-[#a3e635] transition-colors leading-snug">
-                        {news.title}
-                      </h4>
-
-                      <p className="text-xs text-gray-300 leading-relaxed line-clamp-3">
-                        {news.summary}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-[#a3e635]/10 flex items-center justify-between text-xs">
-                      <span className="px-2.5 py-0.5 rounded bg-[#a3e635]/10 text-[#a3e635] text-[10px] font-black uppercase">
-                        {news.category}
-                      </span>
-
-                      <a
-                        href={news.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-extrabold text-gray-300 hover:text-white flex items-center gap-1.5"
-                      >
-                        <span>Read Full Report</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-[#a3e635]" />
-                      </a>
-                    </div>
-                    </div>
-                  </div>
-                ))}
+                      <div className="mt-5 flex items-center justify-between border-t border-white/[0.07] pt-4">
+                        <span className="rounded-full border border-[#a3e635]/20 bg-[#a3e635]/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-[#bef264]">
+                          {news.category === 'pakistani' ? 'Pakistan / PSX' : 'Global / Forex'}
+                        </span>
+                        {news.link ? (
+                          <a
+                            href={news.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-gray-300 transition hover:text-white"
+                          >
+                            Read Full Report
+                            <ExternalLink className="h-3.5 w-3.5 text-[#a3e635]" />
+                          </a>
+                        ) : (
+                          <span className="text-xs text-gray-500">Source unavailable</span>
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
               ) : (
-                <div className="rounded-2xl bg-[#081806] border border-[#a3e635]/20 p-8 text-center text-sm text-gray-300">
-                  No stories are currently available for this category.
+                <div className="rounded-2xl border border-white/[0.08] bg-[#081806] p-8 text-center text-sm text-gray-300">
+                  No live stories are currently available for this category.
                 </div>
               )}
 

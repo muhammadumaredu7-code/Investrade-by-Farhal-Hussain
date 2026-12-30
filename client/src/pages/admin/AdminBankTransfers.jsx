@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Building2, Check, Clock3, ExternalLink, LoaderCircle, QrCode, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import { API_BASE_URL } from '../../config/api.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const requestJson = async (url, options = {}) => {
   const response = await fetch(url, { credentials: 'include', ...options });
@@ -140,9 +141,25 @@ const AdminBankTransfers = () => {
               <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Bank transfers &amp; payment reviews</h1>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-400">Manage the temporary bank details, set the screenshot age limit, and approve genuine transfers to activate purchases.</p>
             </div>
-            <button type="button" onClick={() => void loadData().catch((loadError) => setError(loadError.message))} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-gray-200 hover:bg-white/[0.06]">
-              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <AdminReportButton
+                title="Investrade Bank Transfer Reviews"
+                fileName="investrade-bank-transfer-reviews"
+                rows={reviews}
+                columns={[
+                  { key: 'reference', label: 'Reference' },
+                  { key: 'customerName', label: 'Customer' },
+                  { key: 'customerEmail', label: 'Email' },
+                  { key: 'amount', label: 'Amount' },
+                  { key: 'currency', label: 'Currency' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'createdAt', label: 'Submitted', value: (row) => row.createdAt ? formatDate(row.createdAt) : '-' }
+                ]}
+              />
+              <button type="button" onClick={() => void loadData().catch((loadError) => setError(loadError.message))} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-gray-200 hover:bg-white/[0.06]">
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
+              </button>
+            </div>
           </header>
 
           {error && <p className="mb-5 rounded-xl border border-rose-300/25 bg-rose-300/[0.07] p-4 text-sm text-rose-100" role="alert">{error}</p>}

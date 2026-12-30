@@ -29,6 +29,7 @@ import { isSupportedProductVideoUrl } from '../../utils/productVideo.js';
 import { calculateVipPlanPrices } from '../../utils/currency.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
 import ProductMedia from '../../components/ProductMedia.jsx';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const getProductPricingPlans = (product) => (
   Array.isArray(product.pricingPlans) && product.pricingPlans.length
@@ -534,15 +535,40 @@ const AdminProducts = () => {
             </p>
           </div>
 
-          {activeTab === 'manage' && (
-            <button
-              onClick={() => handleOpenProductModal()}
-              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 px-5 py-3.5 text-xs font-extrabold text-black shadow-[0_0_25px_rgba(251,191,36,0.4)] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-200 sm:w-auto sm:text-sm"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>Add New FinTech Product</span>
-            </button>
-          )}
+          <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 xl:w-auto">
+            <AdminReportButton
+              title={activeTab === 'manage' ? 'Investrade Product Catalog' : 'Investrade Product Purchases'}
+              fileName={activeTab === 'manage' ? 'investrade-product-catalog' : 'investrade-product-purchases'}
+              rows={activeTab === 'manage' ? filteredProducts : filteredPurchases}
+              columns={activeTab === 'manage'
+                ? [
+                    { key: 'title', label: 'Product' },
+                    { key: 'category', label: 'Category' },
+                    { key: 'badge', label: 'Badge' },
+                    { key: 'subscribers', label: 'Subscribers' },
+                    { key: 'winRate', label: 'Win Rate' },
+                    { key: 'isActive', label: 'Active', value: (row) => row.isActive ? 'Yes' : 'No' }
+                  ]
+                : [
+                    { key: 'userName', label: 'Customer' },
+                    { key: 'email', label: 'Email' },
+                    { key: 'productTitle', label: 'Product' },
+                    { key: 'plan', label: 'Plan' },
+                    { key: 'status', label: 'Status' },
+                    { key: 'pricePKR', label: 'PKR Price' },
+                    { key: 'createdAt', label: 'Purchased', value: (row) => row.createdAt ? new Date(row.createdAt).toLocaleString() : '-' }
+                  ]}
+            />
+            {activeTab === 'manage' && (
+              <button
+                onClick={() => handleOpenProductModal()}
+                className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 px-5 py-3.5 text-xs font-extrabold text-black shadow-[0_0_25px_rgba(251,191,36,0.4)] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-amber-200 sm:w-auto sm:text-sm"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>Add New FinTech Product</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* ---------------- 4. MAIN TOGGLE TABS (Manage Products vs Purchases History) ---------------- */}

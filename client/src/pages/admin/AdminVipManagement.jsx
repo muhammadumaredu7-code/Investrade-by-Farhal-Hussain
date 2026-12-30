@@ -26,6 +26,7 @@ import { useAppContext } from '../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
 import { calculateVipPlanPrices } from '../../utils/currency.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const emptyPricing = () => [{ duration: '', basePricePKR: '', discount: '', isPopular: false }];
 
@@ -488,6 +489,28 @@ const AdminVipManagement = () => {
             <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl">{activeTab === 'packages' ? 'VIP Market Packages' : 'VIP Subscriptions'}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-400">{activeTab === 'packages' ? pageCopy.subheading : dummyData.clientDashboardVipPage.subheading}</p>
           </div>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <AdminReportButton
+              title={activeTab === 'packages' ? 'Investrade VIP Packages' : 'Investrade VIP Subscriptions'}
+              fileName={activeTab === 'packages' ? 'investrade-vip-packages' : 'investrade-vip-subscriptions'}
+              rows={activeTab === 'packages' ? markets : filteredSubscriptions}
+              columns={activeTab === 'packages'
+                ? [
+                    { key: 'name', label: 'Market' },
+                    { key: 'badge', label: 'Badge' },
+                    { key: 'description', label: 'Description' }
+                  ]
+                : [
+                    { key: 'customerName', label: 'Customer' },
+                    { key: 'customerEmail', label: 'Email' },
+                    { key: 'marketName', label: 'VIP Market' },
+                    { key: 'plan', label: 'Plan' },
+                    { key: 'status', label: 'Status' },
+                    { key: 'pricePKR', label: 'PKR Price' },
+                    { key: 'expiryDate', label: 'Expiry' }
+                  ]}
+              disabled={activeTab === 'packages' ? markets.length === 0 : filteredSubscriptions.length === 0}
+            />
           {activeTab === 'packages' ? (
             <button
               type="button"
@@ -507,6 +530,7 @@ const AdminVipManagement = () => {
               Add VIP subscription
             </button>
           )}
+          </div>
         </header>
 
         {vipMarketsError && (

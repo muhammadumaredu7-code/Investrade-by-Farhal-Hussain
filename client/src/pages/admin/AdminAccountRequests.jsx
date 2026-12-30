@@ -30,6 +30,7 @@ import {
   downloadAccountDocuments,
   downloadAccountInformation
 } from '../../utils/accountRequestDownloads.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 
 const statusOptions = [
@@ -459,6 +460,22 @@ const AdminAccountRequests = () => {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              <AdminReportButton
+                title="Investrade Account Requests"
+                fileName="investrade-account-requests"
+                rows={filteredRequests}
+                columns={[
+                  { key: 'fullName', label: 'Full Name' },
+                  { key: 'email', label: 'Email' },
+                  { key: 'phone', label: 'Phone' },
+                  { key: 'country', label: 'Country' },
+                  { key: 'marketId', label: 'Market' },
+                  { key: 'accountType', label: 'Account Type' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'source', label: 'Source' },
+                  { key: 'submittedAt', label: 'Submitted', value: (row) => row.submittedAt ? new Date(row.submittedAt).toLocaleString() : '-' }
+                ]}
+              />
               <span className="inline-flex w-fit items-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.07] px-4 py-3 text-xs font-semibold text-emerald-200">
                 <ShieldCheck className="h-4 w-4" />
                 Admin workspace

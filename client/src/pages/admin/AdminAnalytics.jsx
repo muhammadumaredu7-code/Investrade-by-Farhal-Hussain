@@ -32,6 +32,7 @@ import CommunityPostMedia from '../../components/CommunityPostMedia.jsx';
 import MediaImagePreview from '../../components/MediaImagePreview.jsx';
 import { API_BASE_URL } from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 import {
   getBlogMediaValidationError,
   isBlogVideoEmbedUrl,
@@ -1878,21 +1879,33 @@ const AdminAnalytics = () => {
                   <p className="mt-1 text-xs leading-relaxed text-gray-400">{activeSection.description}</p>
                 </div>
               </div>
-              {activeSection.sources.length > 1 && (
-                <label className="w-full text-[10px] font-semibold uppercase tracking-wide text-gray-500 sm:w-auto">
-                  Content source
-                  <select
-                    value={activeSource.key}
-                    onChange={(event) => {
-                      setActiveSourceKey(event.target.value);
-                      setBankAccountImageDraft(null);
-                    }}
-                    className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-xs normal-case tracking-normal text-white outline-none focus:border-cyan-300/40 sm:min-w-52"
-                  >
-                    {activeSection.sources.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-                  </select>
-                </label>
-              )}
+              <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+                <AdminReportButton
+                  title={`Investrade ${activeSection.label} Report`}
+                  fileName={`investrade-${activeSection.id}`}
+                  rows={[activeSection]}
+                  columns={[
+                    { key: 'label', label: 'Section' },
+                    { key: 'description', label: 'Description' },
+                    { key: 'id', label: 'Section ID' }
+                  ]}
+                />
+                {activeSection.sources.length > 1 && (
+                  <label className="w-full text-[10px] font-semibold uppercase tracking-wide text-gray-500 sm:w-auto">
+                    Content source
+                    <select
+                      value={activeSource.key}
+                      onChange={(event) => {
+                        setActiveSourceKey(event.target.value);
+                        setBankAccountImageDraft(null);
+                      }}
+                      className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-xs normal-case tracking-normal text-white outline-none focus:border-cyan-300/40 sm:min-w-52"
+                    >
+                      {activeSection.sources.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
             </div>
 
             {activeSource.key === 'contactPage' && (

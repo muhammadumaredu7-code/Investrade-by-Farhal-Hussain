@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import { API_BASE_URL } from '../../config/api.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const statusOptions = [
   ['PENDING', 'Pending'],
@@ -150,9 +151,25 @@ const AdminAccountManagementRequests = () => {
                 Review client-submitted Forex and PSX account management agreements.
               </p>
             </div>
-            <div className="inline-flex items-center gap-2 rounded-lg border border-lime-300/20 bg-lime-300/[0.06] px-3 py-2 text-xs font-semibold text-lime-200">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {requests.length} request{requests.length === 1 ? '' : 's'}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <AdminReportButton
+                title="Investrade Managed Account Requests"
+                fileName="investrade-managed-account-requests"
+                rows={requests}
+                columns={[
+                  { key: 'trackingCode', label: 'Tracking Code' },
+                  { key: 'fullName', label: 'Customer' },
+                  { key: 'email', label: 'Email' },
+                  { key: 'phone', label: 'Phone' },
+                  { key: 'marketId', label: 'Market' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'createdAt', label: 'Submitted', value: (row) => row.createdAt ? new Date(row.createdAt).toLocaleString() : '-' }
+                ]}
+              />
+              <div className="inline-flex items-center gap-2 rounded-lg border border-lime-300/20 bg-lime-300/[0.06] px-3 py-2 text-xs font-semibold text-lime-200">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                {requests.length} request{requests.length === 1 ? '' : 's'}
+              </div>
             </div>
           </header>
 

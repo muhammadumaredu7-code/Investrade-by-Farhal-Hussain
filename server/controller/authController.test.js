@@ -234,7 +234,7 @@ test("password reset requests do not disclose whether an account exists", async 
 
     assert.equal(response.statusCode, 202);
     assert.equal(response.body.success, true);
-    assert.match(response.body.message, /If an account with password sign-in exists/);
+    assert.match(response.body.message, /Check your inbox and spam folder/);
     assert.equal("email" in response.body, false);
 });
 

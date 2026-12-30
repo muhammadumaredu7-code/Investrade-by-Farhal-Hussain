@@ -9,6 +9,7 @@ import { API_BASE_URL } from '../../config/api.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
 import { convertPkrToUsd, parseCurrencyAmount } from '../../utils/currency.js';
 import { getUserDisplayName } from '../../utils/userDisplay.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const createCourseForm = (course = null, user = null) => ({
   title: course?.title || '',
@@ -464,6 +465,30 @@ const AdminCourses = () => {
             <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{activeTab === 'catalog' ? 'Course Catalog' : 'Enrollments & Progress'}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-400">{activeTab === 'catalog' ? 'Manage courses and review how many enrollment records each course has.' : 'Review each client enrollment and update its completion progress.'}</p>
           </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <AdminReportButton
+              title={activeTab === 'catalog' ? 'Investrade Course Catalog' : 'Investrade Course Enrollments'}
+              fileName={activeTab === 'catalog' ? 'investrade-course-catalog' : 'investrade-course-enrollments'}
+              rows={activeTab === 'catalog' ? filteredCourses : filteredEnrollments}
+              columns={activeTab === 'catalog'
+                ? [
+                    { key: 'title', label: 'Course' },
+                    { key: 'category', label: 'Category' },
+                    { key: 'level', label: 'Level' },
+                    { key: 'duration', label: 'Duration' },
+                    { key: 'pricePKR', label: 'PKR Price' },
+                    { key: 'badge', label: 'Badge' }
+                  ]
+                : [
+                    { key: 'customerName', label: 'Client' },
+                    { key: 'customerEmail', label: 'Email' },
+                    { key: 'title', label: 'Course' },
+                    { key: 'status', label: 'Status' },
+                    { key: 'progressPercentage', label: 'Progress', value: (row) => `${row.progressPercentage || 0}%` },
+                    { key: 'completedModules', label: 'Completed Modules' },
+                    { key: 'totalModules', label: 'Total Modules' }
+                  ]}
+            />
           {activeTab === 'catalog' ? (
             <button type="button" onClick={() => openCourseModal()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-300 px-5 py-3 text-sm font-bold text-black transition-all hover:-translate-y-0.5 hover:bg-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 sm:w-auto">
               <Plus className="h-4 w-4" aria-hidden="true" /> Add course
@@ -473,6 +498,7 @@ const AdminCourses = () => {
               <Plus className="h-4 w-4" aria-hidden="true" /> Add enrollment
             </button>
           )}
+          </div>
         </header>
 
         <nav aria-label="Course management views" className="grid w-full max-w-lg grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1 sm:rounded-2xl">

@@ -28,6 +28,39 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
+import { useAppContext } from '../../../context/AppContext.jsx';
+import { API_BASE_URL } from '../../../config/api.js';
+
+const normalizeText = (value) => String(value || '').trim().toLowerCase();
+
+const getSignalMarketId = (...values) => {
+  const keys = values
+    .filter(Boolean)
+    .map((value) => normalizeText(value).replace(/[^a-z0-9]/g, ''));
+  if (keys.some((key) => key.includes('psx') || key.includes('pakistanstockexchange'))) return 'psx';
+  if (keys.some((key) => key.includes('pmex') || key.includes('pakistanmercantile'))) return 'pmex';
+  if (keys.some((key) => key.includes('forex') || key.includes('foreignexchange'))) return 'forex';
+  return '';
+};
+
+const calculateWinStats = (signals) => {
+  const completed = signals.filter((signal) =>
+    ['TP HIT', 'ALL TP HIT', 'SL HIT'].includes(normalizeText(signal.status).toUpperCase())
+  );
+  const wins = completed.filter((signal) =>
+    ['TP HIT', 'ALL TP HIT'].includes(normalizeText(signal.status).toUpperCase())
+  ).length;
+  const losses = completed.filter((signal) =>
+    normalizeText(signal.status).toUpperCase() === 'SL HIT'
+  ).length;
+  const total = wins + losses;
+  return {
+    wins,
+    losses,
+    total,
+    winRate: total > 0 ? Math.round((wins / total) * 1000) / 10 : 0
+  };
+};
 
 const getInitials = (name, email) => {
   const value = (name || email || 'Investrade member').trim();
@@ -53,6 +86,73 @@ const formatDate = (date) => {
 const DashboardWelcome = ({ user }) => {
   const data = dummyData.dashboardWelcomePage;
   const [failedAvatar, setFailedAvatar] = useState('');
+  const [productPurchases, setProductPurchases] = useState([]);
+  const [productPurchasesLoading, setProductPurchasesLoading] = useState(true);
+  const [productPurchasesError, setProductPurchasesError] = useState('');
+  const [productReloadKey, setProductReloadKey] = useState(0);
+  const {
+    signals,
+    signalsLoading,
+    refreshSignals,
+    vipMarkets,
+    vipSubscriptions,
+    vipSubscriptionsLoading,
+    courseEnrollments,
+    courseEnrollmentsLoading
+  } = useAppContext();
+
+  useEffect(() => {
+    if (!user) return undefined;
+
+    let active = true;
+    let controller;
+    const loadSignals = () => {
+      if (document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      void refreshSignals(controller.signal).catch((error) => {
+        if (active && error.name !== 'AbortError') {
+          console.error('Unable to refresh dashboard signals.', error);
+        }
+      });
+    };
+
+    loadSignals();
+    const intervalId = window.setInterval(loadSignals, 5_000);
+    window.addEventListener('focus', loadSignals);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', loadSignals);
+    };
+  }, [refreshSignals, user]);
+
+  useEffect(() => {
+    let active = true;
+    const loadProductPurchases = async () => {
+      setProductPurchasesLoading(true);
+      setProductPurchasesError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
+          credentials: 'include'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.purchases)) {
+          throw new Error(result.message || 'Your subscribed products could not be loaded.');
+        }
+        if (active) setProductPurchases(result.purchases);
+      } catch (error) {
+        if (active) setProductPurchasesError(error.message || 'Your subscribed products could not be loaded.');
+      } finally {
+        if (active) setProductPurchasesLoading(false);
+      }
+    };
+    void loadProductPurchases();
+    return () => {
+      active = false;
+    };
+  }, [productReloadKey]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -95,6 +195,98 @@ const DashboardWelcome = ({ user }) => {
   const growthPercent = chartValues.length > 1
     ? Math.round(((chartValues[chartValues.length - 1] - chartValues[0]) / chartValues[0]) * 100)
     : 0;
+
+  const now = Date.now();
+  const activeVipSubscriptions = vipSubscriptions.filter((subscription) => {
+    const status = normalizeText(subscription.status);
+    const expiry = new Date(subscription.expiryDate || '').getTime();
+    return status === 'active' && (!Number.isFinite(expiry) || expiry > now);
+  });
+  const activeVipNames = activeVipSubscriptions
+    .map((subscription) => subscription.marketName || vipMarkets.find((group) =>
+      normalizeText(group.id) === normalizeText(subscription.marketId)
+    )?.name)
+    .filter(Boolean);
+  const unlockedMarketIds = new Set(activeVipSubscriptions.map((subscription) =>
+    getSignalMarketId(
+      subscription.marketId,
+      subscription.marketName,
+      vipMarkets.find((group) => normalizeText(group.id) === normalizeText(subscription.marketId))?.name
+    )
+  ).filter(Boolean));
+  const subscribedMarketSignals = signals.filter((signal) =>
+    unlockedMarketIds.has(normalizeText(signal.marketId))
+  );
+  const activeSignals = subscribedMarketSignals.filter((signal) =>
+    ['ACTIVE', 'PENDING'].includes(normalizeText(signal.status).toUpperCase())
+  );
+  const signalWinStats = calculateWinStats(subscribedMarketSignals);
+
+  const activeProductPurchases = productPurchases.filter((purchase) => {
+    if (normalizeText(purchase.status).toUpperCase() !== 'APPROVED') return false;
+    if (!purchase.expiresAt) return true;
+    const expiresAt = new Date(purchase.expiresAt).getTime();
+    return !Number.isFinite(expiresAt) || expiresAt > now;
+  });
+  const pendingProductPurchases = productPurchases.filter((purchase) =>
+    normalizeText(purchase.status).toUpperCase() === 'PENDING'
+  ).length;
+
+  const averageCourseProgress = courseEnrollments.length
+    ? Math.round(courseEnrollments.reduce((total, course) =>
+      total + (Number(course.progressPercentage) || 0), 0
+    ) / courseEnrollments.length)
+    : 0;
+  const completedCourses = courseEnrollments.filter((course) =>
+    normalizeText(course.status).toUpperCase() === 'COMPLETED'
+  ).length;
+
+  const dynamicMetrics = [
+    {
+      id: 'subscribed-products',
+      title: 'Subscribed Products',
+      value: productPurchasesLoading ? 'Loading...' : `${activeProductPurchases.length} Product${activeProductPurchases.length === 1 ? '' : 's'}`,
+      change: productPurchasesError
+        ? 'Tap to retry'
+        : pendingProductPurchases
+          ? `${pendingProductPurchases} pending activation`
+          : `${productPurchases.length} total subscription${productPurchases.length === 1 ? '' : 's'}`,
+      icon: 'Wallet',
+      positive: !productPurchasesError
+    },
+    {
+      id: 'active-vip-signals',
+      title: 'Active VIP Signals',
+      value: signalsLoading ? 'Loading...' : `${activeSignals.length} Active`,
+      change: signalWinStats.total
+        ? `${signalWinStats.winRate}% Win Rate`
+        : unlockedMarketIds.size
+          ? 'No completed trades yet'
+          : 'Subscribe to VIP groups',
+      icon: 'Zap',
+      positive: true
+    },
+    {
+      id: 'enrolled-courses',
+      title: 'Enrolled Courses',
+      value: courseEnrollmentsLoading ? 'Loading...' : `${courseEnrollments.length} Course${courseEnrollments.length === 1 ? '' : 's'}`,
+      change: courseEnrollments.length
+        ? `${completedCourses} completed / ${averageCourseProgress}% average`
+        : 'Start an Academy course',
+      icon: 'GraduationCap',
+      positive: true
+    },
+    {
+      id: 'your-vip-groups',
+      title: 'Your VIP Groups',
+      value: vipSubscriptionsLoading ? 'Loading...' : `${activeVipSubscriptions.length} Active`,
+      change: activeVipNames.length
+        ? activeVipNames.slice(0, 2).join(' + ')
+        : 'No active VIP subscription',
+      icon: 'ShieldCheck',
+      positive: activeVipSubscriptions.length > 0
+    }
+  ];
 
   const metricStyles = [
     {
@@ -292,17 +484,17 @@ const DashboardWelcome = ({ user }) => {
           <div>
             <h2 className="text-sm font-extrabold text-white">Trading overview</h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-400">
-              Performance figures and charts below are sample data, not account-specific trading records.
+              Account cards update from your subscriptions, courses, VIP access, and live signals.
             </p>
           </div>
           <span className="w-fit rounded-full border border-sky-300/20 bg-sky-400/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-200">
-            Sample data
+            Live account data
           </span>
         </div>
 
         {/* ---------------- 5. METRICS CARDS ---------------- */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 sm:gap-5">
-          {data.metrics.map((metric, index) => {
+          {dynamicMetrics.map((metric, index) => {
             const IconComp = getMetricIcon(metric.icon);
             const style = metricStyles[index % metricStyles.length];
 
@@ -422,7 +614,7 @@ const DashboardWelcome = ({ user }) => {
                 />
                 <path
                   className="drop-shadow-[0_0_10px_rgba(56,189,248,0.45)]"
-                  strokeDasharray={`${data.winLossRatio.winPercentage}, 100`}
+                  strokeDasharray={`${signalWinStats.winRate}, 100`}
                   strokeWidth="3.8"
                   strokeLinecap="round"
                   stroke="url(#winRateGradient)"
@@ -431,7 +623,7 @@ const DashboardWelcome = ({ user }) => {
                 />
               </svg>
               <div className="absolute text-center">
-                <span className="text-3xl font-black text-white block">{data.winLossRatio.winPercentage}%</span>
+                <span className="text-3xl font-black text-white block">{signalWinStats.winRate}%</span>
                 <span className="text-[10px] font-extrabold uppercase text-sky-300">WIN RATE</span>
               </div>
             </div>
@@ -440,11 +632,11 @@ const DashboardWelcome = ({ user }) => {
             <div className="grid grid-cols-2 gap-3 text-center border-t border-white/10 pt-4">
               <div className="p-2.5 rounded-xl bg-emerald-400/[0.06] border border-emerald-300/15">
                 <div className="text-[10px] text-gray-400 font-bold uppercase">Wins</div>
-                <div className="text-sm font-black text-emerald-300">{data.winLossRatio.wins} Trades</div>
+                <div className="text-sm font-black text-emerald-300">{signalWinStats.wins} Trades</div>
               </div>
               <div className="p-2.5 rounded-xl bg-rose-400/[0.06] border border-rose-300/15">
                 <div className="text-[10px] text-gray-400 font-bold uppercase">Losses</div>
-                <div className="text-sm font-black text-rose-300">{data.winLossRatio.losses} Trades</div>
+                <div className="text-sm font-black text-rose-300">{signalWinStats.losses} Trades</div>
               </div>
             </div>
           </div>

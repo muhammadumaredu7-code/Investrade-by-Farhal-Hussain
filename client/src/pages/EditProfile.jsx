@@ -19,7 +19,8 @@ import {
   AlertTriangle,
   X,
   MailCheck,
-  Copy
+  Copy,
+  ExternalLink
 } from 'lucide-react';
 import PhoneInput, {
   isSupportedCountry,
@@ -96,6 +97,7 @@ const EditProfile = () => {
       referralRemarks: '',
       exnessPartnerLink: '',
       exnessPartnerCode: '',
+      googleId: '',
       role: '',
       responsibility: ''
     }
@@ -223,6 +225,7 @@ const EditProfile = () => {
           referralRemarks: user.referralRemarks || '',
           exnessPartnerLink: user.exnessPartnerLink || '',
           exnessPartnerCode: user.exnessPartnerCode || '',
+          googleId: user.googleId || '',
           avatar: user.image || '',
           role: user.role || '',
           responsibility: user.responsibility || ''
@@ -286,6 +289,7 @@ const EditProfile = () => {
         referralRemarks: result.user.referralRemarks || '',
         exnessPartnerLink: result.user.exnessPartnerLink || '',
         exnessPartnerCode: result.user.exnessPartnerCode || '',
+        googleId: result.user.googleId || current.googleId || '',
         avatar: result.user.image || '',
         role: result.user.role || '',
         responsibility: result.user.responsibility || ''
@@ -446,6 +450,10 @@ const EditProfile = () => {
       confirmPassword: '',
       verificationCode: ''
     }));
+    if (profile.googleId || user?.googleId) {
+      setPasswordStep('google');
+      return;
+    }
     if (passwordVerificationToken || isPasswordCodeRequested || passwordResendTimer > 0) return;
     setPasswordStep('code');
     void handleRequestPasswordCode();
@@ -1258,10 +1266,12 @@ const EditProfile = () => {
                   </span>
                   <div className="min-w-0">
                     <h2 id="change-password-title" className="text-lg font-black text-white">
-                      Change password
+                      {passwordStep === 'google' ? 'Google account password' : 'Change password'}
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-gray-400">
-                      {passwordStep === 'code'
+                      {passwordStep === 'google'
+                        ? 'Your account is securely connected to Google.'
+                        : passwordStep === 'code'
                         ? `Enter the 6-digit code sent to ${profile.email || 'your registered email'}.`
                         : 'Email verified. You can now set a new password.'}
                     </p>
@@ -1288,7 +1298,39 @@ const EditProfile = () => {
                 onSubmit={passwordStep === 'code' ? handleVerifyPasswordCode : handlePasswordChange}
                 className="mt-6 space-y-4"
               >
-                {passwordStep === 'code' ? (
+                {passwordStep === 'google' ? (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border border-sky-300/20 bg-sky-400/[0.06] p-5">
+                      <div className="flex items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-300/20 bg-sky-300/10 text-sky-200">
+                          <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <p className="text-sm font-bold text-white">You signed in with Google</p>
+                          <p className="mt-2 text-xs leading-relaxed text-gray-300">
+                            If you want to change or secure your password, manage it through Google Password Manager. Password changes cannot be made from Investrade for this Google account.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <a
+                      href="https://passwords.google.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-5 py-3 text-sm font-black text-[#07120b] transition hover:bg-sky-200"
+                    >
+                      Open Google Password Manager
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={closePasswordDialog}
+                      className="w-full rounded-xl border border-white/10 px-5 py-3 text-sm font-bold text-gray-300 transition hover:bg-white/[0.06]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                ) : passwordStep === 'code' ? (
                   isPasswordCodeRequested ? (
                     <>
                       <div className="space-y-2">

@@ -18,6 +18,7 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import { requestContactApi, uploadSupportVoiceReply } from '../../utils/contactApi.js';
 import { SupportVoicePlayer, SupportVoiceRecorder } from '../../components/SupportVoiceMessage.jsx';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const statusLabels = {
   new: 'New',
@@ -242,19 +243,35 @@ const AdminSupport = () => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setLoading(true);
-                setError('');
-                void loadMessages();
-              }}
-              disabled={loading}
-              className="inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs font-semibold text-gray-200 transition hover:border-cyan-300/25 hover:bg-cyan-300/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              Refresh inbox
-            </button>
+            <div className="flex w-fit flex-wrap items-center justify-end gap-2">
+              <AdminReportButton
+                title="Investrade Support Requests"
+                fileName="investrade-support-requests"
+                rows={filteredMessages}
+                columns={[
+                  { key: 'name', label: 'Name' },
+                  { key: 'email', label: 'Email' },
+                  { key: 'whatsappNumber', label: 'WhatsApp' },
+                  { key: 'subject', label: 'Subject' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'message', label: 'Message' },
+                  { key: 'createdAt', label: 'Submitted', value: (row) => row.createdAt ? formatDate(row.createdAt) : '-' }
+                ]}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setError('');
+                  void loadMessages();
+                }}
+                disabled={loading}
+                className="inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs font-semibold text-gray-200 transition hover:border-cyan-300/25 hover:bg-cyan-300/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                Refresh inbox
+              </button>
+            </div>
           </header>
 
           <section className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">

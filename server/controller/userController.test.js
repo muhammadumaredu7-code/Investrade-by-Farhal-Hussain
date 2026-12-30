@@ -594,7 +594,7 @@ test("password change rejects weak passwords and passwordless accounts", async (
     }, passwordlessResponse);
 
     assert.equal(passwordlessResponse.statusCode, 400);
-    assert.match(passwordlessResponse.body.message, /does not use a password sign-in/);
+    assert.match(passwordlessResponse.body.message, /Google Password Manager/);
 });
 
 test("profile image upload stores its Cloudinary URL and removes the replaced asset", async () => {

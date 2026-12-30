@@ -19,6 +19,7 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { API_BASE_URL } from '../../config/api.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const roleToLabel = { admin: 'Admin', vip_client: 'VIP Client', team_member: 'Team Member', client: 'Client', user: 'Client' };
 const roleToApi = { Admin: 'admin', 'VIP Client': 'vip_client', 'Team Member': 'team_member', Client: 'client' };
@@ -256,9 +257,25 @@ const AdminUsers = () => {
             </p>
           </div>
 
-          <div className="flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl border border-amber-400/30 bg-[#1c1800] px-5 py-3 font-mono text-xs font-extrabold text-amber-300 sm:w-auto">
-            <UserCheck className="w-4 h-4" />
-            <span>Total Users: {users.length}</span>
+          <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <AdminReportButton
+              title="Investrade Registered Users"
+              fileName="investrade-users-report"
+              rows={filteredUsers}
+              columns={[
+                { key: 'name', label: 'Name' },
+                { key: 'email', label: 'Email' },
+                { key: 'phone', label: 'Phone' },
+                { key: 'country', label: 'Country' },
+                { key: 'role', label: 'Role' },
+                { key: 'status', label: 'Status' },
+                { key: 'responsibility', label: 'Responsibility' }
+              ]}
+            />
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-400/30 bg-[#1c1800] px-5 py-3 font-mono text-xs font-extrabold text-amber-300">
+              <UserCheck className="w-4 h-4" />
+              <span>Total Users: {users.length}</span>
+            </div>
           </div>
         </div>
 

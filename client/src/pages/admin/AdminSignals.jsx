@@ -24,6 +24,7 @@ import { scanTradingView } from '../../utils/tradingViewScanner.js';
 import { evaluateSignalOutcome, parseSignalPrice as parseTradingValue } from '../../utils/signalOutcome.js';
 import DateRangeCalendar from '../../components/common/DateRangeCalendar.jsx';
 import { API_BASE_URL } from '../../config/api.js';
+import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const BROKER_NAMES = {
   PSX: 'Pakistan Stock Exchange',
@@ -716,13 +717,33 @@ const AdminSignals = () => {
             </p>
           </div>
 
-          <button
-            onClick={handleOpenNewModal}
-            className="flex w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 px-5 py-3.5 text-xs font-extrabold text-black shadow-[0_0_25px_rgba(251,191,36,0.4)] transition-all hover:scale-[1.02] sm:px-6 sm:text-sm md:w-auto"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>Publish New Signal</span>
-          </button>
+          <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 md:w-auto">
+            <AdminReportButton
+              title="Investrade Trading Signals"
+              fileName="investrade-trading-signals"
+              rows={activeMarketSignals}
+              columns={[
+                { key: 'pair', label: 'Pair / Symbol' },
+                { key: 'marketId', label: 'Market' },
+                { key: 'type', label: 'Type' },
+                { key: 'entry', label: 'Entry' },
+                { key: 'tp1', label: 'TP1' },
+                { key: 'tp2', label: 'TP2' },
+                { key: 'tp3', label: 'TP3' },
+                { key: 'sl', label: 'Stop Loss' },
+                { key: 'status', label: 'Status' },
+                { key: 'analyst', label: 'Analyst' },
+                { key: 'createdAt', label: 'Created', value: (row) => row.createdAt ? formatSignalTimestamp(row) : '-' }
+              ]}
+            />
+            <button
+              onClick={handleOpenNewModal}
+              className="flex w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 px-5 py-3.5 text-xs font-extrabold text-black shadow-[0_0_25px_rgba(251,191,36,0.4)] transition-all hover:scale-[1.02] sm:px-6 sm:text-sm md:w-auto"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>Publish New Signal</span>
+            </button>
+          </div>
         </div>
 
         {signalsLoading && (

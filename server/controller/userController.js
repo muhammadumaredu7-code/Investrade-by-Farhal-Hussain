@@ -160,10 +160,16 @@ export const requestCurrentUserPasswordCode = async (req, res) => {
             "+passwordHash +passwordChangeCodeHash +passwordChangeCodeAttempts +passwordChangeCodeLastSentAt +passwordChangeCodeExpiresAt +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt"
         );
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        if (user.googleId) {
+            return res.status(400).json({
+                success: false,
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
+            });
+        }
         if (!user.passwordHash) {
             return res.status(400).json({
                 success: false,
-                message: "This account does not use a password sign-in. Continue using your connected sign-in provider."
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
             });
         }
         if (!user.email) {
@@ -251,10 +257,16 @@ export const verifyCurrentUserPasswordCode = async (req, res) => {
                 "+passwordHash +passwordChangeCodeHash +passwordChangeCodeAttempts +passwordChangeCodeLastSentAt +passwordChangeCodeExpiresAt +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt"
             );
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        if (user.googleId) {
+            return res.status(400).json({
+                success: false,
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
+            });
+        }
         if (!user.passwordHash) {
             return res.status(400).json({
                 success: false,
-                message: "This account does not use a password sign-in. Continue using your connected sign-in provider."
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
             });
         }
         if (!user.passwordChangeCodeHash || !user.passwordChangeCodeExpiresAt) {
@@ -330,10 +342,16 @@ export const changeCurrentUserPassword = async (req, res) => {
         const user = await User.findById(req.user._id)
             .select("+passwordHash +passwordChangeVerifiedTokenHash +passwordChangeVerifiedExpiresAt");
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        if (user.googleId) {
+            return res.status(400).json({
+                success: false,
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
+            });
+        }
         if (!user.passwordHash) {
             return res.status(400).json({
                 success: false,
-                message: "This account does not use a password sign-in. Continue using your connected sign-in provider."
+                message: "You signed in with Google. To change or secure your password, use Google Password Manager. Password changes cannot be made from Investrade."
             });
         }
         if (!user.passwordChangeVerifiedTokenHash || !user.passwordChangeVerifiedExpiresAt) {

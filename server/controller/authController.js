@@ -31,7 +31,7 @@ const clearPasswordResetToken = (user) => {
 const hashPasswordResetToken = (token) => createHash("sha256").update(token).digest("hex");
 const passwordResetRequestResponse = () => ({
     success: true,
-    message: "If an account with password sign-in exists for this email, a reset code will be sent."
+    message: "Check your inbox and spam folder. For your security, never share this code."
 });
 
 const serializeUser = (user) => ({
