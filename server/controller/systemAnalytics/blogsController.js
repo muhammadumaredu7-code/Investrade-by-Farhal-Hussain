@@ -106,7 +106,7 @@ const isAllowedVideoUrl = (value) => {
             && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)
         ) return true;
         if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
-        return /\.(?:mp4|webm|mov)$/i.test(url.pathname);
+        return /\.(?:mp4|webm|mov|m4v|ogv|m3u8)$/i.test(url.pathname);
     } catch {
         return false;
     }
@@ -398,7 +398,7 @@ export const createBlog = async (req, res) => {
     if (payload.mediaType === "video" && !isAllowedVideoUrl(payload.mediaUrl)) {
         return res.status(400).json({
             success: false,
-            message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
+            message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, MOV, M4V, OGV, or M3U8 video URL."
         });
     }
     if (payload.thumbnailUrl && payload.mediaType !== "video") {
@@ -484,7 +484,7 @@ export const updateBlog = async (req, res) => {
         if (nextPayload.mediaType === "video" && nextPayload.mediaUrl !== undefined && !isAllowedVideoUrl(nextPayload.mediaUrl)) {
             return res.status(400).json({
                 success: false,
-                message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, or MOV video URL."
+                message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, MOV, M4V, OGV, or M3U8 video URL."
             });
         }
         const nextMediaType = nextPayload.mediaType || blog.mediaType;

@@ -22,7 +22,6 @@ import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { requestBlogApi } from '../../../utils/blogApi.js';
 import { isBlogVideoEmbedUrl } from '../../../utils/blogMedia.js';
 import BlogThumbnailMedia from '../../BlogThumbnailMedia.jsx';
-import ImagePreview from '../../ImagePreview.jsx';
 
 const BlogDetail = () => {
   const { id } = useParams();
@@ -279,10 +278,13 @@ const BlogDetail = () => {
                 </div>
               )
             ) : (
-              <ImagePreview
-                src={blog.mediaUrl}
-                alt={blog.title}
-                className="w-full h-[380px] sm:h-[480px] object-cover relative z-10 group-hover:scale-105 transition-transform duration-700"
+              <BlogThumbnailMedia
+                url={blog.mediaUrl}
+                title={blog.title}
+                controls
+                showExternalLink
+                className="relative z-10 min-h-[240px] w-full sm:min-h-[380px]"
+                mediaClassName="w-full max-h-[75vh] min-h-[240px] object-contain sm:min-h-[380px]"
               />
             )}
           </div>
@@ -413,21 +415,15 @@ const BlogDetail = () => {
                   <div className="space-y-3">
                     {/* Thumbnail Image */}
                     <div className="h-44 w-full overflow-hidden relative">
-                      {item.mediaType === 'video' ? (
-                        <iframe
-                          src={item.mediaUrl}
-                          title={`${item.title} video`}
-                          className="h-full w-full border-0 pointer-events-none"
-                          allow="fullscreen"
-                        />
-                      ) : (
-                        <img
-                          src={item.mediaUrl}
-                          alt={item.title}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                        />
-                      )}
+                      <BlogThumbnailMedia
+                        url={item.mediaType === 'video' ? item.thumbnailUrl || item.mediaUrl : item.mediaUrl}
+                        fallbackUrl={item.mediaType === 'video' && item.thumbnailUrl ? item.mediaUrl : ''}
+                        title={`${item.title} media`}
+                        loading="lazy"
+                        enableImagePreview={false}
+                        className="h-full w-full"
+                        mediaClassName="h-full w-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      />
                       <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#a3e635] text-[10px] font-extrabold border border-[#a3e635]/30">
                         {item.category}
                       </span>

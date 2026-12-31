@@ -241,6 +241,26 @@ test("blog creation normalizes standard video links for embedding", async () => 
     assert.equal(createdPayload.mediaUrl, "https://www.youtube.com/embed/AbC_123");
 });
 
+test("blog creation accepts secure M3U8 video URLs", async () => {
+    replaceMethod("create", async (payload) => payload);
+    const response = createResponse();
+
+    await createBlog({
+        body: {
+            title: "Streaming analysis",
+            category: "Investing",
+            mediaType: "video",
+            mediaUrl: "https://cdn.example.com/market-update.m3u8?token=secure",
+            shortDesc: "A streaming market update.",
+            content: "Streaming video content."
+        },
+        user: { _id: "admin-1", name: "Admin", username: "admin", role: "admin", image: "" }
+    }, response);
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.body.blog.mediaUrl, "https://cdn.example.com/market-update.m3u8?token=secure");
+});
+
 test("blog author, publish date, and reading time cannot be supplied by an editor", async () => {
     const response = createResponse();
     await createBlog({
@@ -328,5 +348,23 @@ test("blog schema accepts signed Cloudinary video uploads only when the URL matc
         thumbnailUrl: "https://res.cloudinary.com/test-cloud/image/upload/v123/investrade/blogs/wrong-thumbnail.jpg"
     });
     await assert.rejects(mismatchedThumbnail.validate(), (error) => Boolean(error.errors.thumbnailUrl));
+});
+
+test("blog schema accepts secure common streaming video URLs", async () => {
+    const video = new Blog({
+        id: "streaming-video",
+        slug: "streaming-video",
+        title: "Streaming video",
+        category: "Investing",
+        publishDate: "Jan 01, 2025",
+        readTime: "1 min read",
+        author: { name: "Admin", role: "Admin" },
+        mediaType: "video",
+        mediaUrl: "https://cdn.example.com/market-update.m3u8?token=secure",
+        shortDesc: "Streaming video summary.",
+        content: "Streaming video article."
+    });
+
+    await assert.doesNotReject(video.validate());
 });
 

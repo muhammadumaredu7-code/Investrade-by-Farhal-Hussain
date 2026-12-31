@@ -14,6 +14,7 @@ import {
     isValidExnessPartnerCode,
     isValidExnessPartnerLink
 } from "../services/exnessPartner.js";
+import { notifyAdmins, notifyClient } from "../services/notifications.js";
 
 const FOREX_COMPLETION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const marketNames = {
@@ -585,10 +586,21 @@ export const updateMyReferralAccountReview = async (req, res) => {
         ).trim();
         validateReviewUpdate(status, clientMessage, verificationVideoUrl);
 
+        const previousStatus = account.status;
+        const previousClientMessage = account.clientMessage;
         account.status = status;
         account.clientMessage = clientMessage;
         account.verificationVideoUrl = verificationVideoUrl;
         await account.save();
+        if (status !== previousStatus || clientMessage !== previousClientMessage) {
+            void notifyClient({
+                email: account.email,
+                type: "account-application-status",
+                title: "Account application updated",
+                message: clientMessage || `Your account application status is now ${status.toLowerCase().replaceAll("_", " ")}.`,
+                href: "/dashboard"
+            });
+        }
 
         return res.status(200).json({
             success: true,
@@ -864,6 +876,19 @@ export const createAccount = async (req, res) => {
         payload.status = "PENDING";
 
         const account = await Account.create(payload);
+        void notifyAdmins({
+            type: "account-application",
+            title: "New account application",
+            message: `${account.fullName} applied for ${account.market} (${account.accountType}).`,
+            href: "/admin/account-requests"
+        });
+        void notifyClient({
+            email: account.email,
+            type: "account-application",
+            title: "Account application received",
+            message: `Your ${account.market} account application was received and is pending review.`,
+            href: "/dashboard"
+        });
         return res.status(201).json({
             success: true,
             message: "Account request submitted successfully",
@@ -917,6 +942,13 @@ export const createAdminAccount = async (req, res) => {
         payload.clientMessage = clientMessage;
         payload.verificationVideoUrl = verificationVideoUrl;
         const account = await Account.create(payload);
+        void notifyClient({
+            email: account.email,
+            type: "account-application",
+            title: "Account application created",
+            message: `An administrator created your ${account.market} account application. Current status: ${account.status.toLowerCase()}.`,
+            href: "/dashboard"
+        });
         return res.status(201).json({
             success: true,
             message: "Account request created successfully.",
@@ -978,6 +1010,19 @@ export const createForexAccount = async (req, res) => {
             },
             completionTokenHash: hashForexCompletionToken(completionToken),
             completionTokenExpiresAt: new Date(Date.now() + FOREX_COMPLETION_TOKEN_TTL_MS)
+        });
+        void notifyAdmins({
+            type: "account-application",
+            title: "New Forex application",
+            message: `${account.fullName} started a Forex account application.`,
+            href: "/admin/account-requests"
+        });
+        void notifyClient({
+            email: account.email,
+            type: "account-application",
+            title: "Forex application started",
+            message: "Your Forex account registration has started. Continue from your dashboard to complete the remaining steps.",
+            href: "/dashboard"
         });
 
         return res.status(201).json({
@@ -1285,6 +1330,8 @@ export const updateAccount = async (req, res) => {
             return res.status(400).json({ success: false, message: "An account request cannot be moved to another market" });
         }
 
+        const previousStatus = account.status;
+        const previousClientMessage = account.clientMessage;
         const payload = getRequestFields(req.body, account);
         const files = getFiles(req);
         if (req.body.status !== undefined && !statuses.includes(payload.status)) {
@@ -1321,6 +1368,16 @@ export const updateAccount = async (req, res) => {
             verificationVideoUrl
         });
         await account.save();
+        if (account.status !== previousStatus || account.clientMessage !== previousClientMessage) {
+            void notifyClient({
+                email: account.email,
+                type: "account-application-status",
+                title: "Account application updated",
+                message: account.clientMessage
+                    || `Your account application status is now ${account.status.toLowerCase().replaceAll("_", " ")}.`,
+                href: "/dashboard"
+            });
+        }
 
         const cleanupFailures = await cleanupCloudinaryAssets(oldDocuments);
         if (cleanupFailures.length) {

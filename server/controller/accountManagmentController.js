@@ -10,6 +10,7 @@ import {
     sendAccountManagementClientMessageEmail,
     sendAccountManagementTrackingEmail
 } from "../services/emailVerification.js";
+import { notifyAdmins, notifyClient as sendClientNotification } from "../services/notifications.js";
 
 const marketNames = {
     forex: "Forex",
@@ -188,6 +189,20 @@ export const createAccountManagement = async (req, res) => {
             signedForm: uploadedForm,
             status: "PENDING",
             reviewNote: ""
+        });
+        void notifyAdmins({
+            type: "account-management-request",
+            title: "New account management request",
+            message: `${request.fullName} submitted a ${request.market} account management request.`,
+            href: "/admin/managed-accounts"
+        });
+        void sendClientNotification({
+            email: request.email,
+            type: "account-management-request",
+            title: "Application received",
+            message: `Your ${request.market} account management application was received and is pending review.`,
+            href: "/account-management",
+            sendEmail: false
         });
         let trackingEmailSent = true;
         try {
@@ -662,6 +677,7 @@ export const updateAccountManagementRequest = async (req, res) => {
         }
 
         const previousForm = request.signedForm;
+        const previousStatus = request.status;
         const payload = getFields(req.body, request);
         if (payload.status === "CREDENTIALS_SUBMITTED" && !request.credentialsSubmittedAt) {
             throw new Error("Credentials must be submitted by the client before this status is selected");
@@ -709,6 +725,18 @@ export const updateAccountManagementRequest = async (req, res) => {
                 notificationSent = false;
                 console.error("Account management client message email delivery failed:", emailError.message);
             }
+        }
+        if (notifyClient || request.status !== previousStatus) {
+            void sendClientNotification({
+                email: request.email,
+                type: "account-management-status",
+                title: "Account application updated",
+                message: payload.reviewNote
+                    ? `${request.status.replaceAll("_", " ")}: ${payload.reviewNote}`
+                    : `Your account management application status is now ${request.status.replaceAll("_", " ").toLowerCase()}.`,
+                href: "/account-management",
+                sendEmail: notificationSent !== true
+            });
         }
 
         return res.status(200).json({

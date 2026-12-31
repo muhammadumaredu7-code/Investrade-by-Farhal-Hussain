@@ -144,25 +144,17 @@ const MainBlog = () => {
                 <div>
                   {/* Image & Category Tag */}
                   <div className="h-48 w-full overflow-hidden relative">
-                    {item.mediaType === 'video' ? (
-                      <BlogThumbnailMedia
-                        url={item.thumbnailUrl || item.mediaUrl}
-                        fallbackUrl={item.thumbnailUrl ? item.mediaUrl : ''}
-                        title={`${item.title} video thumbnail`}
-                        loading={index < 3 ? 'eager' : 'lazy'}
-                        fetchPriority={index === 0 ? 'high' : 'auto'}
-                        enableImagePreview={false}
-                        className="h-full w-full"
-                        mediaClassName="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
-                      />
-                    ) : (
-                      <img
-                        src={item.mediaUrl}
-                        alt={item.title}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                      />
-                    )}
+                    <BlogThumbnailMedia
+                      url={item.mediaType === 'video' ? item.thumbnailUrl || item.mediaUrl : item.mediaUrl}
+                      fallbackUrl={item.mediaType === 'video' && item.thumbnailUrl ? item.mediaUrl : ''}
+                      title={`${item.title} media`}
+                      loading={index < 3 ? 'eager' : 'lazy'}
+                      fetchPriority={index === 0 ? 'high' : 'auto'}
+                      controls={false}
+                      enableImagePreview={false}
+                      className="h-full w-full"
+                      mediaClassName="h-full w-full object-cover group-hover:scale-110 transition-transform duration-700"
+                    />
                     {item.mediaType === 'video' && item.thumbnailUrl && (
                       <span className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-black/70 px-2.5 py-1 text-[10px] font-bold text-white">
                         <Play className="h-3 w-3 fill-current" /> Video

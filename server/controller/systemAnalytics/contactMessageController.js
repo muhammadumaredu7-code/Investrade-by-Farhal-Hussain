@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import cloudinary from "../../config/cloudinary.js";
 import ContactMessage from "../../model/systemAnalytics/contactMessageModal.js";
 import User from "../../model/User.js";
+import { notifyAdmins, notifyClient } from "../../services/notifications.js";
 
 const MESSAGE_STATUSES = new Set(["new", "in_progress", "resolved"]);
 const SUBMISSION_FIELDS = new Set(["name", "whatsappNumber", "subject", "message"]);
@@ -164,6 +165,12 @@ export const createContactMessage = async (req, res) => {
             message,
             ...(req.user ? { userId: req.user._id } : {})
         });
+        void notifyAdmins({
+            type: "support-message",
+            title: "New support request",
+            message: `${name} opened a support conversation: ${subject}.`,
+            href: "/admin/support"
+        });
         return res.status(201).json({
             success: true,
             message: "Your message has been sent to the support team.",
@@ -250,6 +257,23 @@ export const addContactMessageReply = async (req, res) => {
         });
         supportMessage.status = "in_progress";
         await supportMessage.save();
+        const notificationMessage = `${supportMessage.subject}: ${message.slice(0, 280)}`;
+        if (isAdmin) {
+            void notifyClient({
+                email: supportMessage.email,
+                type: "support-reply",
+                title: "Support replied to your message",
+                message: notificationMessage,
+                href: "/dashboard/support"
+            });
+        } else {
+            void notifyAdmins({
+                type: "support-reply",
+                title: "Client replied to support",
+                message: `${supportMessage.name}: ${notificationMessage}`,
+                href: "/admin/support"
+            });
+        }
 
         return res.status(201).json({
             success: true,
@@ -308,6 +332,22 @@ export const addContactVoiceReply = async (req, res) => {
         supportMessage.status = "in_progress";
         await supportMessage.save();
         replySaved = true;
+        if (isAdmin) {
+            void notifyClient({
+                email: supportMessage.email,
+                type: "support-reply",
+                title: "Support sent a voice reply",
+                message: `${supportMessage.subject}: A new voice reply is available in your support conversation.`,
+                href: "/dashboard/support"
+            });
+        } else {
+            void notifyAdmins({
+                type: "support-reply",
+                title: "Client sent a voice reply",
+                message: `${supportMessage.name} added a voice message to "${supportMessage.subject}".`,
+                href: "/admin/support"
+            });
+        }
 
         return res.status(201).json({
             success: true,
@@ -338,6 +378,15 @@ export const updateContactMessageStatus = async (req, res) => {
         ).lean();
         if (!contactMessage) {
             return res.status(404).json({ success: false, message: "Support message was not found." });
+        }
+        if (contactMessage.email) {
+            void notifyClient({
+                email: contactMessage.email,
+                type: "support-status",
+                title: "Support request updated",
+                message: `Your "${contactMessage.subject}" conversation is now ${body.status.replace("_", " ")}.`,
+                href: "/dashboard/support"
+            });
         }
         return res.status(200).json({
             success: true,

@@ -83,6 +83,31 @@ export const sendMailWithSenderFallback = async ({
     }
 };
 
+export const sendAppNotificationEmail = async ({ email, title, message, href }) => {
+    const transporter = getTransporter();
+    try {
+        const sender = getEmailSender();
+        const siteUrl = (process.env.CLIENT_URL || "https://investrade.pk").split(",")[0].trim();
+        const destination = new URL(href, siteUrl).toString();
+        const safeTitle = escapeHtml(String(title));
+        const safeMessage = escapeHtml(String(message));
+        const safeDestination = escapeHtml(destination);
+        await sendMailWithSenderFallback({
+            transporter,
+            configuredSender: sender,
+            authenticatedSender: getEmailSender({ configuredFrom: "", smtpUser: process.env.SMTP_USER }),
+            message: {
+                to: email,
+                subject: `Investrade: ${title}`,
+                text: `${message}\n\nOpen Investrade: ${destination}`,
+                html: `<div style="background:#07110a;padding:32px;font-family:Arial,sans-serif;color:#f8fafc"><div style="max-width:560px;margin:0 auto;border:1px solid #a3e63533;border-radius:20px;padding:28px;background:#0b140d"><p style="color:#a3e635;font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase">Investrade update</p><h1 style="font-size:22px">${safeTitle}</h1><p style="color:#cbd5e1;line-height:1.7">${safeMessage}</p><a href="${safeDestination}" style="display:inline-block;margin-top:12px;padding:12px 18px;border-radius:10px;background:#a3e635;color:#07110a;font-weight:bold;text-decoration:none">Open notification</a></div></div>`
+            }
+        });
+    } finally {
+        transporter.close();
+    }
+};
+
 const renderTemplate = (template, values) => template.replace(
     /\{\{(\w+)\}\}/g,
     (_match, key) => values[key] ?? ""

@@ -9,6 +9,7 @@ import {
     sendVipAdminNotificationEmail,
     sendVipReceiptEmail
 } from "../services/emailVerification.js";
+import { notifyAdmins, notifyClient } from "../services/notifications.js";
 
 const require = createRequire(import.meta.url);
 const defaultVipGroups = require("../../client/src/assets/dummyData.json").vipGroupsPage.markets;
@@ -436,6 +437,14 @@ export const createVipSubscription = async (req, res) => {
         });
 
         const warnings = [];
+        void notifyClient({
+            email: subscription.customerEmail,
+            type: "vip-subscription",
+            title: "VIP access activated",
+            message: `Your ${subscription.marketName} ${subscription.plan} VIP subscription is now active.`,
+            href: "/dashboard/vip-groups",
+            sendEmail: false
+        });
         let notification = null;
         try {
             notification = await VipAdminNotification.create({
@@ -622,6 +631,21 @@ export const createProductPurchase = async (req, res) => {
         purchaseSaved = true;
 
         const emailResult = await sendProductPurchaseEmails(purchase);
+        void notifyAdmins({
+            type: "product-purchase",
+            title: "New product purchase",
+            message: `${purchase.customerName} subscribed to ${purchase.productTitle} (${purchase.plan}).`,
+            href: "/admin/products",
+            email: false
+        });
+        void notifyClient({
+            email: purchase.customerEmail,
+            type: "product-purchase",
+            title: "Product subscription active",
+            message: `Your ${purchase.productTitle} subscription is active.`,
+            href: "/dashboard/products",
+            sendEmail: false
+        });
         return res.status(201).json({
             success: true,
             message: "Product subscription activated. No real payment was processed or charged.",
@@ -782,6 +806,16 @@ export const updateProductPurchaseStatus = async (req, res) => {
             ? await sendProductPurchaseEmails(purchase)
             : { warnings: [], emailDelivery: { customer: Boolean(purchase.receiptSentAt), adminsSent: 0 } };
 
+        if (status !== previousStatus) {
+            void notifyClient({
+                email: purchase.customerEmail,
+                type: "product-purchase-status",
+                title: "Product purchase updated",
+                message: `Your ${purchase.productTitle} purchase status is now ${status.toLowerCase()}.`,
+                href: "/dashboard/products",
+                sendEmail: status !== "APPROVED"
+            });
+        }
         return res.status(200).json({
             success: true,
             purchase: serializeProductPurchase(purchase),
@@ -871,6 +905,14 @@ export const createAdminVipSubscription = async (req, res) => {
     try {
         const payload = await getAdminSubscriptionPayload(req.body || {});
         const subscription = await VipSubscription.create(payload);
+        void notifyClient({
+            email: subscription.customerEmail,
+            type: "vip-subscription",
+            title: "VIP subscription created",
+            message: `Your ${subscription.marketName} VIP subscription is ${subscription.status.toLowerCase()}.`,
+            href: "/dashboard/vip-groups",
+            sendEmail: subscription.status !== "Active"
+        });
         let receiptSent = false;
         try {
             receiptSent = await sendReceiptIfNeeded(subscription);
@@ -901,6 +943,7 @@ export const updateVipSubscription = async (req, res) => {
         const subscription = await VipSubscription.findById(req.params.subscriptionId);
         if (!subscription) return res.status(404).json({ success: false, message: "VIP subscription not found." });
 
+        const previousStatus = subscription.status;
         const body = req.body && typeof req.body === "object" ? req.body : {};
         const wasConfirmed = ["Paid", "Demo"].includes(subscription.paymentStatus);
         const allowedFields = ["marketId", "plan", "price", "startDate", "expiryDate", "status", "accessLink", "features"];
@@ -934,6 +977,17 @@ export const updateVipSubscription = async (req, res) => {
             subscription.paymentConfirmedAt = null;
         }
         await subscription.save();
+
+        if (body.status && body.status !== previousStatus) {
+            void notifyClient({
+                email: subscription.customerEmail,
+                type: "vip-subscription-status",
+                title: "VIP subscription updated",
+                message: `Your ${subscription.marketName} subscription status is now ${subscription.status.toLowerCase()}.`,
+                href: "/dashboard/vip-groups",
+                sendEmail: subscription.status !== "Active"
+            });
+        }
 
         let receiptSent = false;
         try {

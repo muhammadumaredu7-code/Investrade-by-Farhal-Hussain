@@ -11,6 +11,7 @@ import {
     sendVipAdminNotificationEmail,
     sendVipReceiptEmail
 } from "./emailVerification.js";
+import { notifyAdmins, notifyClient } from "./notifications.js";
 import { getVipPlanExpiryDate } from "../controller/Product.js";
 
 const paymentMethodForProvider = (provider) => provider === "binance" ? "crypto" : "normal";
@@ -60,6 +61,21 @@ export const fulfillCourse = async ({ user, course, provider }) => {
         existing.paymentStatus = "Paid";
         existing.isDemo = false;
         await existing.save();
+        void notifyAdmins({
+            type: "course-enrollment",
+            title: "Course payment completed",
+            message: `${existing.customerName} completed payment for ${existing.courseTitle}.`,
+            href: "/admin/content",
+            email: false
+        });
+        void notifyClient({
+            email: existing.customerEmail,
+            type: "course-enrollment",
+            title: "Course payment confirmed",
+            message: `Your payment for ${existing.courseTitle} is confirmed and access is active.`,
+            href: "/dashboard/courses",
+            sendEmail: false
+        });
         return { fulfillmentId: existing.id, warnings: [] };
     }
 
@@ -91,6 +107,21 @@ export const fulfillCourse = async ({ user, course, provider }) => {
     enrollment.receiptAvailable = true;
     await enrollment.save();
     const warnings = await sendCourseEmails(enrollment);
+    void notifyAdmins({
+        type: "course-enrollment",
+        title: "New course enrollment",
+        message: `${enrollment.customerName} enrolled in ${enrollment.courseTitle}.`,
+        href: "/admin/content",
+        email: false
+    });
+    void notifyClient({
+        email: enrollment.customerEmail,
+        type: "course-enrollment",
+        title: "Course enrollment confirmed",
+        message: `Your payment for ${enrollment.courseTitle} is confirmed and access is active.`,
+        href: "/dashboard/courses",
+        sendEmail: false
+    });
     return { fulfillmentId: enrollment.id, warnings };
 };
 
@@ -156,6 +187,21 @@ export const fulfillProduct = async ({ user, product, plan, provider }) => {
     purchase.receiptPdf = buildProductPurchaseReceiptPdf(purchase.toJSON());
     await purchase.save();
     const warnings = await sendProductEmails(purchase);
+    void notifyAdmins({
+        type: "product-purchase",
+        title: "New product purchase",
+        message: `${purchase.customerName} subscribed to ${purchase.productTitle} (${purchase.plan}).`,
+        href: "/admin/products",
+        email: false
+    });
+    void notifyClient({
+        email: purchase.customerEmail,
+        type: "product-purchase",
+        title: "Product subscription active",
+        message: `Your payment for ${purchase.productTitle} is confirmed and your subscription is active.`,
+        href: "/dashboard/products",
+        sendEmail: false
+    });
     return { fulfillmentId: purchase.id, warnings };
 };
 
@@ -183,6 +229,14 @@ export const fulfillVip = async ({ user, group, plan, provider }) => {
     });
     await subscription.save();
     const warnings = [];
+    void notifyClient({
+        email: subscription.customerEmail,
+        type: "vip-subscription",
+        title: "VIP access activated",
+        message: `Your payment for ${subscription.marketName} VIP ${subscription.plan} access is confirmed.`,
+        href: "/dashboard/vip-groups",
+        sendEmail: false
+    });
     try {
         await sendVipReceiptEmail({
             email: subscription.customerEmail,

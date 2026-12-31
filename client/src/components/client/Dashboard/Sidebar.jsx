@@ -25,6 +25,7 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
+import NotificationCenter from '../../common/NotificationCenter.jsx';
 
 const ClientSidebar = () => {
   const location = useLocation();
@@ -139,6 +140,7 @@ const ClientSidebar = () => {
 
   return (
     <>
+      <NotificationCenter className="fixed right-4 top-4 z-[60] lg:right-8 lg:top-6" />
       {/* ---------------- MOBILE TOGGLE BUTTON ---------------- */}
       <div className="lg:hidden fixed top-4 left-4 z-50">
         <button

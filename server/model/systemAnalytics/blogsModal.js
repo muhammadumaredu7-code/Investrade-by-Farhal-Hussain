@@ -140,11 +140,11 @@ blogSchema.path("mediaUrl").validate(function validateMediaUrl(value) {
             return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
         }
         if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
-        return /\.(?:mp4|webm|mov)$/i.test(url.pathname);
+        return /\.(?:mp4|webm|mov|m4v|ogv|m3u8)$/i.test(url.pathname);
     } catch {
         return false;
     }
-}, "Image media must be a secure image source; video media must be an approved YouTube or Vimeo embed URL.");
+}, "Image media must be a secure image source; video media must be an HTTPS video or approved YouTube/Vimeo embed URL.");
 
 blogSchema.index({ id: 1 }, { unique: true });
 blogSchema.index({ slug: 1 }, { unique: true });

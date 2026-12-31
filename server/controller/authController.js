@@ -8,6 +8,7 @@ import {
     assertEmailDeliveryConfigured,
     sendVerificationCode
 } from "../services/emailVerification.js";
+import { notifyAdmins } from "../services/notifications.js";
 
 const SESSION_COOKIE = "investrade_session";
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
@@ -281,6 +282,12 @@ export const verifyEmailCode = async (req, res) => {
             country: "",
             role: "client",
             status: "active"
+        });
+        void notifyAdmins({
+            type: "user-signup",
+            title: "New client registered",
+            message: `${user.name || user.email} verified a new Investrade account.`,
+            href: "/admin/users"
         });
         try {
             await EmailVerification.deleteOne({ _id: pendingSignup._id });
@@ -588,6 +595,7 @@ export const googleSignIn = async (req, res) => {
         let user = await User.findOne({
             $or: [{ googleId: googleProfile.sub }, { email }]
         });
+        let isNewUser = false;
 
         if (user) {
             user.googleId = googleProfile.sub;
@@ -610,8 +618,17 @@ export const googleSignIn = async (req, res) => {
                 role: "client",
                 status: "active"
             });
+            isNewUser = true;
         }
 
+        if (isNewUser) {
+            void notifyAdmins({
+                type: "user-signup",
+                title: "New client registered",
+                message: `${user.name || user.email} joined Investrade with Google.`,
+                href: "/admin/users"
+            });
+        }
         return createSession(user, res, 200, sessionSecret);
     } catch (error) {
         if (error.status) {

@@ -6,6 +6,7 @@ import {
     sendCourseEnrollmentAdminNotificationEmail,
     sendCourseEnrollmentReceiptEmail
 } from "../services/emailVerification.js";
+import { notifyAdmins, notifyClient } from "../services/notifications.js";
 
 const serializeEnrollment = (enrollment) => enrollment.toJSON();
 
@@ -200,6 +201,21 @@ export const createCourseEnrollment = async (req, res) => {
         await enrollment.save();
 
         const emailResult = await sendEnrollmentReceiptEmails(enrollment);
+        void notifyAdmins({
+            type: "course-enrollment",
+            title: "New course enrollment",
+            message: `${enrollment.customerName} enrolled in ${enrollment.courseTitle}.`,
+            href: "/admin/content",
+            email: false
+        });
+        void notifyClient({
+            email: enrollment.customerEmail,
+            type: "course-enrollment",
+            title: "Course enrollment confirmed",
+            message: `Your enrollment in ${enrollment.courseTitle} is confirmed.`,
+            href: "/dashboard/courses",
+            sendEmail: false
+        });
         return res.status(201).json({
             success: true,
             message: "Enrollment confirmed. No real payment was processed or charged.",
@@ -286,6 +302,13 @@ export const createAdminCourseEnrollment = async (req, res) => {
             lastWatchedModule: String(req.body?.lastWatchedModule || "").trim()
         });
         await enrollment.save();
+        void notifyClient({
+            email: enrollment.customerEmail,
+            type: "course-enrollment",
+            title: "Course access granted",
+            message: `An administrator enrolled you in ${enrollment.courseTitle}.`,
+            href: "/dashboard/courses"
+        });
         return res.status(201).json({
             success: true,
             message: "Course access granted by an admin.",
@@ -303,6 +326,7 @@ export const updateCourseEnrollment = async (req, res) => {
             return res.status(404).json({ success: false, message: "Course enrollment not found." });
         }
 
+        const previousStatus = enrollment.status;
         if (req.body?.status !== undefined) {
             const status = String(req.body.status).toUpperCase();
             if (!["PENDING", "ACTIVE", "COMPLETED", "REJECTED"].includes(status)) {
@@ -343,6 +367,15 @@ export const updateCourseEnrollment = async (req, res) => {
         }
 
         await enrollment.save();
+        if (enrollment.status !== previousStatus) {
+            void notifyClient({
+                email: enrollment.customerEmail,
+                type: "course-enrollment-status",
+                title: "Course enrollment updated",
+                message: `Your ${enrollment.courseTitle} enrollment is now ${enrollment.status.toLowerCase()}.`,
+                href: "/dashboard/courses"
+            });
+        }
         return res.status(200).json({
             success: true,
             message: "Course enrollment updated successfully.",

@@ -35,7 +35,6 @@ import { useAppContext } from '../../context/AppContext.jsx';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 import {
   getBlogMediaValidationError,
-  isBlogVideoEmbedUrl,
   normalizeBlogVideoUrl,
   uploadBlogMedia
 } from '../../utils/blogMedia.js';
@@ -441,22 +440,19 @@ const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUpl
           const normalizedUrl = normalizeBlogVideoUrl(event.target.value);
           if (normalizedUrl !== value) onChange({ mediaUrl: normalizedUrl, mediaPublicId: '' });
         }}
-        placeholder={mediaType === 'video'
-          ? 'YouTube/Vimeo embed URL or direct MP4, WebM, MOV URL'
-          : 'Paste a secure image URL'}
+        placeholder="Paste any public HTTPS media URL (image, video, audio, Drive, YouTube, Vimeo...)"
         className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
       />
       {value && (
         <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
-          {mediaType === 'video' ? (
-            isBlogVideoEmbedUrl(value) ? (
-              <iframe src={value} title="Blog video preview" className="aspect-video w-full border-0" allowFullScreen />
-            ) : (
-              <video src={value} title="Blog video preview" controls playsInline preload="metadata" className="max-h-64 w-full bg-black object-contain" />
-            )
-          ) : (
-            <img src={value} alt="Blog cover preview" className="max-h-64 w-full object-contain" />
-          )}
+          <BlogThumbnailMedia
+            url={value}
+            title="Blog cover"
+            controls
+            showExternalLink
+            className="max-h-64 min-h-24 w-full"
+            mediaClassName="max-h-64 w-full object-contain"
+          />
         </div>
       )}
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
@@ -474,8 +470,8 @@ const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUpl
       </label>
       <p className="text-[10px] leading-relaxed text-gray-500">
         {mediaType === 'video'
-          ? 'MP4, WebM or MOV up to 50 MB. You can also use an HTTPS YouTube/Vimeo embed URL or direct video URL.'
-          : 'JPG, PNG, WebP or GIF up to 10 MB. You can also paste any secure image URL.'}
+          ? 'Paste a public HTTPS URL for supported image, video, audio, Drive, YouTube, Vimeo, or external media. Direct video URLs support MP4, WebM, MOV, M4V, OGV, or M3U8.'
+          : 'Paste a public HTTPS URL for supported image, video, audio, Drive, YouTube, Vimeo, or external media. Uploads accept JPG, PNG, WebP, or GIF images up to 10 MB.'}
       </p>
       {mediaPublicId && (
         <p className="text-[10px] text-emerald-200">Uploaded to Cloudinary.</p>
