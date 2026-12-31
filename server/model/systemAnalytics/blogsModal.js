@@ -6,12 +6,41 @@ const MAX_COMMENTS_PER_BLOG = 1000;
 const IMAGE_DATA_URI_PATTERN = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/i;
 const BLOG_PUBLIC_ID_PATTERN = /^investrade\/blogs\/[a-f0-9-]{36}$/i;
 
+const isSecureUrl = (value) => {
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password;
+    } catch {
+        return false;
+    }
+};
+
 const safeImageSource = (value) => {
     if (!value) return true;
     if (value.length > MAX_IMAGE_DATA_LENGTH) return false;
     if (IMAGE_DATA_URI_PATTERN.test(value)) return true;
+    return isSecureUrl(value);
+};
+
+const isAllowedVideoSource = (value) => {
     try {
-        return new URL(value).protocol === "https:";
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.username || url.password) return false;
+        if (
+            ["youtube.com", "www.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"].includes(url.hostname)
+            && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)
+        ) return true;
+        if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
+        return /\.(?:mp4|webm|mov|m4v|ogv|m3u8)$/i.test(url.pathname);
+    } catch {
+        return false;
+    }
+};
+
+const isAllowedAudioSource = (value) => {
+    if (!isSecureUrl(value)) return false;
+    try {
+        return /\.(?:mp3|m4a|wav|aac|flac|ogg|oga)$/i.test(new URL(value).pathname);
     } catch {
         return false;
     }
@@ -81,7 +110,7 @@ const blogSchema = new mongoose.Schema({
     publishDate: { type: String, required: true, trim: true, maxlength: 80 },
     readTime: { type: String, required: true, trim: true, maxlength: 80 },
     author: { type: authorSchema, required: true },
-    mediaType: { type: String, required: true, enum: ["image", "video"] },
+    mediaType: { type: String, required: true, enum: ["image", "video", "audio", "link"] },
     mediaPublicId: { type: String, trim: true, default: "", maxlength: 180 },
     mediaUrl: { type: String, required: true, trim: true, maxlength: MAX_IMAGE_DATA_LENGTH },
     thumbnailPublicId: { type: String, trim: true, default: "", maxlength: 180 },
@@ -129,22 +158,11 @@ blogSchema.path("mediaUrl").validate(function validateMediaUrl(value) {
         return isCloudinaryBlogMedia(value, this.mediaType, this.mediaPublicId);
     }
     if (this.mediaType === "image") return safeImageSource(value);
-    if (this.mediaType !== "video") return false;
-    try {
-        const url = new URL(value);
-        if (url.protocol !== "https:") return false;
-        if (url.hostname === "www.youtube.com" || url.hostname === "youtube.com") {
-            return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
-        }
-        if (url.hostname === "www.youtube-nocookie.com" || url.hostname === "youtube-nocookie.com") {
-            return /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname);
-        }
-        if (url.hostname === "player.vimeo.com" && /^\/video\/\d+$/.test(url.pathname)) return true;
-        return /\.(?:mp4|webm|mov|m4v|ogv|m3u8)$/i.test(url.pathname);
-    } catch {
-        return false;
-    }
-}, "Image media must be a secure image source; video media must be an HTTPS video or approved YouTube/Vimeo embed URL.");
+    if (this.mediaType === "video") return isAllowedVideoSource(value);
+    if (this.mediaType === "audio") return isAllowedAudioSource(value);
+    if (this.mediaType === "link") return isSecureUrl(value);
+    return false;
+}, "Blog media must use a supported secure image, video, audio, or HTTPS link URL.");
 
 blogSchema.index({ id: 1 }, { unique: true });
 blogSchema.index({ slug: 1 }, { unique: true });

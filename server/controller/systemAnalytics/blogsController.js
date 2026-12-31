@@ -96,7 +96,7 @@ const formatPublishDate = (date = new Date()) => new Intl.DateTimeFormat("en-US"
 const isAllowedVideoUrl = (value) => {
     try {
         const url = new URL(value);
-        if (url.protocol !== "https:") return false;
+        if (url.protocol !== "https:" || url.username || url.password) return false;
         if (
             (url.hostname === "www.youtube.com" || url.hostname === "youtube.com")
             && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)
@@ -110,6 +110,35 @@ const isAllowedVideoUrl = (value) => {
     } catch {
         return false;
     }
+};
+
+const isSecureUrl = (value) => {
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password;
+    } catch {
+        return false;
+    }
+};
+
+const isAllowedAudioUrl = (value) => {
+    if (!isSecureUrl(value)) return false;
+    try {
+        return /\.(?:mp3|m4a|wav|aac|flac|ogg|oga)$/i.test(new URL(value).pathname);
+    } catch {
+        return false;
+    }
+};
+
+const isAllowedBlogMediaUrl = (value, mediaType) => {
+    if (mediaType === "image") {
+        return /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/i.test(value)
+            || isSecureUrl(value);
+    }
+    if (mediaType === "video") return isAllowedVideoUrl(value);
+    if (mediaType === "audio") return isAllowedAudioUrl(value);
+    if (mediaType === "link") return isSecureUrl(value);
+    return false;
 };
 
 const normalizeBlogVideoUrl = (value) => {
@@ -389,17 +418,17 @@ export const createBlog = async (req, res) => {
     if (req.file && !matchesImageSignature(req.file)) {
         return res.status(400).json({ success: false, message: "Uploaded blog media is not a valid image file." });
     }
+    if (!req.file && !["image", "video", "audio", "link"].includes(payload.mediaType)) {
+        return res.status(400).json({ success: false, message: "Choose a supported blog media type." });
+    }
+    if (!req.file && !isAllowedBlogMediaUrl(payload.mediaUrl, payload.mediaType)) {
+        return res.status(400).json({ success: false, message: "Use a secure URL that matches the selected image, video, audio, or external-link media type." });
+    }
     if (typeof payload.title !== "string" || !payload.title.trim()) {
         return res.status(400).json({ success: false, message: "A blog title must be a non-empty string." });
     }
     if (typeof payload.content !== "string" || !payload.content.trim()) {
         return res.status(400).json({ success: false, message: "Blog article content must be a non-empty string." });
-    }
-    if (payload.mediaType === "video" && !isAllowedVideoUrl(payload.mediaUrl)) {
-        return res.status(400).json({
-            success: false,
-            message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, MOV, M4V, OGV, or M3U8 video URL."
-        });
     }
     if (payload.thumbnailUrl && payload.mediaType !== "video") {
         return res.status(400).json({ success: false, message: "A thumbnail can only be added to a video blog." });
@@ -472,6 +501,9 @@ export const updateBlog = async (req, res) => {
     if (payload.slug !== undefined && typeof payload.slug !== "string") {
         return res.status(400).json({ success: false, message: "slug must be a string." });
     }
+    if (payload.mediaType !== undefined && !["image", "video", "audio", "link"].includes(payload.mediaType)) {
+        return res.status(400).json({ success: false, message: "Choose a supported blog media type." });
+    }
 
     try {
         const blog = await findBlog(req.params.blogId);
@@ -481,13 +513,11 @@ export const updateBlog = async (req, res) => {
         if (nextPayload.mediaType === "video" && nextPayload.mediaUrl !== undefined) {
             nextPayload.mediaUrl = normalizeBlogVideoUrl(nextPayload.mediaUrl);
         }
-        if (nextPayload.mediaType === "video" && nextPayload.mediaUrl !== undefined && !isAllowedVideoUrl(nextPayload.mediaUrl)) {
-            return res.status(400).json({
-                success: false,
-                message: "Use an HTTPS YouTube/Vimeo embed URL or a direct MP4, WebM, MOV, M4V, OGV, or M3U8 video URL."
-            });
-        }
         const nextMediaType = nextPayload.mediaType || blog.mediaType;
+        const nextMediaUrl = nextPayload.mediaUrl ?? blog.mediaUrl;
+        if (!req.file && !isAllowedBlogMediaUrl(nextMediaUrl, nextMediaType)) {
+            return res.status(400).json({ success: false, message: "Use a secure URL that matches the selected image, video, audio, or external-link media type." });
+        }
         const nextThumbnailUrl = nextPayload.thumbnailUrl ?? blog.thumbnailUrl ?? "";
         const nextThumbnailPublicId = nextPayload.thumbnailPublicId ?? blog.thumbnailPublicId ?? "";
         if (nextThumbnailUrl && nextMediaType !== "video") {

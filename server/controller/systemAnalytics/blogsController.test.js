@@ -217,6 +217,24 @@ test("blog update recalculates read time and preserves its automatic author and 
     assert.equal(blog.author, author);
 });
 
+test("blog update can switch media to a supported audio URL", async () => {
+    const blog = mockBlog();
+    replaceMethod("findOne", () => blog);
+    const response = createResponse();
+
+    await updateBlog({
+        params: { blogId: blog.id },
+        body: {
+            mediaType: "audio",
+            mediaUrl: "https://cdn.example.com/market-brief.mp3"
+        }
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(blog.mediaType, "audio");
+    assert.equal(blog.mediaUrl, "https://cdn.example.com/market-brief.mp3");
+});
+
 test("blog creation normalizes standard video links for embedding", async () => {
     let createdPayload;
     replaceMethod("create", async (payload) => {
@@ -259,6 +277,49 @@ test("blog creation accepts secure M3U8 video URLs", async () => {
 
     assert.equal(response.statusCode, 201);
     assert.equal(response.body.blog.mediaUrl, "https://cdn.example.com/market-update.m3u8?token=secure");
+});
+
+test("blog creation accepts audio and external-link media URLs", async () => {
+    replaceMethod("create", async (payload) => payload);
+    for (const [mediaType, mediaUrl] of [
+        ["audio", "https://cdn.example.com/market-brief.mp3?token=secure"],
+        ["link", "https://research.example.com/market-brief"]
+    ]) {
+        const response = createResponse();
+        await createBlog({
+            body: {
+                title: "Media update",
+                category: "Investing",
+                mediaType,
+                mediaUrl,
+                shortDesc: "A media update.",
+                content: "A concise media update."
+            },
+            user: { _id: "admin-1", name: "Admin", role: "admin" }
+        }, response);
+
+        assert.equal(response.statusCode, 201);
+        assert.equal(response.body.blog.mediaType, mediaType);
+        assert.equal(response.body.blog.mediaUrl, mediaUrl);
+    }
+});
+
+test("blog creation rejects audio URLs that do not identify a supported audio file", async () => {
+    const response = createResponse();
+    await createBlog({
+        body: {
+            title: "Invalid audio",
+            category: "Investing",
+            mediaType: "audio",
+            mediaUrl: "https://cdn.example.com/market-brief",
+            shortDesc: "An invalid media URL.",
+            content: "A concise media update."
+        },
+        user: { _id: "admin-1", name: "Admin", role: "admin" }
+    }, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body.message, /URL that matches/);
 });
 
 test("blog author, publish date, and reading time cannot be supplied by an editor", async () => {
@@ -366,5 +427,32 @@ test("blog schema accepts secure common streaming video URLs", async () => {
     });
 
     await assert.doesNotReject(video.validate());
+});
+
+test("blog schema accepts audio and external-link media while rejecting insecure URLs", async () => {
+    const createMediaBlog = (mediaType, mediaUrl, id) => new Blog({
+        id,
+        slug: id,
+        title: "Media post",
+        category: "Investing",
+        publishDate: "Jan 01, 2025",
+        readTime: "1 min read",
+        author: { name: "Admin", role: "Admin" },
+        mediaType,
+        mediaUrl,
+        shortDesc: "Media summary.",
+        content: "Media article."
+    });
+
+    await assert.doesNotReject(
+        createMediaBlog("audio", "https://cdn.example.com/market-brief.ogg", "audio-blog").validate()
+    );
+    await assert.doesNotReject(
+        createMediaBlog("link", "https://research.example.com/market-brief", "link-blog").validate()
+    );
+    await assert.rejects(
+        createMediaBlog("audio", "http://cdn.example.com/market-brief.mp3", "insecure-audio-blog").validate(),
+        (error) => Boolean(error.errors.mediaUrl)
+    );
 });
 

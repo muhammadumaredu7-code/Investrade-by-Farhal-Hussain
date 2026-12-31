@@ -11,7 +11,6 @@ import {
   MessageCircle,
   Package,
   Pencil,
-  Play,
   Plus,
   Save,
   ShieldCheck,
@@ -34,6 +33,7 @@ import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 import {
+  isBlogVideoEmbedUrl,
   getBlogMediaValidationError,
   normalizeBlogVideoUrl,
   uploadBlogMedia
@@ -56,6 +56,14 @@ const iconOptions = contentIconMap;
 const imageFieldPattern = /image|avatar|mediaurl|logo/i;
 const iconFieldPattern = /(^|[.])icon$/i;
 const communityCategories = ['Technical Analysis', 'PSX Discussion', 'Forex Signals', 'General Market'];
+
+const getBlogMediaTypeFromUrl = (url) => {
+  const detectedType = getProductMediaType(url);
+  if (detectedType === 'embed') {
+    return isBlogVideoEmbedUrl(normalizeBlogVideoUrl(url)) ? 'video' : 'link';
+  }
+  return detectedType;
+};
 
 const requestCommunityManagementApi = async (path, options = {}) => {
   const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
@@ -397,7 +405,15 @@ const CommunityMediaFieldEditor = ({
   );
 };
 
-const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUploadingChange }) => {
+const BlogMediaFieldEditor = ({
+  value,
+  mediaType,
+  mediaPublicId,
+  thumbnailUrl,
+  thumbnailPublicId,
+  onChange,
+  onUploadingChange
+}) => {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
@@ -436,9 +452,21 @@ const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUpl
         disabled={uploading}
         onChange={(event) => onChange({ mediaUrl: event.target.value, mediaPublicId: '' })}
         onBlur={(event) => {
-          if (mediaType !== 'video') return;
-          const normalizedUrl = normalizeBlogVideoUrl(event.target.value);
-          if (normalizedUrl !== value) onChange({ mediaUrl: normalizedUrl, mediaPublicId: '' });
+          const enteredUrl = event.target.value.trim();
+          const normalizedUrl = normalizeBlogVideoUrl(enteredUrl);
+          const detectedType = enteredUrl ? getBlogMediaTypeFromUrl(normalizedUrl) : 'image';
+          const nextMediaType = detectedType === 'link' && ['video', 'audio'].includes(mediaType)
+            ? mediaType
+            : detectedType;
+          if (normalizedUrl !== value || nextMediaType !== mediaType) {
+            onChange({
+              mediaUrl: normalizedUrl,
+              mediaType: nextMediaType,
+              mediaPublicId: nextMediaType === mediaType ? mediaPublicId : '',
+              thumbnailUrl: nextMediaType === 'video' ? thumbnailUrl : '',
+              thumbnailPublicId: nextMediaType === 'video' ? thumbnailPublicId : ''
+            });
+          }
         }}
         placeholder="Paste any public HTTPS media URL (image, video, audio, Drive, YouTube, Vimeo...)"
         className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
@@ -455,23 +483,29 @@ const BlogMediaFieldEditor = ({ value, mediaType, mediaPublicId, onChange, onUpl
           />
         </div>
       )}
-      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
-        <Upload className="h-4 w-4" />
-        {uploading ? `Uploading to Cloudinary ${uploadProgress}%...` : `Upload ${mediaType} to Cloudinary`}
-        <input
-          type="file"
-          accept={mediaType === 'video'
-            ? 'video/mp4,video/webm,video/quicktime'
-            : 'image/jpeg,image/png,image/webp,image/gif'}
-          disabled={uploading}
-          onChange={handleFileChange}
-          className="sr-only"
-        />
-      </label>
+      {['image', 'video'].includes(mediaType) && (
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15">
+          <Upload className="h-4 w-4" />
+          {uploading ? `Uploading to Cloudinary ${uploadProgress}%...` : `Upload ${mediaType} to Cloudinary`}
+          <input
+            type="file"
+            accept={mediaType === 'video'
+              ? 'video/mp4,video/webm,video/quicktime'
+              : 'image/jpeg,image/png,image/webp,image/gif'}
+            disabled={uploading}
+            onChange={handleFileChange}
+            className="sr-only"
+          />
+        </label>
+      )}
       <p className="text-[10px] leading-relaxed text-gray-500">
         {mediaType === 'video'
-          ? 'Paste a public HTTPS URL for supported image, video, audio, Drive, YouTube, Vimeo, or external media. Direct video URLs support MP4, WebM, MOV, M4V, OGV, or M3U8.'
-          : 'Paste a public HTTPS URL for supported image, video, audio, Drive, YouTube, Vimeo, or external media. Uploads accept JPG, PNG, WebP, or GIF images up to 10 MB.'}
+          ? 'Paste a public HTTPS YouTube/Vimeo embed or direct MP4, WebM, MOV, M4V, OGV, or M3U8 URL. You can also upload MP4, WebM, or MOV.'
+          : mediaType === 'audio'
+            ? 'Paste a public HTTPS MP3, M4A, WAV, AAC, FLAC, OGG, or OGA URL.'
+            : mediaType === 'link'
+              ? 'Paste any public HTTPS URL. Supported video providers are embedded automatically; other links stay clickable.'
+              : 'Paste a public HTTPS image or Google Drive URL, or upload a JPG, PNG, WebP, or GIF image up to 10 MB.'}
       </p>
       {mediaPublicId && (
         <p className="text-[10px] text-emerald-200">Uploaded to Cloudinary.</p>
@@ -890,8 +924,8 @@ const AdminAnalytics = () => {
       toast.error('Add a blog cover image or a supported video URL.');
       return;
     }
-    if (!['image', 'video'].includes(nextBlog.mediaType)) {
-      toast.error('Choose whether the blog media is an image or video.');
+    if (!['image', 'video', 'audio', 'link'].includes(nextBlog.mediaType)) {
+      toast.error('Choose a supported blog media type.');
       return;
     }
 
@@ -2238,19 +2272,16 @@ const AdminAnalytics = () => {
                                 className="mt-3 max-h-56 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-black"
                                 mediaClassName="max-h-56 w-full object-contain"
                               />
-                            ) : record.mediaType === 'video' && activeSource.key === 'blogs' ? (
-                              record.thumbnailUrl ? (
-                                <BlogThumbnailMedia
-                                  url={record.thumbnailUrl}
-                                  title={`${record.title || 'Blog'} video thumbnail`}
-                                  className="mt-3 h-32 w-full overflow-hidden rounded-xl border border-white/[0.06]"
-                                  mediaClassName="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="mt-3 flex aspect-video w-full items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-black/50 text-xs font-semibold text-emerald-100">
-                                  <Play className="h-4 w-4" /> Video thumbnail not set
-                                </div>
-                              )
+                            ) : activeSource.key === 'blogs' ? (
+                              <BlogThumbnailMedia
+                                url={record.mediaType === 'video' && record.thumbnailUrl ? record.thumbnailUrl : record.mediaUrl || record.image}
+                                fallbackUrl={record.mediaType === 'video' && record.thumbnailUrl ? record.mediaUrl || '' : ''}
+                                title={`${record.title || 'Blog'} media`}
+                                controls
+                                showExternalLink
+                                className="mt-3 h-32 w-full overflow-hidden rounded-xl border border-white/[0.06] bg-black/50"
+                                mediaClassName="h-full w-full object-contain"
+                              />
                             ) : (
                               <img
                                 src={record.mediaUrl || record.image || record.author?.avatar || record.imageUrl}
@@ -2647,26 +2678,35 @@ const AdminAnalytics = () => {
                     value={String(value)}
                     disabled={blogMediaUploading}
                     onChange={(event) => {
-                      updateRecordField('mediaUrl', '');
+                      const nextType = event.target.value;
+                      updateRecordField('mediaType', nextType);
                       updateRecordField('mediaPublicId', '');
-                      updateRecordField('thumbnailUrl', '');
-                      updateRecordField('thumbnailPublicId', '');
-                      updateRecordField('mediaType', event.target.value);
+                      if (nextType !== 'video') {
+                        updateRecordField('thumbnailUrl', '');
+                        updateRecordField('thumbnailPublicId', '');
+                      }
                     }}
                     className="w-full rounded-xl border border-white/10 bg-[#080d0a] px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-300/40"
                   >
                     <option value="image">Image cover</option>
-                    <option value="video">Video</option>
+                    <option value="video">Video / video provider</option>
+                    <option value="audio">Audio</option>
+                    <option value="link">External link</option>
                   </select>
                 ) : path === 'mediaUrl' && activeSource.key === 'blogs' ? (
                   <BlogMediaFieldEditor
                     value={String(value)}
                     mediaType={recordDraft.mediaType}
                     mediaPublicId={recordDraft.mediaPublicId || ''}
+                    thumbnailUrl={recordDraft.thumbnailUrl || ''}
+                    thumbnailPublicId={recordDraft.thumbnailPublicId || ''}
                     onUploadingChange={setBlogMediaUploading}
                     onChange={(media) => {
                       updateRecordField('mediaUrl', media.mediaUrl);
-                      updateRecordField('mediaPublicId', media.mediaPublicId);
+                      updateRecordField('mediaPublicId', media.mediaPublicId || '');
+                      if (media.mediaType) updateRecordField('mediaType', media.mediaType);
+                      if (media.thumbnailUrl !== undefined) updateRecordField('thumbnailUrl', media.thumbnailUrl);
+                      if (media.thumbnailPublicId !== undefined) updateRecordField('thumbnailPublicId', media.thumbnailPublicId);
                     }}
                   />
                 ) : path === 'contactUrl' && activeSource.key === 'contactPage' && currentCollection === 'contactInfo' ? (
