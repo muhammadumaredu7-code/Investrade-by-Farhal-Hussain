@@ -6,7 +6,15 @@ import { AuthContext } from "./authContext.js";
 axios.defaults.withCredentials = true;
 
 const readResponse = async (response) => {
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error(
+      "The authentication service returned an invalid response. Please try again later.",
+      { cause: error }
+    );
+  }
   if (!response.ok || !result.success) {
     throw new Error(result.message || "Authentication request failed.");
   }
