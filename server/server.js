@@ -42,7 +42,9 @@ const clientOrigins = new Set(
             .filter(Boolean),
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://investrade-by-farhal-hussain.vercel.app"
+        "https://investrade-by-farhal-hussain.vercel.app",
+        "https://www.investrade.pk",
+        "https://investrade.pk"
     ]
 );
 app.use(cors({
