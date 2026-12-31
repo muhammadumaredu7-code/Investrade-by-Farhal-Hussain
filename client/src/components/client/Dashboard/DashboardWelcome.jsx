@@ -29,7 +29,7 @@ import {
 import dummyData from '../../../assets/dummyData.json';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
 import { useAppContext } from '../../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 
 const normalizeText = (value) => String(value || '').trim().toLowerCase();
 
@@ -134,7 +134,7 @@ const DashboardWelcome = ({ user }) => {
       setProductPurchasesLoading(true);
       setProductPurchasesError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
           credentials: 'include'
         });
         const result = await response.json();

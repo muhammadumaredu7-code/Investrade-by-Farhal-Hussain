@@ -50,7 +50,8 @@ const clientOrigins = new Set(
 );
 app.use(cors({
     origin: [...clientOrigins],
-    credentials: true
+    credentials: true,
+    maxAge: 600
 }))
 
 app.use(cookieParser());

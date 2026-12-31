@@ -30,7 +30,7 @@ import { contentIconMap, getContentIcon } from '../../components/client/ContentI
 import BlogThumbnailMedia from '../../components/BlogThumbnailMedia.jsx';
 import CommunityPostMedia from '../../components/CommunityPostMedia.jsx';
 import MediaImagePreview from '../../components/MediaImagePreview.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import { useAppContext } from '../../context/AppContext.jsx';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 import {
@@ -58,7 +58,7 @@ const iconFieldPattern = /(^|[.])icon$/i;
 const communityCategories = ['Technical Analysis', 'PSX Discussion', 'Forex Signals', 'General Market'];
 
 const requestCommunityManagementApi = async (path, options = {}) => {
-  const response = await fetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
     credentials: 'include',
     ...options
   });

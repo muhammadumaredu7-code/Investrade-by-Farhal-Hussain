@@ -4,7 +4,7 @@ import { Bell, CheckCheck, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 import { useAuth } from '../../context/authContext.js';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 
 const NotificationCenter = ({ className = '' }) => {
   const { user } = useAuth();
@@ -18,7 +18,7 @@ const NotificationCenter = ({ className = '' }) => {
   const isAdmin = user?.role === 'admin';
 
   const loadNotifications = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/notifications`, { credentials: 'include' });
+    const response = await apiFetch(`${API_BASE_URL}/api/notifications`, { credentials: 'include' });
     let result;
     try {
       result = await response.json();
@@ -64,7 +64,7 @@ const NotificationCenter = ({ className = '' }) => {
 
   const markRead = async (notification) => {
     if (notification.readAt) return;
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE_URL}/api/notifications/${encodeURIComponent(notification.id)}/read`,
       { method: 'PATCH', credentials: 'include' }
     );
@@ -94,7 +94,7 @@ const NotificationCenter = ({ className = '' }) => {
 
   const markAllRead = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/notifications/read-all`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/notifications/read-all`, {
         method: 'PATCH',
         credentials: 'include'
       });

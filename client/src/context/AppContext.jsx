@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import dummyData from '../assets/dummyData.json';
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 import { requestAboutApi } from '../utils/aboutApi.js';
 import { requestContactApi } from '../utils/contactApi.js';
 import { requestFooterApi } from '../utils/footerApi.js';
@@ -559,7 +559,7 @@ export const AppContextProvider = ({ children }) => {
       let page = 1;
       let pages = 1;
       do {
-        const response = await fetch(
+        const response = await apiFetch(
           `${API_BASE_URL}/api/system-analytics/blogs?page=${page}&limit=100`,
           { credentials: 'include' }
         );
@@ -665,7 +665,7 @@ export const AppContextProvider = ({ children }) => {
     let active = true;
     const loadAccountOpeningContent = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/system-analytics/account-opening`);
+        const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/account-opening`);
         if (response.status === 204) return;
         const result = await response.json();
         if (!response.ok || !result.success || !result.accountOpeningPage) {
@@ -697,7 +697,7 @@ export const AppContextProvider = ({ children }) => {
       setMulticardsContentLoading(true);
       setMulticardsContentError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
           credentials: 'include'
         });
         const result = await response.json();
@@ -726,7 +726,7 @@ export const AppContextProvider = ({ children }) => {
     let active = true;
     const loadCommunityPage = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/system-analytics/community`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/community`, {
           credentials: 'include'
         });
         if (response.status === 404) return;
@@ -765,7 +765,7 @@ export const AppContextProvider = ({ children }) => {
   }, [siteContent]);
 
   const fetchProducts = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/products`);
+    const response = await apiFetch(`${API_BASE_URL}/api/products`);
     const result = await response.json();
     if (!response.ok || !result.success || !Array.isArray(result.products)) {
       throw new Error(result.message || 'Products could not be loaded.');
@@ -774,7 +774,7 @@ export const AppContextProvider = ({ children }) => {
   }, []);
 
   const fetchAcademyCourses = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/courses`);
+    const response = await apiFetch(`${API_BASE_URL}/api/courses`);
     const result = await response.json();
     if (!response.ok || !result.success || !Array.isArray(result.courses)) {
       throw new Error(result.message || 'Academy courses could not be loaded.');
@@ -793,7 +793,7 @@ export const AppContextProvider = ({ children }) => {
   }, []);
 
   const fetchMyCourseEnrollments = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/course-enrollments/me`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/course-enrollments/me`, {
       credentials: 'include'
     });
     const result = await response.json();
@@ -913,7 +913,7 @@ export const AppContextProvider = ({ children }) => {
   }, [fetchProducts]);
 
   const fetchVipMarkets = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/products/vip-groups`);
+    const response = await apiFetch(`${API_BASE_URL}/api/products/vip-groups`);
     const result = await response.json();
     if (!response.ok || !result.success || !Array.isArray(result.groups)) {
       throw new Error(result.message || 'VIP groups could not be loaded.');
@@ -965,7 +965,7 @@ export const AppContextProvider = ({ children }) => {
     let active = true;
     const loadVipSubscriptions = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions/me`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/products/vip-subscriptions/me`, {
           credentials: 'include'
         });
         const result = await response.json();
@@ -1009,7 +1009,7 @@ export const AppContextProvider = ({ children }) => {
       error: current.userId === currentUserId ? current.error : ''
     }));
     try {
-      const response = await fetch(`${API_BASE_URL}/api/signals`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/signals`, {
         credentials: 'include',
         cache: 'no-store',
         signal: requestSignal
@@ -1104,7 +1104,7 @@ export const AppContextProvider = ({ children }) => {
 
   const saveAccountOpeningPage = async (accountOpeningPage) => {
     const sendRequest = async (method) => {
-      const response = await fetch(`${API_BASE_URL}/api/system-analytics/account-opening`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/account-opening`, {
         method,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -1141,7 +1141,7 @@ export const AppContextProvider = ({ children }) => {
 
   const saveMulticardsPage = async (multicardsPage) => {
     const sendRequest = async (method) => {
-      const response = await fetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/multicards`, {
         method,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -1182,7 +1182,7 @@ export const AppContextProvider = ({ children }) => {
       subheading: communityPage.subheading
     };
     const sendRequest = async (method) => {
-      const response = await fetch(`${API_BASE_URL}/api/system-analytics/community`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/community`, {
         method,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

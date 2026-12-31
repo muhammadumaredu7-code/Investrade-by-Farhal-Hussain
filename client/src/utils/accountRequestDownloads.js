@@ -1,6 +1,6 @@
 import toast from 'react-hot-toast';
 
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const getSafeDownloadStem = (value) => String(value || 'account-application')
   .normalize('NFKD')
@@ -235,7 +235,7 @@ export const downloadAccountDocuments = async (request, { referral = false } = {
     const path = referral
       ? `/api/accounts/referrals/${encodeURIComponent(request.id)}/documents/download-all`
       : `/api/accounts/${encodeURIComponent(request.id)}/documents/download-all`;
-    const response = await fetch(`${API_BASE_URL}${path}`, { credentials: 'include' });
+    const response = await apiFetch(`${API_BASE_URL}${path}`, { credentials: 'include' });
     if (!response.ok) {
       const result = await response.json();
       throw new Error(result.message || 'The documents could not be downloaded.');

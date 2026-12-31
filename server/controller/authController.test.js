@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import nodemailer from "nodemailer";
 import { afterEach, test } from "node:test";
 import EmailVerification from "../model/EmailVerification.js";
@@ -46,6 +47,10 @@ const createResponse = () => ({
     cookieOptions: null,
     status(code) {
         this.statusCode = code;
+        return this;
+    },
+    set(name, value) {
+        this.headers = { ...this.headers, [name]: value };
         return this;
     },
     json(body) {
@@ -207,7 +212,15 @@ test("email signin creates a session only for the correct password", async () =>
     assert.equal(successResponse.body.user.username, "test-member");
     assert.equal(successResponse.body.user.psxAccountNumber, "PSX-123");
     assert.equal(successResponse.body.user.mt5Id, "MT5-456");
+    assert.equal(
+        jwt.verify(successResponse.body.token, process.env.JWT_SECRET, {
+            issuer: "investrade-api",
+            audience: "investrade-client"
+        }).sub,
+        "test-user-id"
+    );
     assert.equal(successResponse.cookieOptions.httpOnly, true);
+    assert.equal(successResponse.headers["Cache-Control"], "no-store");
     assert.equal("passwordHash" in successResponse.body.user, false);
 
     const response = createResponse();

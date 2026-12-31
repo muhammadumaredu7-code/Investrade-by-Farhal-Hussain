@@ -9,7 +9,7 @@ import {
   UserRound
 } from 'lucide-react';
 import dummyData from '../../assets/dummyData.json';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 
 const getHighResolutionProfileImage = (image) => {
   if (!image) return '';
@@ -110,7 +110,7 @@ const Team = () => {
     let active = true;
     const loadTeamMembers = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/users/team-members`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/users/team-members`, {
           credentials: 'include'
         });
         let result;

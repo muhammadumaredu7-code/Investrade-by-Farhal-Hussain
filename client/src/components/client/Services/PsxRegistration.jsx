@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/authContext.js';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import MediaImagePreview from '../../MediaImagePreview.jsx';
 import { storeAuthRedirect } from '../../../utils/authRedirect.js';
 import {
@@ -349,7 +349,7 @@ const PsxRegistration = () => {
         if (file) requestBody.append(key, file);
       });
 
-      const response = await fetch(`${API_BASE_URL}/api/accounts`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/accounts`, {
         method: 'POST',
         credentials: 'include',
         body: requestBody

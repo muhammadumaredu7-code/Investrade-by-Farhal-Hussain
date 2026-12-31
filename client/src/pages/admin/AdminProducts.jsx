@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import {
   Sparkles,
   Bot,
@@ -24,7 +25,8 @@ import {
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch } from '../../config/api.js';
+import { downloadAuthenticatedFile } from '../../utils/authenticatedDownloads.js';
 import { isSupportedProductVideoUrl } from '../../utils/productVideo.js';
 import { calculateVipPlanPrices } from '../../utils/currency.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
@@ -161,7 +163,7 @@ const AdminProducts = () => {
       setPurchasesLoading(true);
       setPurchasesError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases`, {
           credentials: 'include'
         });
         const result = await response.json();
@@ -295,7 +297,7 @@ const AdminProducts = () => {
       const endpoint = editingProduct
         ? `${API_BASE_URL}/api/products/${encodeURIComponent(editingProduct.id)}`
         : `${API_BASE_URL}/api/products`;
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: editingProduct ? 'PATCH' : 'POST',
         credentials: 'include',
         body: payload
@@ -326,7 +328,7 @@ const AdminProducts = () => {
     if (!window.confirm(`Are you sure you want to delete product "${title}"?`)) return;
     setDeletingProductId(id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -419,7 +421,7 @@ const AdminProducts = () => {
   const handlePurchaseStatus = async (id, newStatus) => {
     setUpdatingPurchaseId(id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -448,7 +450,7 @@ const AdminProducts = () => {
   const handleResendPurchaseReceipt = async (purchase) => {
     setUpdatingPurchaseId(purchase.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(purchase.id)}/receipt`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(purchase.id)}/receipt`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -827,13 +829,19 @@ const AdminProducts = () => {
                       <dt className="text-[10px] text-gray-500">Payment method</dt>
                       <dd className="break-words text-gray-300">{pur.paymentMethodLabel || pur.paymentMethod} · Not charged</dd>
                       {pur.receiptAvailable && (
-                        <a
-                          href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void downloadAuthenticatedFile(
+                              `${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`,
+                              `${pur.productTitle || 'product'}-receipt.pdf`
+                            ).catch((error) => toast.error(error.message || 'The receipt could not be downloaded.'));
+                          }}
                           className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
                         >
                           <Download className="h-3 w-3" /> Receipt PDF
                           {pur.receiptSentAt ? ' · emailed to client' : ' · client email pending'}
-                        </a>
+                        </button>
                       )}
                       {pur.status === 'APPROVED' && (
                         <button
@@ -920,12 +928,18 @@ const AdminProducts = () => {
                       <td className="py-4 px-4 text-gray-300">
                         <span>{pur.paymentMethodLabel || pur.paymentMethod} · Not charged</span>
                         {pur.receiptAvailable && (
-                          <a
-                            href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadAuthenticatedFile(
+                                `${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(pur.id)}/receipt`,
+                                `${pur.productTitle || 'product'}-receipt.pdf`
+                              ).catch((error) => toast.error(error.message || 'The receipt could not be downloaded.'));
+                            }}
                             className="mt-1 flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
                           >
                             <Download className="h-3 w-3" /> Receipt PDF
-                          </a>
+                          </button>
                         )}
                         {pur.status === 'APPROVED' && (
                           <button

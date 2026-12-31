@@ -35,7 +35,7 @@ import {
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext';
 import { useAuth } from '../../../context/authContext.js';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import { storeAuthRedirect } from '../../../utils/authRedirect.js';
 import {
   buildAccountOpeningReferralUrl,
@@ -228,7 +228,7 @@ const AccountOpening = () => {
     const loadReferralDetails = async () => {
       try {
         const params = new URLSearchParams({ referral: referralRemarks });
-        const response = await fetch(
+        const response = await apiFetch(
           `${API_BASE_URL}/api/users/referrals/${encodeURIComponent(referralUserId)}/forex?${params}`,
           { signal: controller.signal }
         );
@@ -382,7 +382,7 @@ const AccountOpening = () => {
       setIsLoadingTracking(true);
       setTrackingError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/accounts/mine`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/accounts/mine`, {
           credentials: 'include',
           signal: controller.signal
         });
@@ -434,7 +434,7 @@ const AccountOpening = () => {
 
       pendingRequestRestoreRef.current = true;
       try {
-        const response = await fetch(`${API_BASE_URL}/api/accounts/forex/complete/${encodeURIComponent(storedRequest.accountId)}`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/accounts/forex/complete/${encodeURIComponent(storedRequest.accountId)}`, {
           headers: { 'X-Forex-Completion-Token': storedRequest.completionToken }
         });
         const result = await response.json();
@@ -511,7 +511,7 @@ const AccountOpening = () => {
         if (file) requestBody.append(key, file);
       });
 
-      const response = await fetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(editingApplication.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(editingApplication.id)}`, {
         method: 'PATCH',
         credentials: 'include',
         body: requestBody
@@ -539,7 +539,7 @@ const AccountOpening = () => {
 
     setIsDeletingApplication(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(deletingApplication.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/accounts/mine/${encodeURIComponent(deletingApplication.id)}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -1361,7 +1361,7 @@ const AccountOpening = () => {
       };
 
       if (isForexRequest) {
-        const response = await fetch(`${API_BASE_URL}/api/accounts/forex`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/accounts/forex`, {
           method: 'POST',
           credentials: 'include',
           headers: {
@@ -1393,7 +1393,7 @@ const AccountOpening = () => {
         return;
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/accounts`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/accounts`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -1448,7 +1448,7 @@ const AccountOpening = () => {
       const formData = new FormData();
       formData.append('mt5LoginId', mt5Id.trim());
       formData.append('screenshot', transferScreenshot);
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/api/accounts/forex/${encodeURIComponent(pendingForexRequest.id)}/complete`,
         {
           method: 'PATCH',

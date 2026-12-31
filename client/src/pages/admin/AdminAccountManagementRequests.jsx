@@ -3,7 +3,8 @@ import { Download, ExternalLink, Eye, EyeOff, RefreshCw, Send, ShieldCheck } fro
 import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch } from '../../config/api.js';
+import { downloadAuthenticatedFile, openAuthenticatedFile } from '../../utils/authenticatedDownloads.js';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const statusOptions = [
@@ -38,7 +39,7 @@ const AdminAccountManagementRequests = () => {
       setIsLoading(true);
       try {
         const fetchPage = async (page) => {
-          const response = await fetch(`${API_BASE_URL}/api/account-management?limit=100&page=${page}`, {
+          const response = await apiFetch(`${API_BASE_URL}/api/account-management?limit=100&page=${page}`, {
             credentials: 'include',
             signal: controller.signal
           });
@@ -72,7 +73,7 @@ const AdminAccountManagementRequests = () => {
   const updateRequest = async (request, changes, successMessage) => {
     setUpdatingId(request.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -122,7 +123,7 @@ const AdminAccountManagementRequests = () => {
 
     setLoadingCredentialsId(request.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/credentials`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/credentials`, {
         credentials: 'include'
       });
       const result = await response.json();
@@ -295,23 +296,31 @@ const AdminAccountManagementRequests = () => {
                   <div className="mt-5 border-t border-white/[0.08] pt-4">
                     {request.signedForm ? (
                       <div className="flex flex-wrap items-center gap-2">
-                        <a
-                          href={`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/signed-form`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void openAuthenticatedFile(
+                              `${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/signed-form`
+                            ).catch((error) => toast.error(error.message || 'The signed agreement could not be opened.'));
+                          }}
                           className="inline-flex items-center gap-2 rounded-lg border border-lime-300/20 bg-lime-300/[0.06] px-3 py-2 text-xs font-semibold text-lime-200 transition hover:bg-lime-300/10"
                         >
                           <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           Open agreement
-                        </a>
-                        <a
-                          href={`${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/signed-form?download=1`}
-                          rel="noreferrer"
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void downloadAuthenticatedFile(
+                              `${API_BASE_URL}/api/account-management/${encodeURIComponent(request.id)}/signed-form?download=1`,
+                              request.signedForm.originalName || 'signed-agreement'
+                            ).catch((error) => toast.error(error.message || 'The signed agreement could not be downloaded.'));
+                          }}
                           className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:bg-white/5"
                         >
                           <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           Download
-                        </a>
+                        </button>
                         <span className="w-full truncate text-[10px] text-gray-500" title={request.signedForm.originalName}>
                           {request.signedForm.originalName || 'Signed agreement'}
                         </span>

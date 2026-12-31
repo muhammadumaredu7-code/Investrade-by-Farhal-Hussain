@@ -25,7 +25,7 @@ import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import { useAppContext } from '../../context/AppContext';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import {
   downloadAccountDocuments,
   downloadAccountInformation
@@ -111,7 +111,7 @@ const AdminAccountRequests = () => {
   }, [accountRequests, serverAccountRequests]);
 
   const accountApiRequest = async (path, options = {}) => {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await apiFetch(`${API_BASE_URL}${path}`, {
       ...options,
       credentials: 'include',
       headers: {
@@ -134,7 +134,7 @@ const AdminAccountRequests = () => {
     const loadAccountRequests = async () => {
       try {
         const fetchPage = async (page) => {
-          const response = await fetch(`${API_BASE_URL}/api/accounts?limit=100&page=${page}`, {
+          const response = await apiFetch(`${API_BASE_URL}/api/accounts?limit=100&page=${page}`, {
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal

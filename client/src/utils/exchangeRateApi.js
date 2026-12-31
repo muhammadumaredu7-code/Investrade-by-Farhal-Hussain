@@ -1,9 +1,9 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const USD_PKR_RATE_ENDPOINT = '/api/exchange-rates/usd-pkr';
 
 export const fetchUsdPkrRate = async () => {
-  const response = await fetch(`${API_BASE_URL}${USD_PKR_RATE_ENDPOINT}`);
+  const response = await apiFetch(`${API_BASE_URL}${USD_PKR_RATE_ENDPOINT}`);
   let result;
   try {
     result = await response.json();

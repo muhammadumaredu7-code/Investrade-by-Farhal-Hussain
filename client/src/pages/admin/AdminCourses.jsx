@@ -5,7 +5,8 @@ import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
 import { useAuth } from '../../context/authContext.js';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch } from '../../config/api.js';
+import { downloadAuthenticatedFile } from '../../utils/authenticatedDownloads.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
 import { convertPkrToUsd, parseCurrencyAmount } from '../../utils/currency.js';
 import { getUserDisplayName } from '../../utils/userDisplay.js';
@@ -103,8 +104,8 @@ const AdminCourses = () => {
       setCourseEnrollmentError('');
       try {
         const [enrollmentResponse, usersResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/course-enrollments`, { credentials: 'include' }),
-          fetch(`${API_BASE_URL}/api/users`, { credentials: 'include' })
+          apiFetch(`${API_BASE_URL}/api/course-enrollments`, { credentials: 'include' }),
+          apiFetch(`${API_BASE_URL}/api/users`, { credentials: 'include' })
         ]);
         const [enrollmentResult, usersResult] = await Promise.all([
           enrollmentResponse.json(),
@@ -250,7 +251,7 @@ const AdminCourses = () => {
       const endpoint = existingCourse
         ? `${API_BASE_URL}/api/courses/${encodeURIComponent(existingCourse.id)}`
         : `${API_BASE_URL}/api/courses`;
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: existingCourse ? 'PATCH' : 'POST',
         credentials: 'include',
         body: payload
@@ -289,7 +290,7 @@ const AdminCourses = () => {
     if (!window.confirm(`Delete "${course.title}" from the Academy catalog?`)) return;
     setDeletingCourseId(course.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -357,7 +358,7 @@ const AdminCourses = () => {
 
     setIsSavingEnrollment(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existingEnrollment
           ? `${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(existingEnrollment.id)}`
           : `${API_BASE_URL}/api/course-enrollments`,
@@ -391,7 +392,7 @@ const AdminCourses = () => {
     if (!window.confirm(`Remove ${enrollment.customerName}'s enrollment in "${enrollment.title}"?`)) return;
     setDeletingEnrollmentId(enrollment.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -411,7 +412,7 @@ const AdminCourses = () => {
   const handleResendEnrollmentReceipt = async (enrollment) => {
     setResendingReceiptId(enrollment.id);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}/receipt`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}/receipt`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -629,9 +630,18 @@ const AdminCourses = () => {
                         <p className="mt-1 text-sm font-semibold text-amber-200">{enrollment.pricePKR || linkedCourse?.pricePKR || 'Price not available'}{(enrollment.priceUSD || linkedCourse?.priceUSD) ? <span className="ml-2 text-xs font-normal text-gray-400">({enrollment.priceUSD || linkedCourse?.priceUSD})</span> : null}</p>
                         <p className="mt-1 text-[10px] text-gray-400">Payment: {enrollment.paymentStatus === 'Waived' ? 'Admin grant — no payment' : 'No charge processed'}</p>
                         {enrollment.receiptAvailable && (
-                          <a href={`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}/receipt`} className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline underline-offset-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadAuthenticatedFile(
+                                `${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(enrollment.id)}/receipt`,
+                                `${enrollment.title || 'course'}-receipt.pdf`
+                              ).catch((error) => toast.error(error.message || 'The receipt could not be downloaded.'));
+                            }}
+                            className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 underline underline-offset-2"
+                          >
                             Download receipt
-                          </a>
+                          </button>
                         )}
                         {enrollment.receiptAvailable && enrollment.isDemo && ['ACTIVE', 'COMPLETED'].includes(enrollment.status) && (
                           <button type="button" disabled={resendingReceiptId === enrollment.id} onClick={() => void handleResendEnrollmentReceipt(enrollment)} className="mt-2 block text-[10px] font-bold text-amber-200 underline underline-offset-2 disabled:opacity-50">

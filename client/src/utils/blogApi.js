@@ -1,7 +1,7 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 export const requestBlogApi = async (path, options = {}) => {
-  const response = await fetch(`${API_BASE_URL}/api/system-analytics/blogs${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/blogs${path}`, {
     credentials: 'include',
     ...options
   });

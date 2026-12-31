@@ -17,7 +17,7 @@ import toast from 'react-hot-toast';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import BlogThumbnailMedia from '../../BlogThumbnailMedia.jsx';
 import CommunityPostMedia from '../../CommunityPostMedia.jsx';
 import { getProductMediaType } from '../../../utils/productVideo.js';
@@ -28,7 +28,7 @@ import {
 } from '../../../utils/communityMedia.js';
 
 const requestCommunityApi = async (path, options = {}) => {
-  const response = await fetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/community${path}`, {
     credentials: 'include',
     ...options
   });

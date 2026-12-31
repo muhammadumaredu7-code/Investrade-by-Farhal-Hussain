@@ -23,7 +23,7 @@ import toast from 'react-hot-toast';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
 import { useAppContext } from '../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import { useUsdPkrRate } from '../../hooks/useUsdPkrRate.js';
 import { calculateVipPlanPrices } from '../../utils/currency.js';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
@@ -66,7 +66,7 @@ const marketIcons = {
 };
 
 const requestVipSubscriptions = async () => {
-  const response = await fetch(`${API_BASE_URL}/api/products/vip-subscriptions`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/products/vip-subscriptions`, {
     credentials: 'include'
   });
   const result = await response.json();
@@ -294,7 +294,7 @@ const AdminVipManagement = () => {
       : `${API_BASE_URL}/api/products/vip-groups`;
     setIsMarketSaving(true);
     try {
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: existingMarket ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -337,7 +337,7 @@ const AdminVipManagement = () => {
 
     setDeletingMarketId(market.id);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/api/products/vip-groups/${encodeURIComponent(market.id)}`,
         { method: 'DELETE', credentials: 'include' }
       );
@@ -403,7 +403,7 @@ const AdminVipManagement = () => {
     };
     setSubscriptionSaving(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existingSubscription
           ? `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(existingSubscription.id)}`
           : `${API_BASE_URL}/api/products/vip-subscriptions`,
@@ -439,7 +439,7 @@ const AdminVipManagement = () => {
     if (!window.confirm(`Delete the ${subscription.marketName} subscription?`)) return;
     setDeletingSubscriptionId(subscription.id);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(subscription.id)}`,
         { method: 'DELETE', credentials: 'include' }
       );
@@ -457,7 +457,7 @@ const AdminVipManagement = () => {
   const handleResendReceipt = async (subscription) => {
     setResendingReceiptId(subscription.id);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/api/products/vip-subscriptions/${encodeURIComponent(subscription.id)}/receipt`,
         { method: 'POST', credentials: 'include' }
       );

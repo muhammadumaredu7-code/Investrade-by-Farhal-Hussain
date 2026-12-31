@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import { inspectAccountManagementAgreement } from '../../../utils/accountManagementSignature.js';
 
 const createFormNumber = (marketId) => {
@@ -206,7 +206,7 @@ const AccountManagement = () => {
     setTrackingError('');
     setTrackingNotice('');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/account-management/track`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/account-management/track`, {
         method: 'DELETE',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -236,7 +236,7 @@ const AccountManagement = () => {
     setShowDeleteConfirmation(false);
     setTrackedApplication(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/account-management/track`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/account-management/track`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -270,7 +270,7 @@ const AccountManagement = () => {
     setTrackingError('');
     setTrackingNotice('');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/account-management/track/credentials`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/account-management/track/credentials`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -587,7 +587,7 @@ const AccountManagement = () => {
         formData.append('trackingCode', trackCode.trim());
       }
 
-      const response = await fetch(
+      const response = await apiFetch(
         isEditingTrackedApplication
           ? `${API_BASE_URL}/api/account-management/track`
           : `${API_BASE_URL}/api/account-management/${encodeURIComponent(currentMarket.id)}`,

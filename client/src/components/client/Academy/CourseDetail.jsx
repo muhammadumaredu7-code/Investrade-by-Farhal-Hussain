@@ -19,7 +19,7 @@ import {
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { useAuth } from '../../../context/authContext.js';
 import { getUserDisplayName } from '../../../utils/userDisplay.js';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
 import PaymentProviderOptions from '../PaymentProviderOptions.jsx';
 
@@ -73,7 +73,7 @@ const CourseDetail = () => {
 
     const loadInteractions = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(courseId)}/interactions`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(courseId)}/interactions`, {
           credentials: 'include'
         });
         const result = await response.json();
@@ -160,7 +160,7 @@ const CourseDetail = () => {
 
     setIsLiking(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/like`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/like`, {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -185,7 +185,7 @@ const CourseDetail = () => {
 
     setIsPostingComment(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/comments`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/courses/${encodeURIComponent(course.id)}/comments`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

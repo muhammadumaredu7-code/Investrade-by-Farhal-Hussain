@@ -30,7 +30,7 @@ import PhoneInput, {
 import phoneCountryLabels from 'react-phone-number-input/locale/en.json';
 
 import dummyData from '../assets/dummyData.json';
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 import { useAuth } from '../context/authContext.js';
 
 const getCountryCode = (country) => {
@@ -251,7 +251,7 @@ const EditProfile = () => {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -339,7 +339,7 @@ const EditProfile = () => {
     setPasswordError('');
     setIsPasswordCodeSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me/password-code`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/password-code`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -367,7 +367,7 @@ const EditProfile = () => {
     setPasswordError('');
     setIsPasswordCodeSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me/password-code/verify`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/password-code/verify`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -404,7 +404,7 @@ const EditProfile = () => {
 
     setIsPasswordSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me/password`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/password`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -502,7 +502,7 @@ const EditProfile = () => {
     try {
       const formData = new FormData();
       formData.append('image', selectedAvatar);
-      const response = await fetch(`${API_BASE_URL}/api/users/me/image`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/image`, {
         method: 'POST',
         credentials: 'include',
         body: formData
@@ -531,7 +531,7 @@ const EditProfile = () => {
     if (!profile.avatar) return;
     setIsImageSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me/image`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/image`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -554,7 +554,7 @@ const EditProfile = () => {
     setIsDeleteSubmitting(true);
     setDeleteError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me/delete-code`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me/delete-code`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -583,7 +583,7 @@ const EditProfile = () => {
     setIsDeleteSubmitting(true);
     setDeleteError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/me`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/me`, {
         method: 'DELETE',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

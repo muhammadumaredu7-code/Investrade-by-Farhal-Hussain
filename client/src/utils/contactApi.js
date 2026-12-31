@@ -1,7 +1,7 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 export const requestContactApi = async (path = '', options = {}) => {
-  const response = await fetch(`${API_BASE_URL}/api/system-analytics/contact${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/system-analytics/contact${path}`, {
     credentials: 'include',
     ...options
   });

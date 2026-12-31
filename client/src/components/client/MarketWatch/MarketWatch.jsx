@@ -12,7 +12,7 @@ import {
 
 import dummyData from '../../../assets/dummyData.json';
 import { mountTradingViewWidget } from '../../../utils/tradingViewWidget.js';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 
 const tradingViewWidgets = {
   'ticker-tape': {
@@ -207,7 +207,7 @@ const MarketWatch = () => {
       setEconomicNewsLoading(true);
       setEconomicNewsError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/economic-calendar/high-impact`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/economic-calendar/high-impact`, {
           signal: controller.signal,
           cache: 'no-store'
         });
@@ -242,7 +242,7 @@ const MarketWatch = () => {
       setMarketNewsLoading(true);
       setMarketNewsError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/market-news`, { cache: 'no-store' });
+        const response = await apiFetch(`${API_BASE_URL}/api/market-news`, { cache: 'no-store' });
         const result = await response.json();
         if (!response.ok || !result.success || !Array.isArray(result.news)) {
           throw new Error(result.message || 'Live market news could not be loaded.');

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import axios from "axios";
-import { API_BASE_URL } from "../config/api.js";
+import {
+  API_BASE_URL,
+  apiFetch,
+  clearAuthToken,
+  setAuthToken
+} from "../config/api.js";
 import { AuthContext } from "./authContext.js";
-
-axios.defaults.withCredentials = true;
 
 const readResponse = async (response) => {
   let result;
@@ -28,17 +30,19 @@ const AuthProvider = ({ children }) => {
 
   const refreshUser = useCallback(async () => {
     const requestRevision = authRevisionRef.current;
-    const response = await fetch(`${API_BASE_URL}/api/users/me`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/users/me`, {
       credentials: "include",
       cache: "no-store"
     });
     if (response.status === 401) {
+      if (requestRevision === authRevisionRef.current) clearAuthToken();
       setUser((currentUser) => (
         requestRevision === authRevisionRef.current ? null : currentUser
       ));
       return null;
     }
     const result = await readResponse(response);
+    if (requestRevision === authRevisionRef.current && !result.user) clearAuthToken();
     setUser((currentUser) => (
       requestRevision === authRevisionRef.current ? result.user : currentUser
     ));
@@ -72,6 +76,17 @@ const AuthProvider = ({ children }) => {
     };
   }, [refreshUser]);
 
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      authRevisionRef.current += 1;
+      setUser(null);
+    };
+    window.addEventListener("investrade:session-expired", handleSessionExpired);
+    return () => {
+      window.removeEventListener("investrade:session-expired", handleSessionExpired);
+    };
+  }, []);
+
   const requestAuth = useCallback(async (path, credentials) => {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
@@ -99,6 +114,7 @@ const AuthProvider = ({ children }) => {
 
   const authenticate = useCallback(async (path, credentials) => {
     const result = await requestAuth(path, credentials);
+    setAuthToken(result.token);
     authRevisionRef.current += 1;
     setUser(result.user);
     return result.user;
@@ -141,16 +157,18 @@ const AuthProvider = ({ children }) => {
   );
 
   const signOut = useCallback(async () => {
-    const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/auth/logout`, {
       method: "POST",
       credentials: "include"
     });
     await readResponse(response);
+    clearAuthToken();
     authRevisionRef.current += 1;
     setUser(null);
   }, []);
 
   const clearLocalUser = useCallback(() => {
+    clearAuthToken();
     authRevisionRef.current += 1;
     setUser(null);
   }, []);

@@ -21,7 +21,8 @@ import toast from 'react-hot-toast';
 
 import Sidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
+import { downloadAuthenticatedFile } from '../../../utils/authenticatedDownloads.js';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import ProductMedia from '../../ProductMedia.jsx';
 
@@ -200,7 +201,7 @@ const ClientSubscribedProducts = () => {
       setPurchasesLoading(true);
       setPurchasesError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
           credentials: 'include'
         });
         const result = await response.json();
@@ -257,7 +258,7 @@ const ClientSubscribedProducts = () => {
     const whatsappUrl = getActivationWhatsAppHref(subscription, whatsappNumber);
     setApplyingPurchaseId(subscription.id);
     try {
-      const response = await fetch(receiptUrl, { credentials: 'include' });
+      const response = await apiFetch(receiptUrl, { credentials: 'include' });
       if (!response.ok) {
         let errorMessage = 'The receipt could not be prepared.';
         try {
@@ -451,13 +452,19 @@ const ClientSubscribedProducts = () => {
                         </Link>
                       )}
                       {subscription.receiptAvailable && (
-                        <a
-                          href={`${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(subscription.id)}/receipt`}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void downloadAuthenticatedFile(
+                              `${API_BASE_URL}/api/products/product-purchases/${encodeURIComponent(subscription.id)}/receipt`,
+                              `${subscription.title || 'product'}-receipt.pdf`
+                            ).catch((error) => toast.error(error.message || 'The receipt could not be downloaded.'));
+                          }}
                           className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.07] px-2.5 py-2.5 text-[11px] font-bold text-emerald-100 transition hover:bg-emerald-300/15 sm:px-3 sm:text-xs"
                         >
                           <Download className="h-4 w-4" />
                           <span className="truncate">Receipt PDF {subscription.receiptSentAt ? '· emailed' : ''}</span>
-                        </a>
+                        </button>
                       )}
                       <button
                         type="button"

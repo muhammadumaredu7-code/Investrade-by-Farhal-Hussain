@@ -63,7 +63,12 @@ const createSession = (user, res, status = 200, sessionSecret = getSessionSecret
         ...cookieOptions(),
         maxAge: SESSION_MAX_AGE
     });
-    return res.status(status).json({ success: true, user: serializeUser(user) });
+    res.set("Cache-Control", "no-store");
+    return res.status(status).json({
+        success: true,
+        user: serializeUser(user),
+        token: sessionToken
+    });
 };
 
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);

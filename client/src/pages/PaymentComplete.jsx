@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react';
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const PaymentComplete = () => {
   const [searchParams] = useSearchParams();
@@ -22,7 +22,7 @@ const PaymentComplete = () => {
     let attempts = 0;
     const checkStatus = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/payments/status/${encodeURIComponent(merchantTradeNo)}`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/payments/status/${encodeURIComponent(merchantTradeNo)}`, {
           credentials: 'include'
         });
         const result = await response.json();

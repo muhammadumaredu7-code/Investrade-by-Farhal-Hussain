@@ -12,7 +12,7 @@ import {
   UserRound
 } from 'lucide-react';
 
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import {
   downloadAccountDocuments,
@@ -79,7 +79,7 @@ const TeamMemberAccountRequests = () => {
       setLoading(true);
       setLoadError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/accounts/referrals/mine`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/accounts/referrals/mine`, {
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal
@@ -165,7 +165,7 @@ const TeamMemberAccountRequests = () => {
 
     setSavingReviewId(request.id);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API_BASE_URL}/api/accounts/referrals/${encodeURIComponent(request.id)}/review`,
         {
           method: 'PATCH',

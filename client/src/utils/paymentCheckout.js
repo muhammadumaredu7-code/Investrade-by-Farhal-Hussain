@@ -1,7 +1,7 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 export const startPaymentCheckout = async ({ itemType, itemId, plan = '', paymentMethod }) => {
-  const response = await fetch(`${API_BASE_URL}/api/payments/checkout`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/payments/checkout`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

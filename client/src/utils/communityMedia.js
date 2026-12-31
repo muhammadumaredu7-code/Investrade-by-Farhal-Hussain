@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const COMMUNITY_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const COMMUNITY_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
@@ -28,7 +28,7 @@ export const uploadCommunityMedia = async (file, onProgress = () => {}) => {
   if (validationError) throw new Error(validationError);
 
   const mediaType = getCommunityMediaType(file);
-  const signatureResponse = await fetch(`${API_BASE_URL}/api/system-analytics/community/posts/media-signature`, {
+  const signatureResponse = await apiFetch(`${API_BASE_URL}/api/system-analytics/community/posts/media-signature`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

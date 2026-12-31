@@ -3,8 +3,16 @@ import User from "../model/User.js";
 
 const SESSION_COOKIE = "investrade_session";
 
+const getSessionToken = (req) => {
+    const authorization = req.get?.("authorization") || req.headers?.authorization;
+    const bearerToken = typeof authorization === "string"
+        ? authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim()
+        : null;
+    return bearerToken || req.cookies?.[SESSION_COOKIE];
+};
+
 export const protect = async (req, res, next) => {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token = getSessionToken(req);
     if (!token) {
         return res.status(401).json({ success: false, message: "Please sign in to continue." });
     }
@@ -34,7 +42,7 @@ export const protect = async (req, res, next) => {
 };
 
 export const optionalProtect = async (req, _res, next) => {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token = getSessionToken(req);
     if (!token) return next();
 
     const secret = process.env.JWT_SECRET;

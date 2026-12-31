@@ -18,7 +18,7 @@ import toast from 'react-hot-toast';
 
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
 import dummyData from '../../assets/dummyData.json';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const roleToLabel = { admin: 'Admin', vip_client: 'VIP Client', team_member: 'Team Member', client: 'Client', user: 'Client' };
@@ -93,7 +93,7 @@ const AdminUsers = () => {
     window.scrollTo(0, 0);
     const loadUsers = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/users`, { credentials: 'include' });
+        const response = await apiFetch(`${API_BASE_URL}/api/users`, { credentials: 'include' });
         const result = await response.json();
         if (!response.ok || !result.success) {
           throw new Error(result.message || 'User records could not be loaded.');
@@ -136,7 +136,7 @@ const AdminUsers = () => {
 
     const nextStatus = selectedUser.status === 'Active' ? 'Suspended' : 'Active';
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -172,7 +172,7 @@ const AdminUsers = () => {
     if (!editingUser) return;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(editingUser.id)}`, {
+      const response = await apiFetch(`${API_BASE_URL}/api/users/${encodeURIComponent(editingUser.id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -201,7 +201,7 @@ const AdminUsers = () => {
   const handleDeleteUser = async (id, name) => {
     if (window.confirm(`Are you sure you want to permanently delete ${name}?`)) {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/users/${encodeURIComponent(id)}`, {
           method: 'DELETE',
           credentials: 'include'
         });

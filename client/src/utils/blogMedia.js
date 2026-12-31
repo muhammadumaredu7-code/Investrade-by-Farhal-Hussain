@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const BLOG_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const BLOG_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
@@ -63,7 +63,7 @@ export const uploadBlogMedia = async (file, mediaType, onProgress = () => {}) =>
   const validationError = getBlogMediaValidationError(file, mediaType);
   if (validationError) throw new Error(validationError);
 
-  const signatureResponse = await fetch(`${API_BASE_URL}/api/system-analytics/blogs/media-signature`, {
+  const signatureResponse = await apiFetch(`${API_BASE_URL}/api/system-analytics/blogs/media-signature`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

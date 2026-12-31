@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import { useAppContext } from '../../../context/AppContext.jsx';
-import { API_BASE_URL } from '../../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../../config/api.js';
 import { startPaymentCheckout } from '../../../utils/paymentCheckout.js';
 import ProductMedia from '../../ProductMedia.jsx';
 import {
@@ -51,7 +51,7 @@ const ProductDetail = () => {
       setPurchasesLoading(true);
       setPurchasesError('');
       try {
-        const response = await fetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/products/product-purchases/me`, {
           credentials: 'include'
         });
         const result = await response.json();

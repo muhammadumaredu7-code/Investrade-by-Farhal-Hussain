@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Building2, Check, Clock3, Copy, FileImage, LoaderCircle, ShieldCheck, Upload, XCircle } from 'lucide-react';
-import { API_BASE_URL } from '../config/api.js';
+import { API_BASE_URL, apiFetch} from '../config/api.js';
 
 const requestJson = async (url, options = {}) => {
-  const response = await fetch(url, { credentials: 'include', ...options });
+  const response = await apiFetch(url, { credentials: 'include', ...options });
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(result.message || 'Payment information could not be loaded.');
   return result;

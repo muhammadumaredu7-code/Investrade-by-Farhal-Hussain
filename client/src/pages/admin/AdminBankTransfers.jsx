@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Check, Clock3, ExternalLink, LoaderCircle, QrCode, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import AdminSidebar from '../../components/admin/adminSiderbar.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const requestJson = async (url, options = {}) => {
-  const response = await fetch(url, { credentials: 'include', ...options });
+  const response = await apiFetch(url, { credentials: 'include', ...options });
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(result.message || 'Request could not be completed.');
   return result;

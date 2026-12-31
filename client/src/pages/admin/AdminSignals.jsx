@@ -23,7 +23,7 @@ import { useAppContext } from '../../context/AppContext.jsx';
 import { scanTradingView } from '../../utils/tradingViewScanner.js';
 import { evaluateSignalOutcome, parseSignalPrice as parseTradingValue } from '../../utils/signalOutcome.js';
 import DateRangeCalendar from '../../components/common/DateRangeCalendar.jsx';
-import { API_BASE_URL } from '../../config/api.js';
+import { API_BASE_URL, apiFetch} from '../../config/api.js';
 import AdminReportButton from '../../components/admin/AdminReportButton.jsx';
 
 const BROKER_NAMES = {
@@ -48,7 +48,7 @@ const BROKER_NAMES = {
 const getBrokerName = (exchange) => BROKER_NAMES[exchange] || exchange || 'Global Market';
 
 const requestSignalApi = async (path, method, payload) => {
-  const response = await fetch(`${API_BASE_URL}/api/signals${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/signals${path}`, {
     method,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

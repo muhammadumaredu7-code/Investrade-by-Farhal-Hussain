@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   Sparkles,
   GraduationCap,
@@ -14,6 +15,7 @@ import ClientSidebar from './Sidebar.jsx';
 import dummyData from '../../../assets/dummyData.json';
 import { useAppContext } from '../../../context/AppContext.jsx';
 import { API_BASE_URL } from '../../../config/api.js';
+import { downloadAuthenticatedFile } from '../../../utils/authenticatedDownloads.js';
 
 const ClientCourses = () => {
   const data = dummyData.clientDashboardCoursesPage;
@@ -152,13 +154,19 @@ const ClientCourses = () => {
                         <div className="break-words">Last Watched: <strong className="text-sky-200">{course.lastWatchedModule || 'Not started'}</strong></div>
                         <div>Payment: <strong className="text-gray-200">{course.paymentStatus === 'Waived' ? 'Admin grant (no payment)' : 'No charge processed'}</strong></div>
                         {course.receiptAvailable && (
-                          <a
-                            href={`${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(course.id)}/receipt`}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadAuthenticatedFile(
+                                `${API_BASE_URL}/api/course-enrollments/${encodeURIComponent(course.id)}/receipt`,
+                                `${course.title || 'course'}-receipt.pdf`
+                              ).catch((error) => toast.error(error.message || 'The receipt could not be downloaded.'));
+                            }}
                             className="inline-flex items-center gap-1 font-bold text-emerald-200 underline decoration-emerald-200/40 underline-offset-2 hover:text-emerald-100"
                           >
                             <Download className="h-3 w-3" /> Download receipt
                             {course.receiptSentAt ? ' · emailed' : ''}
-                          </a>
+                          </button>
                         )}
                       </div>
 
