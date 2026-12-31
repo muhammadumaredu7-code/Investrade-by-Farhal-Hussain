@@ -13,6 +13,7 @@ import {
 import dummyData from '../../../assets/dummyData.json';
 import { mountTradingViewWidget } from '../../../utils/tradingViewWidget.js';
 import { API_BASE_URL, apiFetch} from '../../../config/api.js';
+import EconomicCalendarList from './EconomicCalendarList.jsx';
 
 const tradingViewWidgets = {
   'ticker-tape': {
@@ -180,7 +181,7 @@ const MarketWatch = () => {
   const data = dummyData.marketWatchPage;
   const [activeTab, setActiveTab] = useState('technicals'); // 'technicals', 'fundamentals', 'news'
   const [forexPair, setForexPair] = useState('FX:EURUSD');
-  const [highImpactEvents, setHighImpactEvents] = useState([]);
+  const [economicEvents, setEconomicEvents] = useState([]);
   const [economicNewsLoading, setEconomicNewsLoading] = useState(true);
   const [economicNewsError, setEconomicNewsError] = useState('');
   const [newsNow, setNewsNow] = useState(() => Date.now());
@@ -201,32 +202,32 @@ const MarketWatch = () => {
     let active = true;
     let controller;
 
-    const loadHighImpactEvents = async () => {
+    const loadEconomicEvents = async () => {
       controller?.abort();
       controller = new AbortController();
       setEconomicNewsLoading(true);
       setEconomicNewsError('');
       try {
-        const response = await apiFetch(`${API_BASE_URL}/api/economic-calendar/high-impact`, {
+        const response = await apiFetch(`${API_BASE_URL}/api/economic-calendar/events`, {
           signal: controller.signal,
           cache: 'no-store'
         });
         const result = await response.json();
         if (!response.ok || !result.success || !Array.isArray(result.events)) {
-          throw new Error(result.message || 'Live high-impact economic news could not be loaded.');
+          throw new Error(result.message || 'Live economic calendar could not be loaded.');
         }
-        if (active) setHighImpactEvents(result.events);
+        if (active) setEconomicEvents(result.events);
       } catch (error) {
         if (active && error.name !== 'AbortError') {
-          setEconomicNewsError(error.message || 'Live high-impact economic news could not be loaded.');
+          setEconomicNewsError(error.message || 'Live economic calendar could not be loaded.');
         }
       } finally {
         if (active) setEconomicNewsLoading(false);
       }
     };
 
-    loadHighImpactEvents();
-    const refreshId = window.setInterval(loadHighImpactEvents, 5 * 60 * 1000);
+    loadEconomicEvents();
+    const refreshId = window.setInterval(loadEconomicEvents, 5 * 60 * 1000);
     const clockId = window.setInterval(() => setNewsNow(Date.now()), 1000);
     return () => {
       active = false;
@@ -269,11 +270,22 @@ const MarketWatch = () => {
     ? marketNews
     : marketNews.filter((news) => news.category === newsCategory);
 
-  const nextHighImpactEvent = highImpactEvents.find((event) =>
-    new Date(event.date).getTime() >= newsNow
+  const sortedEconomicEvents = economicEvents
+    .filter((event) => Number.isFinite(new Date(event.date).getTime()))
+    .sort((first, second) => new Date(first.date).getTime() - new Date(second.date).getTime());
+  const upcomingEconomicEvents = sortedEconomicEvents.filter(
+    (event) => new Date(event.date).getTime() >= newsNow
+  );
+  const pastEconomicEvents = sortedEconomicEvents
+    .filter((event) => new Date(event.date).getTime() < newsNow)
+    .reverse();
+  const nextHighImpactEvent = upcomingEconomicEvents.find(
+    (event) => event.impact.toLowerCase() === 'high'
   ) || null;
-  const nextEventTimestamp = nextHighImpactEvent
-    ? new Date(nextHighImpactEvent.date).getTime()
+  const featuredEconomicEvent = nextHighImpactEvent || upcomingEconomicEvents[0] || null;
+  const latestReleasedEvent = pastEconomicEvents.find((event) => event.actual) || pastEconomicEvents[0] || null;
+  const nextEventTimestamp = featuredEconomicEvent
+    ? new Date(featuredEconomicEvent.date).getTime()
     : NaN;
   const countdownMilliseconds = Number.isFinite(nextEventTimestamp)
     ? Math.max(0, nextEventTimestamp - newsNow)
@@ -298,11 +310,27 @@ const MarketWatch = () => {
       timeZoneName: 'short'
     }).format(parsed);
   };
+  const getReleaseAssessment = (event) => {
+    if (!event?.actual) return 'Actual not reported';
+    if (!event.forecast) return 'Actual published';
+    const toNumber = (value) => {
+      const match = String(value).replace(/,/g, '').match(/[-+]?\d*\.?\d+/);
+      return match ? Number(match[0]) : NaN;
+    };
+    const actualValue = toNumber(event.actual);
+    const forecastValue = toNumber(event.forecast);
+    if (!Number.isFinite(actualValue) || !Number.isFinite(forecastValue)) {
+      return event.actual.trim() === event.forecast.trim() ? 'In line with forecast' : 'Actual published';
+    }
+    const tolerance = Math.max(0.00001, Math.abs(forecastValue) * 0.000001);
+    if (Math.abs(actualValue - forecastValue) <= tolerance) return 'In line with forecast';
+    return actualValue > forecastValue ? 'Above forecast' : 'Below forecast';
+  };
   const formatNewsTime = (date) => {
     if (!date) return 'Recently published';
     const parsed = new Date(date);
     if (Number.isNaN(parsed.getTime())) return 'Recently published';
-    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 60_000));
+    const elapsedMinutes = Math.max(0, Math.floor((newsNow - parsed.getTime()) / 60_000));
     if (elapsedMinutes < 1) return 'Just now';
     if (elapsedMinutes < 60) return `${elapsedMinutes} min ago`;
     const elapsedHours = Math.floor(elapsedMinutes / 60);
@@ -418,7 +446,7 @@ const MarketWatch = () => {
           {activeTab === 'fundamentals' && (
             <div className="p-6 sm:p-8 rounded-3xl bg-[#040e04]/90 border border-[#a3e635]/30 shadow-2xl backdrop-blur-xl space-y-6 animate-in fade-in duration-300">
               <section
-                aria-label="Next high-impact economic news"
+                aria-label="Next economic release"
                 className="relative overflow-hidden rounded-3xl border border-amber-300/25 bg-gradient-to-r from-[#18151e] via-[#12101b] to-[#0a1719] p-5 shadow-[0_18px_55px_rgba(0,0,0,0.45)] sm:p-6"
               >
                 <div className="pointer-events-none absolute inset-y-0 right-0 w-1/3 bg-gradient-to-l from-amber-300/[0.08] to-transparent" />
@@ -437,26 +465,32 @@ const MarketWatch = () => {
                       Retry when calendar refreshes
                     </button>
                   </div>
-                ) : nextHighImpactEvent ? (
+                ) : featuredEconomicEvent ? (
                   <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_auto_minmax(260px,0.75fr)] lg:items-center">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded-lg border border-amber-300/30 bg-amber-300 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#181006]">
                           NEXT NEWS
                         </span>
-                        <span className="rounded-lg border border-rose-300/30 bg-rose-400/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-200">
-                          High Impact
+                        <span className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          featuredEconomicEvent.impact.toLowerCase() === 'high'
+                            ? 'border-rose-300/30 bg-rose-400/15 text-rose-200'
+                            : featuredEconomicEvent.impact.toLowerCase() === 'medium'
+                              ? 'border-amber-300/30 bg-amber-300/10 text-amber-200'
+                              : 'border-white/10 bg-white/[0.04] text-gray-300'
+                        }`}>
+                          {featuredEconomicEvent.impact} Impact
                         </span>
                         <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
-                          {nextHighImpactEvent.country || 'Global'}
+                          {featuredEconomicEvent.country || 'Global'}
                         </span>
                       </div>
                       <h3 className="mt-3 truncate text-xl font-black text-white sm:text-3xl">
-                        {nextHighImpactEvent.title}
+                        {featuredEconomicEvent.title}
                       </h3>
                       <p className="mt-2 flex items-center gap-2 text-xs font-bold text-gray-400">
                         <Clock className="h-3.5 w-3.5 text-amber-300" />
-                        {formatEventTime(nextHighImpactEvent.date)}
+                        {formatEventTime(featuredEconomicEvent.date)}
                       </p>
                     </div>
 
@@ -482,43 +516,43 @@ const MarketWatch = () => {
                       <div className="rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3">
                         <div className="text-[9px] font-black uppercase tracking-wider text-gray-500">Forecast</div>
                         <div className="mt-1 text-sm font-black text-white">
-                          {nextHighImpactEvent.forecast || 'No consensus'}
+                          {featuredEconomicEvent.forecast || 'No consensus'}
                         </div>
                       </div>
                       <div className="rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3">
                         <div className="text-[9px] font-black uppercase tracking-wider text-gray-500">Previous</div>
                         <div className="mt-1 text-sm font-black text-white">
-                          {nextHighImpactEvent.previous || 'Not published'}
+                          {featuredEconomicEvent.previous || 'Not published'}
                         </div>
                       </div>
                     </div>
                   </div>
                 ) : (
                   <p role="status" className="text-center text-sm text-gray-300">
-                    No upcoming high-impact news was found.
+                    No upcoming economic release was found.
                   </p>
+                )}
+                {!economicNewsLoading && !economicNewsError && latestReleasedEvent && (
+                  <div className="relative mt-5 flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-black/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-200">Latest reported release · {getReleaseAssessment(latestReleasedEvent)}</div>
+                      <div className="mt-1 truncate text-xs font-bold text-white">{latestReleasedEvent.title}</div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4 text-[10px]">
+                      <div><span className="block text-gray-500">Actual</span><span className="font-black text-emerald-200">{latestReleasedEvent.actual || 'Not reported'}</span></div>
+                      <div><span className="block text-gray-500">Forecast</span><span className="font-black text-gray-200">{latestReleasedEvent.forecast || '—'}</span></div>
+                    </div>
+                  </div>
                 )}
               </section>
               
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#a3e635]/20 pb-4">
-                <div>
-                  <h3 className="text-xl font-black text-white flex items-center gap-2">
-                    <Calendar className="w-5 h-5 text-[#a3e635]" />
-                    Live Economic Calendar
-                  </h3>
-                  <p className="text-xs text-gray-400 mt-1">Live economic releases with impact levels, forecasts and previous values.</p>
-                </div>
-
-                <div className="flex items-center gap-3 text-[10px] font-extrabold uppercase">
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-red-500"></span> High Impact</span>
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-orange-400"></span> Medium</span>
-                  <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-yellow-300"></span> Low</span>
-                </div>
-              </div>
-
-              <div className="overflow-hidden rounded-2xl border border-[#a3e635]/15">
-                <TradingViewWidget type="events" height="650px" />
-              </div>
+              <EconomicCalendarList
+                events={economicEvents}
+                now={newsNow}
+                loading={economicNewsLoading}
+                error={economicNewsError}
+                onRefresh={() => setEconomicNewsReloadKey((current) => current + 1)}
+              />
 
               <div className="space-y-4 rounded-2xl border border-cyan-300/15 bg-cyan-400/[0.035] p-4 sm:p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
