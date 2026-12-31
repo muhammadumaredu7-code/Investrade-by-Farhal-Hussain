@@ -24,6 +24,10 @@
     ],
     "rewrites": [
       {
+        "source": "/api/(.*)",
+        "destination": "https://investrade-backend.vercel.app/api/$1"
+      },
+      {
         "source": "/(.*)",
         "destination": "/"
       }

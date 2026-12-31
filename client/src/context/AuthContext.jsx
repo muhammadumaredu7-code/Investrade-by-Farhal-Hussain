@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { API_BASE_URL } from "../config/api.js";
 import { AuthContext } from "./authContext.js";
@@ -16,18 +16,24 @@ const readResponse = async (response) => {
 const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const authRevisionRef = useRef(0);
 
   const refreshUser = useCallback(async () => {
+    const requestRevision = authRevisionRef.current;
     const response = await fetch(`${API_BASE_URL}/api/users/me`, {
       credentials: "include",
       cache: "no-store"
     });
     if (response.status === 401) {
-      setUser(null);
+      setUser((currentUser) => (
+        requestRevision === authRevisionRef.current ? null : currentUser
+      ));
       return null;
     }
     const result = await readResponse(response);
-    setUser(result.user);
+    setUser((currentUser) => (
+      requestRevision === authRevisionRef.current ? result.user : currentUser
+    ));
     return result.user;
   }, []);
 
@@ -72,7 +78,10 @@ const AuthProvider = ({ children }) => {
       return await readResponse(response);
     } catch (error) {
       if (error.name === "AbortError") {
-        throw new Error("The server is taking too long to respond. Please try again.");
+        throw new Error(
+          "The server is taking too long to respond. Please try again.",
+          { cause: error }
+        );
       }
       throw error;
     } finally {
@@ -82,6 +91,7 @@ const AuthProvider = ({ children }) => {
 
   const authenticate = useCallback(async (path, credentials) => {
     const result = await requestAuth(path, credentials);
+    authRevisionRef.current += 1;
     setUser(result.user);
     return result.user;
   }, [requestAuth]);
@@ -128,10 +138,14 @@ const AuthProvider = ({ children }) => {
       credentials: "include"
     });
     await readResponse(response);
+    authRevisionRef.current += 1;
     setUser(null);
   }, []);
 
-  const clearLocalUser = useCallback(() => setUser(null), []);
+  const clearLocalUser = useCallback(() => {
+    authRevisionRef.current += 1;
+    setUser(null);
+  }, []);
 
   const value = useMemo(() => ({
     user,
